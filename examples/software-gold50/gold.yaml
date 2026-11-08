@@ -1,5 +1,5 @@
 # Gold set for examples/software-gold50. Read by owler/evaluate.py: keys s0, s1, triage, thresholds.
-# Subjects/objects are "Class:ref"; literals are plain strings. Each s0/s1 item MUST be a 3-item list.
+# Subjects/objects are "Class:ref"; literals are plain strings. An item is [s, p, o] (a 4th `quote` field is allowed).
 # S1 quotes live in s1_evidence.yaml; negatives (must NOT be extracted) in negatives.yaml. See README.md.
 s0:
   # --- issues and pull requests: state, authoredBy, label (structured JSON fields) ---
@@ -462,3 +462,13 @@ thresholds:
   provenance_completeness: 1.0
   required_fields_complete: 1.0
   s0_recall: 1.0
+  # Model-dependent regression floors. Measured 2026-11-08, Nemotron-3.5-Bolt-E4B + Decision-2.0-Sol-2B (MPS),
+  # live and replayed identically: precision 0.946, recall 0.841, AUC 0.915 (59 vs 13), triage 0.944 on 36/54
+  # answered, CQ 0.84. Floors sit a little below so a re-recorded cache can move without failing; not quality claims.
+  s1_precision: 0.90
+  s1_recall: 0.80
+  categorizer_auc: 0.85
+  triage_accuracy: 0.90
+  triage_coverage: 0.60
+  cq_coverage: 0.80
+  quarantined: {max: 90}      # 75 measured; a jump means the gate or the extractor regressed

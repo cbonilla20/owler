@@ -29,7 +29,7 @@ oMLX must serve `NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e` (the S1 generator; set `
 uv run owler doctor                # checks schema, DuckDB, key, model server, embeddings, chat, categorizer
 uv run owler demo                  # fresh store from examples/software-gold50 (the default dataset) and what it knows
 uv run owler demo --offline        # same, no servers: hash embeddings + recorded model answers
-uv run pytest                      # 3 end-to-end tests, offline, ~3 s
+uv run pytest                      # offline end-to-end tests on examples/software-gold50
 uv run owler --json smoke          # hermetic end-to-end with thresholds (exit 2 if one fails)
 
 # then explore the store the demo built
@@ -50,10 +50,8 @@ uv run owler --home .owler ingest path/to/file.json --kind github_issues
 uv run owler --home .owler ingest-git .
 ```
 
-MCP (Claude Code): `claude mcp add owler -- uv --directory $PWD run owler --home .owler/demo mcp`.
-Tools: `owler_search`, `owler_entity`, `owler_evidence`, `owler_sparql`, `owler_competency`, `owler_proposals`,
-`owler_schema`, `owler_stats`, plus `find_<class>` / `get_<class>` generated from `schema.yaml`. The MCP server opens
-the database read-only.
+MCP (Claude Code): `.mcp.json` is committed; build the store with `uv run owler demo --offline` and start Claude Code from this
+directory. Tools, test prompts and troubleshooting: `docs/mcp-testing.md`.
 
 Exit codes: 0 ok, 1 error, 2 check failed (cq/verify/eval/smoke), 3 dependency missing.
 
@@ -63,18 +61,22 @@ A domain is a directory: `schema.yaml` (classes, predicates, source kinds), `map
 `def f(rec: Record) -> list[Candidate]`), optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. `owler inspect <dir>`
 profiles data for an agent drafting these. Mapper code is executed without a sandbox: review it.
 
-## Measured on the fixtures (live models, 2026-11-08)
+## Measured on software-gold50 (live models, 2026-11-08)
+
+Nemotron-3.5-Bolt-E4B (S1) + embeddinggemma-2 + Decision-2.0-Sol-2B on MPS; 4 min 41 s for the whole dataset. The
+offline replay (`s1_cache.jsonl`, hashing embeddings) reproduces the same numbers.
 
 | Metric | Value | Note |
 |---|---|---|
 | Provenance completeness | 1.00 | every accepted assertion re-verifies against its source |
-| S0 recall | 1.00 | 8 gold facts |
-| S1 precision / recall | 1.00 / 0.50 | 4 accepted of 8 gold facts; 2B generator misses `dependsOn` |
-| Categorizer AUC (correct vs hallucinated) | 0.95 | 5 vs 8 candidates: too small to trust the number |
-| Triage accuracy | 6 / 6 | issue type via Decision-2.0-Sol-2B |
-| Competency questions | 8 / 10 | the 2 failures are the missing `dependsOn` facts |
+| S0 recall | 1.00 | 324 gold facts; 0/9 S0 negatives emitted |
+| S1 precision / recall | 0.946 / 0.841 | 53 of 63 gold facts; `supersedes` 5/5, `affects` 26/31, `dependsOn` 22/27 |
+| S1 negatives accepted | 0 / 20 | negated, counterfactual, hypothetical and decoy statements |
+| Categorizer AUC (supported vs not) | 0.915 | 59 vs 13 judged candidates |
+| Triage accuracy / coverage | 0.944 / 0.667 | 36 of 54 issues answered; the rest go to review as low confidence |
+| Competency questions | 21 / 25 | failed: cq18, cq20, cq24, cq25 (missing `dependsOn`/`affects` facts) |
 
-Tiny sample. The smoke thresholds are regression guards, not quality claims.
+One annotator, one run per model. Floors in `gold.yaml` are regression guards, not quality claims.
 
 ## Known limitations
 - S1 recall is low with a 2B generator; the gate protects precision, not recall.

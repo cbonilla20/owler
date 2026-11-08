@@ -24,7 +24,7 @@ from owler.models import Candidate, Ref
 from owler.sources import cas_path
 
 ROOT = Path(__file__).resolve().parents[1]
-DOMAIN = ROOT / "examples" / "software"
+DOMAIN = ROOT / "examples" / "software-gold50"   # reference dataset (AGENT.md)
 
 
 def _cfg(home: Path) -> Config:
