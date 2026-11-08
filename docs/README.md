@@ -1,0 +1,13 @@
+# Docs index
+
+| File | Status | What it is |
+|---|---|---|
+| `decisions.md` | **current** | Every decision taken, with reasons and measured results. The source of truth |
+| `open-questions.md` | **current** | What is still unresolved |
+| `adjudication.md` | rationale | Why the ontology design looks the way it does (council judgement). Sections 1, 2, 4-6 still hold |
+| `design-patterns-review.md` | current | Verdicts on the design-pattern ideas; adopted ones are decisions 22-24 |
+| `references.md` | reading list | Papers and systems tied to decisions. Unverified |
+| `reviews/` | current | Code reviews; status of each finding is tracked inside the file |
+| `archive/` | **not current** | Superseded discussions and raw council output. History only |
+
+Rule: when a document stops describing the system, move it to `archive/` with a banner or delete it.

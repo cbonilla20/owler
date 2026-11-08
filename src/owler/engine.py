@@ -1,4 +1,4 @@
-"""Engine: wires S0 (mappers) -> S1 (LLM + categorizer) -> alignment -> S2 gate -> SQLite."""
+"""Engine: wires S0 (mappers) -> S1 (LLM + categorizer) -> alignment -> S2 gate -> DuckDB."""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ class Stats:
 class Engine:
     def __init__(self, cfg: Config, *, live: bool = False, replay_only: bool = False,
                  categorizer: Categorizer | None = None, embedder: Embedder | None = None,
-                 read_only: bool = False):
+                 read_only: bool = False, decision: bool = True):
         self.cfg = cfg
         self.schema: Schema = load_schema(cfg.domain / "schema.yaml")
         self.embedder = embedder or make_embedder(cfg)
@@ -74,23 +74,39 @@ class Engine:
         self.gate = Gate(self.schema, self.conn, cfg.domain)
         self.llm = LLM(cfg, self.conn, live=live, replay_only=replay_only)
         self.s1 = S1Extractor(self.llm, self.schema)
-        inner = categorizer if (categorizer and categorizer.available) else None
+        # decision=False means "no categorizer at all", also in replay mode (where the cache would otherwise stand in)
+        inner = categorizer if (decision and categorizer and categorizer.available) else None
         self.categorizer: Categorizer = (CachingCategorizer(inner, self.conn, live=live, replay_only=replay_only)
-                                         if (inner or replay_only) else NullCategorizer())
+                                         if (inner or (replay_only and decision)) else NullCategorizer())
         self._ctx_prefix = ""
-        self.pipeline = Pipeline([ModalityFilter(), SelfLoopFilter(), QuoteGroundingFilter(locate_quote)])
+        self._in_tx = False
+        self._jsonl_pending: list[tuple[str, str, dict]] = []
+        self.pipeline = Pipeline([ModalityFilter(), SelfLoopFilter(), QuoteGroundingFilter(locate_quote, cfg.thresholds.s1_min_quote_len)])
 
     def close(self) -> None:
         self.conn.close()
 
     # ---- proposals -----------------------------------------------------------------------------
     def propose(self, kind: str, payload: dict, run_id: str | None) -> str:
+        """Record a proposal once. The same (namespace, kind, payload) is never queued twice, whatever its status,
+        so `--force` re-ingest and resumed ingests do not inflate the queue or the evaluation."""
+        body = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        old = self.conn.execute("SELECT id FROM proposal WHERE namespace=? AND kind=? AND payload=?",
+                                (self.cfg.namespace, kind, body)).fetchone()
+        if old:
+            return old["id"]
         pid = new_id("P")
         self.conn.execute("INSERT INTO proposal(id, namespace, kind, payload, run_id) VALUES(?,?,?,?,?)",
-                          (pid, self.cfg.namespace, kind, json.dumps(payload, ensure_ascii=False), run_id))
+                          (pid, self.cfg.namespace, kind, body, run_id))
+        if not self._in_tx:
+            self._append_jsonl(pid, kind, payload)
+        else:
+            self._jsonl_pending.append((pid, kind, payload))
+        return pid
+
+    def _append_jsonl(self, pid: str, kind: str, payload: dict) -> None:
         with open(self.cfg.proposals_path, "a") as f:
             f.write(json.dumps({"id": pid, "kind": kind, "status": "pending", **payload}, ensure_ascii=False) + "\n")
-        return pid
 
     def _quarantine(self, cand: Candidate, reason: str, run_id: str, stats: Stats, extra: dict | None = None) -> Outcome:
         stats.c["quarantined"] += 1
@@ -161,7 +177,7 @@ class Engine:
 
         # S1 support check: categorizer probability that the text states the fact (batched per chunk by ingest)
         rank = cand.s1_rank
-        if cand.origin == "s1" and cand.kind == "fact" and not dup:
+        if cand.origin == "s1" and cand.kind == "fact":
             if self.categorizer.available:
                 if rank is None:
                     self.support_batch(chunk["text"], [cand])
@@ -178,6 +194,7 @@ class Engine:
         ctx_hash = hashlib.sha256(ctx.encode()).hexdigest()
 
         self.conn.execute("BEGIN TRANSACTION")
+        self._in_tx, self._jsonl_pending = True, []
         try:
             if dup:
                 aid = dup["id"]
@@ -185,6 +202,7 @@ class Engine:
                                          (aid, chunk["id"], quote)).fetchone()
                 if seen:
                     self.conn.execute("COMMIT")
+                    self._in_tx = False
                     stats.c["duplicate_same_evidence"] += 1
                     return Outcome("duplicate", "same_evidence", aid)
                 status = "duplicate"
@@ -218,7 +236,12 @@ class Engine:
             self.conn.execute("COMMIT")
         except Exception:
             self.conn.execute("ROLLBACK")
+            self._in_tx, self._jsonl_pending = False, []
             raise
+        self._in_tx = False
+        for pending in self._jsonl_pending:
+            self._append_jsonl(*pending)
+        self._jsonl_pending = []
         stats.c["accepted" if status == "accepted" else "duplicate_new_evidence"] += 1
         return Outcome(status, None, aid)
 
@@ -265,11 +288,12 @@ class Engine:
         stats = Stats()
         source_id, created = store_source(self.cfg, self.conn, self.cfg.namespace, None, data, kind, spec.format,
                                           uri, new_id)
-        if not created and not force:
+        if not created and not force and self._ingest_finished(source_id, uri, kind):
             return {"source_id": source_id, "status": "unchanged", **stats.as_dict()}
+        resumed = not created and not force
         run_id = new_id("R")
         self.conn.execute("INSERT INTO run(id, kind, params) VALUES(?,?,?)",
-                          (run_id, "ingest", json.dumps({"uri": uri, "kind": kind})))
+                          (run_id, "ingest", json.dumps({"uri": uri, "kind": kind, "source_id": source_id})))
         chunks = self.conn.execute("SELECT * FROM chunk WHERE source_id=? ORDER BY ord", (source_id,)).fetchall()
         doc_ref = doc_fn(uri, chunks[0]["text"]) if (doc_fn and chunks) else None
         # coreference context for the categorizer: "This decision ..." only makes sense with the document title
@@ -281,7 +305,9 @@ class Engine:
                          data=json.loads(ch["text"]) if spec.format in ("json", "csv") else None)
             cands: list[Candidate] = list(mapper(rec)) if mapper else []
             if spec.s1:
+                bad0 = self.s1.bad_outputs
                 cands += self.s1.extract(ch["text"], doc_ref)
+                stats.c["s1_bad_output"] += self.s1.bad_outputs - bad0
             subjects = {}
             self.support_batch(ch["text"], cands)
             for c in cands:
@@ -293,7 +319,17 @@ class Engine:
                 self.triage(ref, ch["id"], ch["text"], run_id, stats)
         stats.seconds = time.time() - t0
         self.conn.execute("UPDATE run SET stats=? WHERE id=?", (json.dumps(stats.as_dict()), run_id))
-        return {"source_id": source_id, "run_id": run_id, "status": "ingested", **stats.as_dict()}
+        return {"source_id": source_id, "run_id": run_id, "status": "resumed" if resumed else "ingested",
+                **stats.as_dict()}
+
+    def _ingest_finished(self, source_id: str, uri: str, kind: str) -> bool:
+        """True when an ingest run for this source wrote its stats (runs are only finished at the very end).
+        Runs recorded before `source_id` was stored in params are matched by (uri, kind) of the same content."""
+        return self.conn.execute(
+            "SELECT 1 FROM run WHERE kind='ingest' AND stats IS NOT NULL AND ("
+            " json_extract_string(params, '$.source_id') = ? OR (json_extract_string(params, '$.source_id') IS NULL"
+            " AND json_extract_string(params, '$.uri') = ? AND json_extract_string(params, '$.kind') = ?)) LIMIT 1",
+            (source_id, uri, kind)).fetchone() is not None
 
     def ingest_file(self, path: Path, kind: str, force: bool = False) -> dict:
         return self.ingest_bytes(Path(path).read_bytes(), f"file:{Path(path).name}", kind, force)

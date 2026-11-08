@@ -1,6 +1,6 @@
 # Owler: decisions taken (2026-11-08)
 
-The user delegated decisions from this point on and will intervene only to test results. Each decision below closes an item from `open-decisions.md` or `pre-development-questions.md`. Reversing one needs a new entry here.
+The user delegated decisions from this point on and will intervene only to test results. Each decision below closes an item from the first-draft questions (`archive/`). Reversing one needs a new entry here.
 
 | # | Decision | Closes | Reason |
 |---|---|---|---|
@@ -16,12 +16,12 @@ The user delegated decisions from this point on and will intervene only to test 
 | 10 | **Agent protocol: both.** Generic tools (`search`, `entity`, `evidence`, `sparql`, `ask`, `competency`, `proposals`) plus schema-reflective tools generated from `schema.yaml` (`find_<class>`, `get_<class>`). MCP over stdio via the official `mcp` SDK. Every CLI command has `--json` | pre-dev Q4, agentic rule | Schema-reflective tools are cheap when the schema is a small YAML |
 | 11 | **Cadences:** cold start and refresh are agent-assisted; steady-state ingestion runs with the schema frozen. Unknowns go to `.owler/proposals.jsonl` and ingestion continues | pre-dev cadences | Prevents schema thrashing |
 | 12 | **IDs:** time-sortable ULID-style strings for every row (no autoincrement). `namespace` column on assertions/sources/proposals, default `default` | D-11 | Keeps distribution possible |
-| 13 | **S1 calls are cached** by hash of (model, prompt, schema, input) in SQLite, so tests replay without a model. `--live` bypasses the cache | agentic rule | Deterministic smoke test |
+| 13 | **S1 calls are cached** by hash of (model, prompt, schema, input) in the `llm_cache` table, so tests replay without a model. `--live` bypasses the cache | agentic rule | Deterministic smoke test |
 | 14 | **First domain: software projects** in `examples/software/` (GitHub-style issues JSON, git log, ADR markdown). The engine itself stays domain-agnostic | scope | Matches the project brief |
 | 15 | **Confidence field is `s1_rank`**, ranking only, never read as a probability | adjudication | Quarantined earlier |
 
 ## Not done in the MVP
-Distributed operation, OWL reasoning, real embedding model, audio and image ingestion (oMLX serves `LFM3-Omni-2B`, `Qwen3-VL-4B-Instruct-MLX-4bit` and a `MarkItDown` entry that could be used for these; deferred), code-level analysis, UI beyond CLI.
+Distributed operation, OWL reasoning, audio and image ingestion (oMLX serves `LFM3-Omni-2B`, `Qwen3-VL-4B-Instruct-MLX-4bit` and a `MarkItDown` entry that could be used for these; deferred), code-level analysis, UI beyond CLI.
 
 ## Risks accepted
 - Mapper code is executed without a sandbox.
@@ -40,13 +40,13 @@ Security note: `trust_remote_code=True` executes the Python bundled in the model
 
 ## Build status (2026-11-08)
 
-MVP engine implemented in `src/owler/`; README has the test commands. 12 tests pass offline; `owler smoke` passes offline in about 1 s from recorded model answers.
+MVP engine implemented in `src/owler/`; README has the test commands. 3 end-to-end tests pass offline in about 3 s; `owler smoke` passes offline in about 1 s from recorded model answers.
 
 ### Findings that changed the design while building
 1. **Quote-exists is not evidence-supports-fact.** The first live run had `LFM3-Omni-2B` claim "ADR-8 supersedes ADR-7" and invent "ADR-6" while quoting an unrelated line. Only the categorizer's yes/no check removed these (scores 0.04-0.09 vs ~0.9 for true facts when given full context).
 2. **The categorizer needs coreference context.** Chunks like "This decision supersedes ADR-3" never name ADR-7, so the check failed on true facts. The document title is now prepended to the categorizer's input.
 3. **Triage calls were being support-checked twice** (a bug); fixed, and `triage_min` lowered 0.85 -> 0.70 after all six correct labels scored 0.79-0.99.
-4. **MCP SDK is 2.x**: `FastMCP` is `MCPServer`; tool parameters cannot start with `_`; sync tools run on worker threads, so the SQLite connection is shared with a lock.
+4. **MCP SDK is 2.x**: `FastMCP` is `MCPServer`; tool parameters cannot start with `_`; sync tools run on worker threads, so the DuckDB connection is shared with a lock.
 5. **Keys**: S1 writes subjects like "ADR-3: Use PostgreSQL"; keys are now extracted with a regex search, not a full match.
 
 ### Not verified
@@ -57,11 +57,10 @@ MVP engine implemented in `src/owler/`; README has the test commands. 12 tests p
 ## Storage change: SQLite -> DuckDB + Parquet (2026-11-08)
 
 Done at the user's direction. Consequences, measured or known:
-- **Works:** all 12 tests pass on DuckDB; `demo`, `smoke`, MCP, SPARQL, evidence re-verification unchanged. A Parquet export restored into an empty store re-verifies 66/66 assertions at 100% provenance.
+- **Works:** `demo`, `smoke`, MCP, SPARQL, evidence re-verification unchanged. A Parquet export restored into an empty store re-verifies 66/66 assertions at 100% provenance.
 - **Single writer:** one process may write, or many may read read-only. `owler mcp` and CLI reads open read-only; an `ingest` while MCP runs fails with an explicit message (tested).
 - **No extension needed:** `sqlite-vec` and FTS5 are gone. Search is brute force (fine for thousands of rows). `vss` (HNSW) and `fts` (BM25) are DuckDB extensions that download on first use, so they are deferred to keep the "works offline" property until needed.
 - **Added:** `.env` loading (key/domain/home), `owler demo`, `owler sql` (read-only), CSV as a source format, lazy loading of the categorizer.
-- `docs/open-decisions.md` D-3 is closed by this entry.
 
 ## Extended fixtures and generator comparison (2026-11-08)
 
@@ -101,7 +100,7 @@ Memory was not measured reliably: the oMLX process RSS reads 5-8 GB for both run
 
 ## Design patterns adopted (2026-11-08)
 
-Source: `design-patterns-ideas.md`; the full verdict table is in `design-patterns-review.md`.
+Source: `archive/design-patterns-ideas.md`; the full verdict table is in `design-patterns-review.md`.
 
 | # | Decision | Reason |
 |---|---|---|
@@ -111,3 +110,20 @@ Source: `design-patterns-ideas.md`; the full verdict table is in `design-pattern
 | 25 | **`s1_cache.jsonl` now holds Nemotron answers only.** The 2B and Qwen entries were dropped because the extraction prompt and schema changed (cache keys include both) | Replays must match the current prompt; re-record a model with `OWLER_LLM_MODEL=<m> owler demo --live` then `owler --home .owler/demo cache export examples/software/s1_cache.jsonl` |
 
 Side fix: `owler init` used to reset the model to `LFM3-Omni-2B` through a stale flag default; flags are now explicit overrides only.
+
+## Validation approach and Sol on the GPU (2026-11-08)
+
+| # | Decision | Reason |
+|---|---|---|
+| 26 | **Tests are end-to-end only** (`tests/test_e2e.py`, 3 offline scenarios + 1 opt-in live). Offline: quality floors from `gold.yaml`, guard rails (8 bad candidates must be quarantined), time travel, CLI JSON contract, Parquet round-trip, tamper detection, MCP over stdio; ~3 s. Live: `OWLER_E2E_LIVE=1 uv run pytest -m live` (doctor + full `demo --live`), run at validation stages only. Floors follow the dataset because they come from `gold.yaml` | Agents should not wait on test suites; unit tests of internals were removed |
+| 27 | **`Decision-2.0-Sol-2B` runs on the Apple GPU (`device: auto` -> mps)**, with a loud fallback to cpu. Identical probabilities to cpu on a 3-question probe; 8.1 s -> 0.1-0.2 s per call after a one-time ~2 s warm-up | Measured, no accuracy change |
+| 28 | **Docs are split into current and archived.** Current: `decisions.md`, `open-questions.md`, `adjudication.md` (rationale), `design-patterns-review.md`, `references.md`, `reviews/`. Everything superseded lives in `docs/archive/` with a banner. A doc that stops describing the system gets archived or deleted, not left in place | Avoid maintaining stale text |
+
+## Proposal review (2026-11-08)
+
+| # | Decision | Reason |
+|---|---|---|
+| 29 | **`owler review list|show|accept|reject|reject-all`** (module `review.py`). Accepting a quarantined fact re-runs the full commit: the quote must still be in the source and the shapes must still pass. Only judgement rejections can be overridden (`low_support`, `non_factual:*`, `low_triage_confidence`); hard-rule rejections (bad quote, domain/range/enum, unknown class or predicate, conflict, self-loop) cannot be accepted. A refused accept leaves the proposal pending and adds nothing to the queue | The reviewer overrides the model's judgement, never the evidence or the schema |
+| 30 | **Accepting a merge joins the entities**: assertions and aliases move to the kept entity, duplicate assertions are retracted with their evidence moved over, and a merge that would give a functional predicate two values is refused. **Accepting a schema proposal does not edit `schema.yaml`**; the result says what to add and to re-ingest | `schema.yaml` stays the single source of truth |
+| 31 | **Every decision records who, when and why** (`decided_by`, `decided_at`, `decision_note`, `result_id` on the proposal row; `--note` is required for bulk dismissals). A `review.allow()` hook exists and always returns true | Audit trail; the place to add a policy later |
+| 32 | **MCP stays read-only by default.** `owler mcp --allow-review` adds `owler_review_show|accept|reject` and opens the store read-write (DuckDB then allows no other process) | Agents can review without gaining any ingest path |

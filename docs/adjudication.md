@@ -1,7 +1,9 @@
 # Owler: council adjudication
 
-Status: 2026-11-08. Sources: `docs/initial-council-research/`.
-Scope rule: this file records **decisions about the ontology design**. Architecture and tech-stack choices are **OPEN** and live in `open-decisions.md`. Papers worth chasing, tied to decisions, are in `references.md`.
+> **Status: design rationale, partly superseded.** Sections 1, 2, 4, 5 and 6 still describe the design. Section 3 (plan) was replaced by what was built (see `decisions.md`); section 7's open questions were answered or moved to `open-questions.md`. Raw sources: `archive/initial-council-research/`.
+
+Sources: `archive/initial-council-research/`.
+Scope rule: this file records **decisions about the ontology design**. Architecture and tech-stack choices are in `decisions.md`; unresolved ones in `open-questions.md`. Papers worth chasing, tied to decisions, are in `references.md`.
 
 Labels. Core prompt (frontier features, S1/S2, primitives): **A** Gemini, **B** GPT, **C** Qwen, **D** DeepSeek, **E** Grok. Cost follow-up: **F** Gemini, **G** Grok, **H** GPT. The four papers/repos/metrics answers were used only as a metrics source and are not scored.
 
@@ -105,26 +107,13 @@ Tabular rows enter at S0 and skip S1 for their own columns. Prose, OCR/ASR outpu
 
 ---
 
-## 3. Project plan
+## 3. Project plan (superseded)
 
-**Goal.** Build Owler, a local-first system that ingests a software project's tabular artifacts (git, issues, PRs, CI) and unstructured ones (docs, ADRs, chat, transcripts, screenshots). It turns them into evidence-backed, time-stamped assertions under a small versioned schema. A fast S1 proposes, a deterministic S2 gates, a human accepts schema changes. It answers with citations, offline, on this one machine.
+The phased 25-32 day plan was not followed. The MVP was built in one pass against the example domain; scope, what shipped and what did not are in `decisions.md` ("Build status", "Not done in the MVP") and `open-questions.md`. The goal, scope and non-goals still hold:
 
-**In scope:** one repo plus exported issues/PRs, markdown docs and ADRs, text chat exports, transcripts, OCR'd screenshots, CLI/agent query interface.
-**Out of scope:** live sync, multi-user, web UI, code-level semantic analysis (AST call graphs), OWL-DL, fine-tuning, multi-repo.
+**Goal.** A local-first system that ingests a software project's tabular artifacts (git, issues, PRs) and unstructured ones (docs, ADRs) and turns them into evidence-backed, time-stamped assertions under a small versioned schema. A fast S1 proposes, a deterministic S2 gates, a human accepts schema changes. It answers with citations, offline, on one machine.
 
-| Phase | Deliverable | Exit criterion | Days* | Risk retired |
-|---|---|---|---|---|
-| 0 Spike | Local S1 extracting from 20 issues into the system of record; model bake-off | >= 60% valid candidates under schema-constrained output | 3-4 | Local S1 too weak/slow |
-| 1 Vertical slice | S0 ingest of git + issues + PRs; seed schema; delta gate; `ask` with citations | 15 of 25 CQs pass; provenance 100% | 7-8 | Core data model and gate |
-| 2 Unstructured | ADRs/docs/chat, alignment, review queue | P >= 0.85 on gold; link recall@3 >= 0.90 | 8 | Structured-to-unstructured bridge |
-| 3 Evolve + serve | Schema proposals + CQ regression; typicality; agent tool interface; eval harness; smoke test | Definition of Done | 6-7 | Drift; agent usefulness |
-| 4 Media (optional) | Transcripts, screenshots/diagrams | Gold slices meet thresholds | 5-6 | Multimodal reliability |
-
-*Two estimates exist: 25 days (original) and 32 days (critique, with media as its own phase). Treat 25 as the core and 5-6 more for media; revisit after Phase 0.
-
-**Non-goals.** Universal ontology; upper ontology (BFO/DOLCE); probabilistic logic; auto-merge of entities; GUI; cloud sync; novelty claims.
-
-**Definition of Done.** All five metrics meet thresholds on the gold set; `owler smoke` passes offline; one dogfood project of >= 300 issues is ingested; every answer carries a resolvable citation; rolling back to a prior schema version reproduces the old graph.
+**Non-goals.** Universal ontology; upper ontology (BFO/DOLCE); probabilistic logic; auto-merge of entities; GUI; cloud sync; novelty claims; OWL-DL; fine-tuning.
 
 ---
 
@@ -248,16 +237,7 @@ Labelling effort is about 1.5 days.
 
 ## 7. Open questions and quarantine
 
-| Open question | Cheapest experiment (<= 1 day) |
-|---|---|
-| Which local model size and runtime? | 50 gold issues x 3 models; compare P/R and docs/min |
-| Typicality estimator: centroid+radius vs k-NN density vs SVDD? | Top-1 accuracy and outlier false-positive rate on the 50 issues |
-| Is OWL-RL worth keeping? | List CQs needing inference; if none, delete |
-| Does the chosen graph engine hold at repo scale? | 500k synthetic quads, 10 CQs, p95 |
-| Is any S1 confidence usable? | Reliability plot of `s1_rank` vs gold; choose `T` |
-| Can a VLM recover diagram components? | 10 screenshots, component recall |
-| ASR + speaker attribution reliability? | 5 clips, decision and owner extraction |
-| Delta definition: how large a neighbourhood must the gate see? | Seed 20 known cross-entity violations; check the gate catches them |
+Answered since: model size and runtime (decisions 2, 19-21), S1 confidence (decision 15, 18), graph engine (decision 5), delta size (decision 6). Still open items are in `open-questions.md`.
 
 **Quarantine.**
 - All unsourced numbers (F, G, H savings figures; "zero discard rate").

@@ -5,6 +5,13 @@ import re
 from owler.models import Candidate, Record, Ref
 
 CLOSING = re.compile(r"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+#(\d+)", re.IGNORECASE)
+# "does not fix #31", "won't close #4", "never fixed #7": a negation just before the verb cancels the link
+_NEGATED = re.compile(r"(?:\b(?:not|never|no)|n't)\s+(?:\w+\s+)?$", re.IGNORECASE)
+
+
+def closing_refs(text: str) -> list[str]:
+    """Issue numbers a closing keyword links to, skipping negated mentions."""
+    return sorted({m.group(1) for m in CLOSING.finditer(text) if not _NEGATED.search(text[max(0, m.start() - 30):m.start()])})
 
 
 def _person(handle: str) -> Ref:
@@ -27,7 +34,7 @@ def github_issues(rec: Record) -> list[Candidate]:
         for lab in d.get("labels", []):
             out.append(Candidate(subj, "label", lab, quote=q, valid_from=when))
     else:
-        for n in sorted(set(CLOSING.findall(d.get("body") or ""))):
+        for n in closing_refs(d.get("body") or ""):
             out.append(Candidate(subj, "fixes", Ref("Issue", key=f"#{n}"), quote=q, valid_from=when))
     return out
 
@@ -41,7 +48,7 @@ def git_log(rec: Record) -> list[Candidate]:
         Candidate(subj, "title", subject, quote=subject, valid_from=when),
         Candidate(subj, "authoredBy", _person(name), quote=name, valid_from=when),
     ]
-    for n in sorted(set(CLOSING.findall(subject + "\n" + body))):
+    for n in closing_refs(subject + "\n" + body):
         out.append(Candidate(subj, "fixes", Ref("Issue", key=f"#{n}"), quote=(subject + "\n" + body).strip()[:300],
                              valid_from=when))
     return out

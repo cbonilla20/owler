@@ -89,7 +89,8 @@ CREATE TABLE IF NOT EXISTS evidence(
 CREATE TABLE IF NOT EXISTS proposal(
   id TEXT PRIMARY KEY, namespace TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected')),
-  created_at TIMESTAMP DEFAULT CAST(now() AS TIMESTAMP), run_id TEXT);
+  created_at TIMESTAMP DEFAULT CAST(now() AS TIMESTAMP), run_id TEXT,
+  decided_at TIMESTAMP, decided_by TEXT, decision_note TEXT, result_id TEXT);
 CREATE TABLE IF NOT EXISTS llm_cache(
   key TEXT PRIMARY KEY, response TEXT NOT NULL, created_at TIMESTAMP DEFAULT CAST(now() AS TIMESTAMP));
 """
@@ -116,6 +117,8 @@ def connect(cfg: Config, read_only: bool = False) -> DB:
 
 def init_db(conn: DB, dim: int, embed_id: str) -> None:
     conn.execute(DDL.format(dim=dim))
+    for col, typ in (("decided_at", "TIMESTAMP"), ("decided_by", "TEXT"), ("decision_note", "TEXT"), ("result_id", "TEXT")):
+        conn.execute(f"ALTER TABLE proposal ADD COLUMN IF NOT EXISTS {col} {typ}")     # review trail (older stores)
     row = conn.execute("SELECT value FROM meta WHERE key='embed_dim'").fetchone()
     if row and int(row["value"]) != dim:
         raise RuntimeError(f"database was initialised with embed_dim={row['value']}, config says {dim}")

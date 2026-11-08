@@ -1,6 +1,6 @@
 """System 1 categorizer: Decision-2.0-Sol-2B (choice / yes-no / score with probabilities).
 
-Optional: needs `uv sync --extra decision` (torch, transformers>=5.17). Without it, callers get
+Needs torch + transformers>=5.17 (regular dependencies). Without them, callers get
 `NullCategorizer` and every categorizer-dependent step is reported as skipped (no silent fallback).
 """
 
@@ -28,8 +28,8 @@ class DecisionModelCategorizer:
 
     available = True
 
-    def __init__(self, model_path: str):
-        self.model_path, self.model = model_path, None
+    def __init__(self, model_path: str, device: str = "auto", trust_remote_code: bool = False):
+        self.model_path, self.device, self.trust, self.model = model_path, device, trust_remote_code, None
 
     def _load(self):
         import os
@@ -40,8 +40,20 @@ class DecisionModelCategorizer:
 
         hf_logging.disable_progress_bar()
         hf_logging.set_verbosity_error()
-        self.model = AutoModel.from_pretrained(self.model_path, trust_remote_code=True)
-        print("[owler] decision model loaded", file=sys.stderr)
+        import torch
+
+        dev = self.device
+        if dev == "auto":
+            dev = "mps" if torch.backends.mps.is_available() else "cpu"
+        model = AutoModel.from_pretrained(self.model_path, trust_remote_code=self.trust)
+        if dev != "cpu":
+            try:
+                model = model.to(dev)
+            except Exception as e:   # fall back loudly, never silently
+                print(f"[owler] could not move the decision model to {dev} ({type(e).__name__}); using cpu", file=sys.stderr)
+                dev = "cpu"
+        self.model, self.device = model, dev
+        print(f"[owler] decision model loaded on {dev}", file=sys.stderr)
 
     def decide(self, state: str, questions: dict) -> dict:
         if self.model is None:
@@ -49,7 +61,7 @@ class DecisionModelCategorizer:
         return self.model.system_one(state=state, questions=questions)["answers"]
 
 
-def make_categorizer(model_path: str | None) -> Categorizer:
+def make_categorizer(model_path: str | None, device: str = "auto", trust_remote_code: bool = False) -> Categorizer:
     if not model_path:
         return NullCategorizer()
     import importlib.util
@@ -61,7 +73,7 @@ def make_categorizer(model_path: str | None) -> Categorizer:
     if not (Path(model_path) / "decision_head.safetensors").exists():
         print(f"[owler] categorizer unavailable (no model at {model_path})", file=sys.stderr)
         return NullCategorizer()
-    return DecisionModelCategorizer(model_path)
+    return DecisionModelCategorizer(model_path, device, trust_remote_code)
 
 
 def yes_prob(answer: dict) -> float:

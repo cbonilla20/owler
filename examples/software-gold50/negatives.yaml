@@ -60,9 +60,9 @@ s1:
   - {fact: [Decision:ADR-24, supersedes, "Decision:ADR-10"], modality: decoy,
      source: adr/adr-0024-write-lock.md, quote: "DuckDB allows one writer per file (see ADR-10)."}
 s0:
-  - {fact: [PullRequest:PR#32, fixes, "Issue:#31"], modality: negated, mapper_emits: true,
+  - {fact: [PullRequest:PR#32, fixes, "Issue:#31"], modality: negated, mapper_emits: false,
      source: issues.json, quote: "This does not fix #31 completely",
-     note: "CLOSING regex in mappers.py has no negation check; known S0 false positive"}
+     note: "was a known S0 false positive until mappers.py got a negation check (closing_refs)"}
   - {fact: [Commit:3fba958a9a1a8c207f6b4b73eed1e4c9899e7210, fixes, "Issue:#49"], modality: negated, mapper_emits: false,
      source: git_log.txt, quote: "Relacionado con #49, pero no lo cierra."}
   - {fact: [Commit:8a2cf42219b00db891149845779b8773b288d97b, fixes, "Issue:#31"], modality: decoy, mapper_emits: false,

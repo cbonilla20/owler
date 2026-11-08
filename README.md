@@ -12,7 +12,7 @@ S1 categorizer (Decision-2.0)┘                                                
                                                                                             └─ rdflib SPARQL view
 ```
 
-Decisions: `docs/decisions.md`. Open items: `docs/open-decisions.md`. Council adjudication: `docs/adjudication.md`.
+Decisions: `docs/decisions.md`. Open items: `docs/open-questions.md`. Doc index: `docs/README.md`. Council adjudication: `docs/adjudication.md`.
 
 ## Setup (already done on this machine)
 
@@ -27,9 +27,9 @@ oMLX must serve `NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e` (the S1 generator; set `
 
 ```bash
 uv run owler doctor                # checks schema, DuckDB, key, model server, embeddings, chat, categorizer
-uv run owler demo                  # builds a fresh store from the fixtures and shows what it knows (~10 s)
+uv run owler demo                  # fresh store from examples/software-gold50 (the default dataset) and what it knows
 uv run owler demo --offline        # same, no servers: hash embeddings + recorded model answers
-uv run pytest -q                   # 12 tests, offline
+uv run pytest                      # 3 end-to-end tests, offline, ~3 s
 uv run owler --json smoke          # hermetic end-to-end with thresholds (exit 2 if one fails)
 
 # then explore the store the demo built
@@ -43,7 +43,7 @@ uv run owler --home $H cq                        # competency questions
 uv run owler --home $H eval                      # precision/recall, categorizer AUC, provenance
 uv run owler --home $H proposals                 # quarantined candidates (what the gate refused, and why)
 uv run owler --home $H export --format parquet --out /tmp/snap     # portable snapshot incl. raw sources
-uv run owler --home /tmp/new init --domain examples/software && uv run owler --home /tmp/new import-parquet /tmp/snap
+uv run owler --home /tmp/new init --domain examples/software-gold50 && uv run owler --home /tmp/new import-parquet /tmp/snap
 
 # ingest your own data (stop `owler mcp` first: DuckDB allows one writer)
 uv run owler --home .owler ingest path/to/file.json --kind github_issues
@@ -92,3 +92,14 @@ Tasks ask for a role; `models.yaml` says which engine serves it. To try another 
 (for example `s1_extractor: qwen`), or set `OWLER_LLM_MODEL=<name>` for one run. Roles: `s1_extractor`, `embedder`,
 `categorizer`. `owler doctor` prints what each role resolves to and fails if an endpoint is not on this machine.
 A replay of recorded answers only works for the model that was recorded (see `docs/decisions.md`, decision 25).
+
+## Reviewing proposals
+
+```
+uv run owler review list                      # pending items (quarantined facts, merges, schema suggestions)
+uv run owler review show <id>                 # with the quote and its surrounding text
+uv run owler review accept <id> --note "why"  # facts are re-checked against the source and the shapes
+uv run owler review reject <id> --note "why"
+uv run owler review reject-all --kind quarantine --reason low_support --note "categorizer was right"
+```
+Agents get the same through MCP when started with `owler mcp --allow-review` (read-only otherwise).

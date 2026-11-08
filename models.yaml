@@ -31,6 +31,8 @@ engines:
   sol:                            # Decision-2.0 classifier, runs in-process (torch + transformers)
     kind: transformers_classifier
     path: ~/.omlx/models/vllm-sr/Decision-2.0-Sol-2B
+    trust_remote_code: true       # the model folder ships modeling code; read 2026-11-08 (no network/exec/pickle use)
+    device: auto                  # auto = Apple GPU (mps) when available, else cpu. Same outputs, ~50x faster
   no_categorizer:
     kind: none
 

@@ -1,5 +1,7 @@
 # Owler: references to follow up
 
+> Reading list, not part of the running system. Nothing here has been opened or verified.
+
 Only items tied to a decision in `adjudication.md`. The four "top 10 papers/repos" lists from the first council round are intentionally not carried over.
 
 **Verification status.** Every item below was cited by a council answer. I have not opened any of them. Read each before relying on it. Descriptions are the council's, not mine.

@@ -37,3 +37,5 @@ packages = ["src/owler"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["live: needs the real model servers (opt-in with OWLER_E2E_LIVE=1)"]
+addopts = "-q"

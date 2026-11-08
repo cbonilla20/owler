@@ -41,15 +41,17 @@ class SelfLoopFilter:
 
 
 class QuoteGroundingFilter:
-    """The quote must appear in the chunk (whitespace and case tolerant, see engine.locate_quote)."""
+    """The quote must appear in the chunk (whitespace tolerant and case sensitive, see engine.locate_quote)."""
 
     name = "quote_grounding"
 
-    def __init__(self, locate):
-        self.locate = locate
+    def __init__(self, locate, min_len: int = 0):
+        self.locate, self.min_len = locate, min_len
 
     def check(self, cand: Candidate, chunk_text: str) -> str | None:
         quote = cand.quote or chunk_text[:300]
+        if cand.origin == "s1" and len(quote.strip()) < self.min_len:     # "a" or "the" would ground anywhere
+            return "quote_too_short"
         return None if self.locate(chunk_text, quote) else "quote_not_in_source"
 
 

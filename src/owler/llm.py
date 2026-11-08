@@ -10,16 +10,21 @@ import re
 import httpx
 
 from .config import Config
+from .roles import auth_headers
 
 
 class CacheMiss(RuntimeError):
     pass
 
 
+class BadModelOutput(ValueError):
+    """The model answered, but not with JSON that matches the schema. Never cached."""
+
+
 class LLM:
     def __init__(self, cfg: Config, conn, live: bool = True, replay_only: bool = False):
         self.cfg, self.conn, self.live, self.replay_only = cfg, conn, live, replay_only
-        h = {"Authorization": f"Bearer {cfg.llm_key}"} if cfg.llm_key else {}
+        h = auth_headers(cfg.llm_key, cfg.llm_base_url)
         self.client = httpx.Client(base_url=cfg.llm_base_url, headers=h, timeout=900 if cfg.llm_json == "free" else 180)
         self.calls = self.hits = 0
 
@@ -56,12 +61,12 @@ class LLM:
         r = self.client.post("/chat/completions", json=body)
         r.raise_for_status()
         content = r.json()["choices"][0]["message"]["content"] or ""
-        if self.cfg.llm_json == "free":
-            out = _parse_json(content)
-            import jsonschema
+        import jsonschema
+        try:
+            out = _parse_json(content) if self.cfg.llm_json == "free" else json.loads(content)
             jsonschema.validate(out, schema)
-        else:
-            out = json.loads(content)
+        except (ValueError, jsonschema.ValidationError) as e:
+            raise BadModelOutput(f"{type(e).__name__}: {str(e)[:200]}") from e
         self.conn.execute("INSERT OR REPLACE INTO llm_cache(key, response) VALUES(?,?)", (key, json.dumps(out)))
         return out
 

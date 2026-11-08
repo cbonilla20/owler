@@ -36,8 +36,11 @@ _load_dotenv()
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Owler: evidence-grounded local ontology engine")
 cache_app = typer.Typer(help="S1 record/replay cache")
 app.add_typer(cache_app, name="cache")
+from .review_cli import review_app  # noqa: E402  (review commands live in review_cli.py)
+app.add_typer(review_app, name="review")
 
 EXIT_OK, EXIT_ERR, EXIT_CHECK, EXIT_DEP = 0, 1, 2, 3
+DEFAULT_DOMAIN = Path("examples/software-gold50")     # reference dataset for demo, smoke and tests
 
 
 _OPEN: list = []
@@ -59,7 +62,8 @@ class State:
 
 @app.callback()
 def main(home: Path = typer.Option(Path(".owler"), "--home", envvar="OWLER_HOME", help="State directory"),
-         domain: Path = typer.Option(None, "--domain", envvar="OWLER_DOMAIN", help="Domain dir (schema.yaml, mappers.py)"),
+         domain: Path = typer.Option(None, "--domain", help="Domain dir (schema.yaml, mappers.py). Beats the domain "
+                                     "saved by `init`; OWLER_DOMAIN is only a fallback for homes without one"),
          json_out: bool = typer.Option(False, "--json", help="Machine-readable output")):
     State.home, State.domain, State.json = home, domain, json_out
 
@@ -82,8 +86,16 @@ def fail(msg: str, code: int = EXIT_ERR):
     raise typer.Exit(code)
 
 
+def default_domain() -> Path:
+    """Domain when none is saved in the home: --domain, then OWLER_DOMAIN, then the reference test dataset."""
+    import os
+    return State.domain or (Path(os.environ["OWLER_DOMAIN"]) if os.environ.get("OWLER_DOMAIN") else DEFAULT_DOMAIN)
+
+
 def load_cfg() -> Config:
-    cfg = Config.load(State.home, State.domain)
+    saved = (State.home / "config.json").exists()
+    # precedence: --domain flag > domain saved by `owler init` > OWLER_DOMAIN > default
+    cfg = Config.load(State.home, State.domain if saved else default_domain())
     if not (cfg.domain / "schema.yaml").exists():
         fail(f"no schema.yaml in domain dir {cfg.domain} (use --domain or `owler init --domain ...`)")
     return cfg
@@ -91,9 +103,9 @@ def load_cfg() -> Config:
 
 def engine(live=False, replay_only=False, decision=True, read_only=False) -> Engine:
     cfg = load_cfg()
-    cat = make_categorizer(cfg.decision_model) if (decision and not replay_only and cfg.decision_model) else None
+    cat = make_categorizer(cfg.decision_model, cfg.decision_device, cfg.decision_trust_remote_code) if (decision and not replay_only and cfg.decision_model) else None
     try:
-        eng = Engine(cfg, live=live, replay_only=replay_only, categorizer=cat, read_only=read_only)
+        eng = Engine(cfg, live=live, replay_only=replay_only, categorizer=cat, read_only=read_only, decision=decision)
         _OPEN.append(eng)   # closed by emit()/fail(): releases the DuckDB file lock when the command ends
         return eng
     except (DatabaseLocked, FileNotFoundError) as e:
@@ -320,6 +332,10 @@ def sql(query_text: str, limit: int = 100):
     """Read-only SQL over the store (tables: entity, assertion, evidence, chunk, source, alias, proposal, ...)."""
     eng = reader()
     try:
+        stmts = eng.conn.con.extract_statements(query_text)
+        if len(stmts) != 1 or "SELECT" not in str(stmts[0].type).upper():
+            raise ValueError("only a single SELECT statement is allowed")
+        eng.conn.execute("SET enable_external_access=false")      # no read_csv('/etc/..'), COPY, ATTACH, INSTALL
         rows = eng.conn.execute(query_text).fetchall()[:limit]
     except Exception as e:
         fail(f"sql: {e}")
@@ -334,10 +350,10 @@ def eval_cmd(gold: Path = typer.Option(None, help="gold.yaml; default <domain>/g
 
 
 @app.command()
-def mcp():
-    """Serve the MCP tools over stdio (for Claude Code or any MCP client)."""
+def mcp(allow_review: bool = typer.Option(False, help="Also expose accept/reject tools (opens the store read-write)")):
+    """Serve the MCP tools over stdio (for Claude Code or any MCP client). Read-only unless --allow-review."""
     from .mcp_server import build_server
-    build_server(reader()).run()
+    build_server(engine(decision=False) if allow_review else reader(), allow_review=allow_review).run()
 
 
 @app.command()
@@ -430,16 +446,16 @@ def demo(offline: bool = typer.Option(False, help="Hash embeddings + recorded mo
          live: bool = typer.Option(False, help="Ignore recorded model answers; call the models"),
          no_decision: bool = typer.Option(False, help="Skip the Decision-2.0 categorizer")):
     """One command: build a fresh store from the example fixtures and show what it knows."""
-    domain = State.domain or Path("examples/software")
+    domain = default_domain()
     home = State.home / "demo"
     shutil.rmtree(home, ignore_errors=True)
     cfg = Config(home=home, domain=domain)
     if offline:
-        cfg.embed_provider, cfg.embed_dim = "hash", 256
+        cfg.override(embed_provider="hash", embed_dim=256)
     cfg.save()
-    cat = None if (offline or no_decision or not cfg.decision_model) else make_categorizer(cfg.decision_model)
+    cat = None if (offline or no_decision or not cfg.decision_model) else make_categorizer(cfg.decision_model, cfg.decision_device, cfg.decision_trust_remote_code)
     try:
-        eng = Engine(cfg, live=live, replay_only=offline, categorizer=cat)
+        eng = Engine(cfg, live=live, replay_only=offline, categorizer=cat, decision=not no_decision)
         _OPEN.append(eng)
         cache_file = domain / "s1_cache.jsonl"
         if cache_file.exists() and not live:
@@ -502,7 +518,7 @@ def cache_import(file: Path):
 
 
 @app.command()
-def smoke(domain: Path = typer.Option(Path("examples/software"), "--domain"),
+def smoke(domain: Path = typer.Option(DEFAULT_DOMAIN, "--domain"),
           record: bool = typer.Option(False, help="Run live (models required) and rewrite the cache file"),
           keep: bool = False):
     """Hermetic end-to-end check: fixtures -> ingest (recorded S1) -> verify -> CQs -> eval. Offline."""
@@ -511,7 +527,7 @@ def smoke(domain: Path = typer.Option(Path("examples/software"), "--domain"),
     cache_file = domain / "s1_cache.jsonl"
     data = domain / "data"
     try:
-        cat = make_categorizer(cfg.decision_model) if record else None
+        cat = make_categorizer(cfg.decision_model, cfg.decision_device, cfg.decision_trust_remote_code) if record else None
         eng = Engine(cfg, live=record, replay_only=not record, categorizer=cat)
         _OPEN.append(eng)
         if not record:

@@ -1,0 +1,195 @@
+"""Human/agent review of proposals: accept or reject quarantined facts, entity merges and schema suggestions.
+
+Rules:
+- Accepting a quarantined fact re-runs the normal commit, so the quote must still exist in the source and the
+  structural + SHACL gate must still pass. Only the *judgement* rejections can be overridden (low support,
+  non-factual modality, low triage confidence). Hard-rule rejections cannot be accepted: fix the data or the schema.
+- Accepting a schema proposal does NOT edit schema.yaml (it is the single source of truth, changed by a person or a
+  coding agent, then re-ingested). The result says so.
+- Every decision records who, when and why.
+"""
+
+from __future__ import annotations
+
+import json
+from contextlib import contextmanager
+
+from .align import norm_alias
+from .engine import Engine, Stats
+from .models import Candidate, Ref
+
+OVERRIDABLE = ("low_support", "non_factual:", "low_triage_confidence")
+
+
+class ReviewError(Exception):
+    pass
+
+
+def allow(actor: str, action: str, proposal: dict) -> bool:
+    """Authorization hook. Always true in the MVP; the call sites exist so a policy can be added later."""
+    return True
+
+
+def _load(eng: Engine, pid: str) -> tuple[dict, dict]:
+    row = eng.conn.execute("SELECT * FROM proposal WHERE id=? AND namespace=?", (pid, eng.cfg.namespace)).fetchone()
+    if not row:
+        raise ReviewError(f"no proposal {pid!r}")
+    return dict(row), json.loads(row["payload"])
+
+
+def _decide(eng: Engine, pid: str, status: str, actor: str, note: str | None, result_id: str | None = None) -> None:
+    eng.conn.execute(
+        "UPDATE proposal SET status=?, decided_at=CAST(now() AS TIMESTAMP), decided_by=?, decision_note=?, result_id=? "
+        "WHERE id=?", (status, actor, note, result_id, pid))
+    with open(eng.cfg.proposals_path, "a") as f:
+        f.write(json.dumps({"id": pid, "status": status, "decided_by": actor, "note": note, "result": result_id}) + "\n")
+
+
+def show(eng: Engine, pid: str) -> dict:
+    row, payload = _load(eng, pid)
+    out = {"id": pid, "kind": row["kind"], "status": row["status"], **payload}
+    if row["decided_by"]:
+        out["decision"] = {"by": row["decided_by"], "at": str(row["decided_at"]), "note": row["decision_note"],
+                           "result": row["result_id"]}
+    if row["kind"] == "quarantine" and payload.get("chunk_id"):
+        ch = eng.conn.execute("SELECT text FROM chunk WHERE id=?", (payload["chunk_id"],)).fetchone()
+        if ch and payload.get("quote"):
+            i = ch["text"].find(payload["quote"])
+            out["context"] = ch["text"][max(0, i - 120): i + len(payload["quote"]) + 120] if i >= 0 else ch["text"][:300]
+    if row["kind"] == "merge":
+        for k in ("new", "near"):
+            e = eng.conn.execute("SELECT class, canonical_key, label FROM entity WHERE id=?", (payload[k],)).fetchone()
+            out[f"{k}_entity"] = dict(e) if e else None
+    return out
+
+
+def _ref(d) -> Ref | str:
+    return Ref(**d) if isinstance(d, dict) else d
+
+
+@contextmanager
+def _judgement_overridden(eng: Engine):
+    """Reviewed facts skip the categorizer's support floor; every other check still runs."""
+    old = eng.cfg.thresholds.support_min
+    eng.cfg.thresholds.support_min = 0.0
+    try:
+        yield
+    finally:
+        eng.cfg.thresholds.support_min = old
+
+
+def _drop_new_proposals(eng: Engine, run_id: str) -> None:
+    """A failed re-commit quarantines itself again; remove that duplicate so the queue does not grow."""
+    ids = [r["id"] for r in eng.conn.execute("SELECT id FROM proposal WHERE run_id=?", (run_id,))]
+    if not ids:
+        return
+    eng.conn.execute("DELETE FROM proposal WHERE run_id=?", (run_id,))
+    p = eng.cfg.proposals_path
+    if p.exists():
+        keep = [ln for ln in p.read_text().splitlines() if json.loads(ln).get("id") not in set(ids)]
+        p.write_text("".join(ln + "\n" for ln in keep))
+
+
+def accept(eng: Engine, pid: str, actor: str = "cli", note: str | None = None) -> dict:
+    row, payload = _load(eng, pid)
+    if row["status"] != "pending":
+        raise ReviewError(f"proposal {pid} is already {row['status']}")
+    if not allow(actor, "accept", row):
+        raise ReviewError(f"{actor!r} may not accept {row['kind']} proposals")
+    kind = row["kind"]
+    if kind == "quarantine":
+        return _accept_quarantine(eng, pid, payload, actor, note)
+    if kind == "merge":
+        return _accept_merge(eng, pid, payload, actor, note)
+    if kind == "schema":
+        _decide(eng, pid, "accepted", actor, note)
+        return {"id": pid, "status": "accepted", "applied": False,
+                "next": f"schema.yaml was NOT changed. Add the {payload.get('what')} {payload.get('name')!r} there "
+                        "(bump version), then re-ingest the sources that mentioned it."}
+    raise ReviewError(f"unknown proposal kind {kind!r}")
+
+
+def _accept_quarantine(eng: Engine, pid: str, p: dict, actor: str, note: str | None) -> dict:
+    reason = p.get("reason", "")
+    if not reason.startswith(OVERRIDABLE):
+        raise ReviewError(f"reason {reason!r} is a hard rule and cannot be accepted. Fix the data or schema.yaml and "
+                          "re-ingest; reject this proposal if it is wrong.")
+    cand = Candidate(subject=Ref(**p["subject"]), predicate=p["predicate"], object=_ref(p["object"]), quote=p.get("quote"),
+                     origin=p.get("origin", "s1"), s1_rank=p.get("s1_rank"), chunk_id=p.get("chunk_id"),
+                     kind="observation" if reason == "low_triage_confidence" else "fact", modality="factual")
+    run_id = f"review:{pid}"
+    with _judgement_overridden(eng):
+        out = eng.commit(cand, run_id, Stats())
+    if out.status not in ("accepted", "duplicate"):
+        _drop_new_proposals(eng, run_id)
+        raise ReviewError(f"re-commit was refused: {out.reason}. The proposal stays pending.")
+    _decide(eng, pid, "accepted", actor, note, out.assertion_id)
+    return {"id": pid, "status": "accepted", "assertion": out.assertion_id, "commit": out.status, "overrode": reason}
+
+
+def _accept_merge(eng: Engine, pid: str, p: dict, actor: str, note: str | None) -> dict:
+    new, near = p["new"], p["near"]
+    c = eng.conn
+    en = c.execute("SELECT * FROM entity WHERE id=?", (new,)).fetchone()
+    eo = c.execute("SELECT * FROM entity WHERE id=?", (near,)).fetchone()
+    if not en or not eo:
+        raise ReviewError("one of the entities no longer exists (already merged?)")
+    if en["class"] != eo["class"] or new == near:
+        raise ReviewError("entities are of different classes; refusing to merge")
+    c.execute("BEGIN TRANSACTION")
+    try:
+        c.execute("UPDATE assertion SET subject=? WHERE subject=?", (near, new))
+        c.execute("UPDATE assertion SET object=? WHERE object=? AND object_is_entity", (near, new))
+        c.execute("INSERT OR IGNORE INTO alias(entity_id, norm, raw) SELECT ?, norm, raw FROM alias WHERE entity_id=?",
+                  (near, new))
+        c.execute("INSERT OR IGNORE INTO alias(entity_id, norm, raw) VALUES(?,?,?)", (near, norm_alias(en["label"]), en["label"]))
+        c.execute("DELETE FROM alias WHERE entity_id=?", (new,))
+        dupes = c.execute(
+            "SELECT subject, predicate, object, list(id ORDER BY recorded_at, id) ids FROM assertion "
+            "WHERE status='accepted' AND retracted_at IS NULL GROUP BY subject, predicate, object HAVING count(*)>1").fetchall()
+        for d in dupes:
+            keep, *drop = d["ids"]
+            for a in drop:
+                c.execute("UPDATE evidence SET assertion_id=? WHERE assertion_id=?", (keep, a))
+                c.execute("UPDATE assertion SET status='retracted', retracted_at=CAST(now() AS TIMESTAMP), "
+                          "reason='merged duplicate' WHERE id=?", (a,))
+        for pred, d in eng.schema.predicates.items():
+            if d.functional:
+                n = c.execute("SELECT count(DISTINCT object) n FROM assertion WHERE subject=? AND predicate=? AND status='accepted' "
+                              "AND retracted_at IS NULL", (near, pred)).fetchone()["n"]
+                if n > 1:
+                    raise ReviewError(f"merging would give {eo['label']!r} {n} values for functional predicate {pred!r}; "
+                                      "resolve that conflict first")
+        c.execute("UPDATE proposal SET status='rejected', decided_by=?, decided_at=CAST(now() AS TIMESTAMP), decision_note=? "
+                  "WHERE kind='merge' AND status='pending' AND id<>? AND (payload LIKE ? OR payload LIKE ?)",
+                  (actor, "superseded by merge " + pid, pid, f'%"new": "{new}"%', f'%"near": "{new}"%'))
+        c.execute("COMMIT")
+    except Exception:
+        c.execute("ROLLBACK")
+        raise
+    # DuckDB checks foreign keys against the pre-transaction state, so the delete needs its own transaction.
+    # If it fails, an unreferenced entity remains; the merge itself is already complete.
+    c.execute("DELETE FROM entity WHERE id=?", (new,))
+    _decide(eng, pid, "accepted", actor, note, near)
+    return {"id": pid, "status": "accepted", "merged": {"removed": new, "kept": near}, "duplicates_retracted": len(dupes)}
+
+
+def reject(eng: Engine, pid: str, actor: str = "cli", note: str | None = None) -> dict:
+    row, _ = _load(eng, pid)
+    if row["status"] != "pending":
+        raise ReviewError(f"proposal {pid} is already {row['status']}")
+    if not allow(actor, "reject", row):
+        raise ReviewError(f"{actor!r} may not reject {row['kind']} proposals")
+    _decide(eng, pid, "rejected", actor, note)
+    return {"id": pid, "status": "rejected"}
+
+
+def reject_where(eng: Engine, kind: str, reason_prefix: str | None, actor: str, note: str | None) -> dict:
+    """Bulk dismissal, e.g. every `low_support` quarantine after you decided the categorizer was right."""
+    n = 0
+    for p in [dict(r) for r in eng.conn.execute("SELECT id, payload FROM proposal WHERE kind=? AND status='pending'", (kind,))]:
+        reason = json.loads(p["payload"]).get("reason", "")
+        if reason_prefix is None or reason.startswith(reason_prefix):
+            reject(eng, p["id"], actor, note)
+            n += 1
+    return {"rejected": n}

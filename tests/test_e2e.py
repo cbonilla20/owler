@@ -1,0 +1,176 @@
+"""End-to-end validation. Four scenarios, built once from the example domain; no unit tests by design.
+
+Offline (about 15 s): replays recorded model answers with hashing embeddings, so no server is needed.
+Live (opt-in, ~5 min):  OWLER_E2E_LIVE=1 pytest -m live   -> doctor + a full run against the real models.
+Pass/fail floors come from <domain>/gold.yaml, so they follow the dataset instead of hardcoded numbers.
+"""
+
+import asyncio
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from owler import query
+from owler.cli import app
+from owler.config import Config
+from owler.engine import Engine, Stats
+from owler.evaluate import evaluate
+from owler.models import Candidate, Ref
+from owler.sources import cas_path
+
+ROOT = Path(__file__).resolve().parents[1]
+DOMAIN = ROOT / "examples" / "software"
+
+
+def _cfg(home: Path) -> Config:
+    cfg = Config(home=home, domain=DOMAIN)
+    cfg.overrides = {"embed_provider": "hash", "embed_dim": 256}      # hermetic: no embedding server
+    cfg.apply_models()
+    cfg.save()
+    return cfg
+
+
+def _open(home: Path, **kw) -> Engine:
+    return Engine(Config.load(home, DOMAIN), **kw)
+
+
+@pytest.fixture(scope="module")
+def home(tmp_path_factory) -> Path:
+    """Build the store once: every fixture file ingested with recorded S1 answers."""
+    home = tmp_path_factory.mktemp("e2e") / "store"
+    eng = Engine(_cfg(home), replay_only=True)
+    for line in (DOMAIN / "s1_cache.jsonl").read_text().splitlines():
+        d = json.loads(line)
+        eng.conn.execute("INSERT OR REPLACE INTO llm_cache(key, response) VALUES(?,?)", (d["key"], d["response"]))
+    data = DOMAIN / "data"
+    eng.ingest_file(data / "issues.json", "github_issues")
+    eng.ingest_file(data / "git_log.txt", "git_log")
+    for f in sorted((data / "adr").glob("*.md")):
+        eng.ingest_file(f, "adr")
+    eng.close()
+    return home
+
+
+def test_pipeline_meets_gold_floors_and_guard_rails_hold(home):
+    """Everything the gate promises, on one store: quality floors, full provenance, nothing bad gets in."""
+    eng = _open(home, replay_only=True)
+    try:
+        res = evaluate(eng, DOMAIN / "gold.yaml")
+        assert res["passed"], res["threshold_failures"]
+        assert res["provenance_completeness"] == 1.0
+
+        before = query.stats(eng)["assertions"]
+        ch = eng.conn.execute("SELECT id, text FROM chunk LIMIT 1").fetchone()
+        q = ch["text"][:20]
+        bad = {
+            "domain": Candidate(Ref("Person", key="@x"), "title", "t", quote=q, chunk_id=ch["id"]),
+            "enum": Candidate(Ref("Issue", key="#99"), "issueType", "banana", quote=q, chunk_id=ch["id"]),
+            "unknown_status": Candidate(Ref("Decision", key="ADR-99"), "status", "deprecated", quote=q, chunk_id=ch["id"]),
+            "conflict": Candidate(Ref("Issue", key="#1"), "state", "closed", quote=q, chunk_id=ch["id"]),
+            "unknown_predicate": Candidate(Ref("Issue", key="#1"), "mentions", "x", quote=q, chunk_id=ch["id"]),
+            "quote_missing": Candidate(Ref("Issue", key="#1"), "label", "x", quote="this text is nowhere", chunk_id=ch["id"]),
+            "self_loop": Candidate(Ref("Decision", key="ADR-3"), "supersedes", Ref("Decision", key="ADR-3"),
+                                   quote=q, chunk_id=ch["id"], origin="s1"),
+            "quote_too_short": Candidate(Ref("Decision", key="ADR-3"), "affects", Ref("Component", label="Gate"),
+                                         quote=ch["text"][:2], chunk_id=ch["id"], origin="s1"),
+            "unknown_modality": Candidate(Ref("Issue", key="#1"), "label", "x", quote=q, chunk_id=ch["id"], modality="unknown"),
+            "negated": Candidate(Ref("Issue", key="#1"), "label", "x", quote=q, chunk_id=ch["id"], modality="negated"),
+        }
+        for name, cand in bad.items():
+            out = eng.commit(cand, "R-e2e", Stats())
+            assert out.status == "quarantined", f"{name} was not stopped: {out}"
+        assert query.stats(eng)["assertions"] == before
+        assert "deprecated" not in eng.schema.predicates["status"].enum          # the schema never grows by itself
+
+        # read surfaces cannot reach outside the store
+        with pytest.raises(ValueError, match="SERVICE"):
+            query.sparql(eng, 'SELECT * WHERE { SERVICE <http://localhost:9/x> { ?s ?p ?o } }')
+        cfg = Config(embed_provider="hash", embed_dim=256)                       # explicit values beat models.yaml
+        assert (cfg.embed_provider, cfg.embed_dim) == ("hash", 256)
+
+        # time travel: a retraction hides the fact now, not in the past
+        q_state = "SELECT ?s ?o WHERE { ?s o:state ?o }"
+        n = len(query.sparql(eng, q_state)["rows"])
+        a = eng.conn.execute("SELECT id FROM assertion WHERE predicate='state' LIMIT 1").fetchone()
+        eng.conn.execute("UPDATE assertion SET retracted_at=CAST('2999-01-01' AS TIMESTAMP) WHERE id=?", (a["id"],))
+        assert len(query.sparql(eng, q_state)["rows"]) == n - 1
+        assert len(query.sparql(eng, q_state, as_of="2998-01-01")["rows"]) == n
+    finally:
+        eng.close()
+
+
+def test_agent_cli_contract_and_parquet_roundtrip_and_tamper(home, tmp_path):
+    """The CLI is the agent surface: JSON out, stable exit codes; a Parquet snapshot restores a verifiable copy."""
+    run = CliRunner().invoke
+    base = ["--home", str(home), "--domain", str(DOMAIN), "--json"]
+    assert json.loads(run(app, base + ["stats"]).stdout)["assertions"] > 0
+    assert run(app, base + ["verify"]).exit_code == 0
+    assert run(app, base + ["entity", "definitely-not-an-entity"]).exit_code == 1
+    assert run(app, base + ["sql", "select 1"]).exit_code == 0
+    assert run(app, base + ["sql", "select * from read_csv('/etc/hosts')"]).exit_code == 1     # no file access from SQL
+    assert run(app, base + ["sql", "drop table entity"]).exit_code == 1
+    hit = json.loads(run(app, base + ["search", "storage"]).stdout)
+    assert hit["results"], "search found nothing"
+    rows = json.loads(run(app, base + ["sql", "select e.canonical_key k from entity e join assertion a on a.subject=e.id "
+                                       "where e.canonical_key is not null limit 1"]).stdout)["rows"]
+    key = rows[0]["k"]
+    ent = json.loads(run(app, base + ["entity", key]).stdout)
+    assert ent["entity"]["key"] == key and ent["outgoing"], "entity view has no facts"
+    assert all(o["evidence"] for o in ent["outgoing"]), "a fact without evidence"
+
+    snap = tmp_path / "snap"
+    assert run(app, base + ["export", "--out", str(snap), "--format", "parquet"]).exit_code == 0
+    restored = tmp_path / "restored"
+    _cfg(restored)
+    base2 = ["--home", str(restored), "--domain", str(DOMAIN), "--json"]
+    assert run(app, base2 + ["import-parquet", str(snap)]).exit_code == 0
+    v = json.loads(run(app, base2 + ["verify"]).stdout)
+    assert v["provenance_completeness"] == 1.0
+
+    # tamper with a stored source: verification must notice
+    eng = _open(restored, read_only=True)
+    sha = eng.conn.execute("SELECT sha256 FROM source WHERE kind='github_issues'").fetchone()["sha256"]
+    path = cas_path(eng.cfg, sha)
+    eng.close()
+    path.write_bytes(path.read_bytes().replace(b"Login fails", b"Login WORKS"))
+    assert json.loads(run(app, base2 + ["verify"]).stdout)["provenance_completeness"] < 1.0
+
+
+def test_mcp_server_over_stdio_serves_grounded_answers(home):
+    """What a coding agent sees: tool list, a search, and an entity view whose facts carry evidence."""
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    async def go():
+        params = StdioServerParameters(
+            command=sys.executable, args=["-m", "owler.cli", "--home", str(home), "--domain", str(DOMAIN), "mcp"],
+            env={**os.environ, "OWLER_LLM_KEY": os.environ.get("OWLER_LLM_KEY", "x")}, cwd=str(ROOT))
+        async with stdio_client(params) as (r, w), ClientSession(r, w) as s:
+            await s.initialize()
+            tools = {t.name for t in (await s.list_tools()).tools}
+            assert {"owler_search", "owler_entity", "owler_evidence", "owler_sparql"} <= tools, tools
+            res = await s.call_tool("owler_search", {"text": "storage"})
+            assert not res.is_error and json.loads(res.content[0].text)["results"]
+            # a refused write path: the server is read-only
+            assert not any(t.startswith(("ingest", "owler_ingest")) for t in tools)
+
+    asyncio.run(asyncio.wait_for(go(), 60))
+
+
+@pytest.mark.live
+@pytest.mark.skipif(not os.environ.get("OWLER_E2E_LIVE"), reason="live models: set OWLER_E2E_LIVE=1")
+def test_live_stack_doctor_and_full_run(tmp_path):
+    """Validation stage only: real oMLX models + Sol on the GPU. Slow by nature (reasoning-free S1, ~4 min)."""
+    env = {**os.environ}
+    doc = subprocess.run([sys.executable, "-m", "owler.cli", "--json", "doctor"], capture_output=True, text=True,
+                         cwd=ROOT, env=env, timeout=120)
+    assert doc.returncode == 0, doc.stdout[-800:]
+    out = subprocess.run([sys.executable, "-m", "owler.cli", "--json", "--home", str(tmp_path), "demo", "--live"],
+                         capture_output=True, text=True, cwd=ROOT, env=env, timeout=1500)
+    d = json.loads(out.stdout)
+    assert d["eval"]["passed"], d["eval"]["threshold_failures"]

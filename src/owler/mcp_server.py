@@ -16,12 +16,12 @@ _LOCK = threading.RLock()
 def _locked(fn):
     @functools.wraps(fn)
     def inner(*a, **kw):
-        with _LOCK:  # one SQLite connection shared by tool threads
+        with _LOCK:  # one DuckDB connection shared by tool threads
             return fn(*a, **kw)
     return inner
 
 
-def build_server(eng: Engine) -> FastMCP:
+def build_server(eng: Engine, allow_review: bool = False) -> FastMCP:
     mcp = FastMCP("owler")
     _tool = mcp.tool
 
@@ -57,6 +57,29 @@ def build_server(eng: Engine) -> FastMCP:
     @mcp.tool(name="owler_proposals", description="Pending quarantine/merge/schema proposals for review.")
     def owler_proposals(kind: str | None = None, limit: int = 50) -> list[dict]:
         return query.proposals(eng, "pending", kind, limit)
+
+    if allow_review:
+        from . import review
+
+        def _guard(fn):
+            try:
+                return fn()
+            except review.ReviewError as e:
+                return {"error": str(e)}
+
+        @mcp.tool(name="owler_review_show", description="One proposal with its source context (quote and surrounding text).")
+        def owler_review_show(proposal_id: str) -> dict:
+            return _guard(lambda: review.show(eng, proposal_id))
+
+        @mcp.tool(name="owler_review_accept", description="Accept a proposal. Quarantined facts are re-committed through the "
+                  "full gate (quote and shapes must still pass); merges join two entities; schema proposals only acknowledge "
+                  "(schema.yaml is not edited). Give a reason in `note`.")
+        def owler_review_accept(proposal_id: str, note: str, reviewer: str = "mcp-agent") -> dict:
+            return _guard(lambda: review.accept(eng, proposal_id, reviewer, note))
+
+        @mcp.tool(name="owler_review_reject", description="Reject (dismiss) a proposal. Give a reason in `note`.")
+        def owler_review_reject(proposal_id: str, note: str, reviewer: str = "mcp-agent") -> dict:
+            return _guard(lambda: review.reject(eng, proposal_id, reviewer, note))
 
     @mcp.tool(name="owler_schema", description="Classes and predicates of the domain schema.")
     def owler_schema() -> dict:

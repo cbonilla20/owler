@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .llm import LLM
+from .llm import LLM, BadModelOutput
 from .models import Candidate, Ref
 from .schema import Schema
 
@@ -53,6 +53,7 @@ def output_schema(schema: Schema) -> dict:
 class S1Extractor:
     def __init__(self, llm: LLM, schema: Schema):
         self.llm, self.schema = llm, schema
+        self.bad_outputs = 0
         self.card = schema_card(schema)
         self.out_schema = output_schema(schema)
         self.has_preds = bool(self.out_schema["properties"]["facts"]["items"]["properties"]["predicate"]["enum"])
@@ -62,7 +63,11 @@ class S1Extractor:
             return []
         doc = f"This document is about {doc_entity.cls} {doc_entity.display}.\n" if doc_entity else ""
         user = f"{self.card}\n\n{doc}Text:\n{text[:3500]}"
-        res = self.llm.chat_json(SYSTEM, user, self.out_schema, name="facts")
+        try:
+            res = self.llm.chat_json(SYSTEM, user, self.out_schema, name="facts")
+        except BadModelOutput:
+            self.bad_outputs += 1       # counted by the engine; the chunk is skipped, the run continues
+            return []
         cands = []
         for f in res.get("facts", []):
             if not (f["subject"].strip() and f["object"].strip() and f["quote"].strip()):
@@ -75,5 +80,5 @@ class S1Extractor:
                 obj = Ref(f["object_class"], key=self.schema.extract_key(f["object_class"], f["object"]),
                           label=f["object"].strip())
             cands.append(Candidate(sref, f["predicate"], obj, quote=f["quote"].strip(), origin="s1",
-                              modality=f.get("modality", "factual")))
+                              modality=f.get("modality", "unknown")))
         return cands

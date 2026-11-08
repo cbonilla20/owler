@@ -10,7 +10,7 @@ Three extraction stages feed one gate and one store:
 3. **Filter chain** (`pipeline.py`: modality, self-loop, quote grounding) -> alignment / entity resolution -> **S2 gate** (structural + SHACL on the 1-hop delta)
 4. **Store** - one DuckDB file plus content-addressed sources; Parquet snapshots for export/import; an `rdflib` view for SPARQL
 
-The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single source of truth; SHACL is compiled from it), `mappers.py`, optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. The first domain is `examples/software/`.
+The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single source of truth; SHACL is compiled from it), `mappers.py`, optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. Two software domains share one schema: **`examples/software-gold50/` is the default for demo, smoke, tests and evaluation** (54 issues, 20 ADRs, 63 S1 / 324 S0 gold facts, negatives, 25 CQs); `examples/software/` is the original small fixture set. Domain precedence: `--domain` > domain saved by `owler init` > `OWLER_DOMAIN` > `examples/software-gold50`.
 
 ## Tech Stack
 - **Python 3.12 + uv** - core, behind small typed interfaces
@@ -33,7 +33,7 @@ The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single so
 ```bash
 uv sync                                  # .env holds OWLER_LLM_KEY, OWLER_DOMAIN, OWLER_HOME (see .env.example)
 uv run owler doctor                      # schema, DuckDB, key, model server, embeddings, chat, categorizer
-uv run owler demo                        # fresh store from the fixtures in .owler/demo
+uv run owler demo                        # fresh store from examples/software-gold50 in .owler/demo
 uv run owler demo --offline              # no servers: hash embeddings + recorded S1 answers
 uv run pytest -q                         # offline tests
 uv run owler --json smoke                # hermetic end-to-end with thresholds (exit 2 if one fails)
@@ -47,6 +47,7 @@ Exit codes: 0 ok, 1 error, 2 check failed, 3 dependency missing. Full command li
 - **One DuckDB writer.** Stop `owler mcp` (or any other writer) before `ingest`/`demo`. Use a separate `--home /tmp/...` for experiments; do not write to someone else's `.owler/demo` while it is in use.
 - **One heavy model job at a time.** Benchmarks and live runs share oMLX and 36 GB of unified memory. Do not run live S1 calls or a second benchmark while one is running; it skews timings and can swap. Offline work (`--offline`, `pytest`, docs, gold labelling) is always safe.
 - **Shared environment.** Do not run `uv sync` / `uv add` or edit `pyproject.toml` while another session is running tests or benchmarks.
+- **Gold data.** Add labelled facts to `examples/software-gold50/` and run its `check_gold.py` (verbatim quotes, S0 recall, oracle run) before trusting a metric change.
 - **Caches must match the prompt.** If the S1 prompt or schema changes, re-record `examples/<domain>/s1_cache.jsonl` (`OWLER_LLM_MODEL=<m> owler demo --live`, then `owler --home .owler/demo cache export ...`). Never hand-write cache entries.
 - **The gate protects precision, not recall.** Do not loosen quote grounding or the modality filter to raise recall; add gold data and improve extraction instead.
 - **Mappers run unsandboxed.** Review generated `mappers.py` before ingesting.

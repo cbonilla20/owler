@@ -1,0 +1,59 @@
+"""`owler review ...` commands (registered from cli.py with one add_typer line)."""
+
+from __future__ import annotations
+
+import os
+
+import typer
+
+from . import query, review
+
+review_app = typer.Typer(help="Review proposals: list, show, accept, reject. Every decision records who and why.")
+
+
+def _actor(by: str | None) -> str:
+    return by or os.environ.get("OWLER_ACTOR") or os.environ.get("USER") or "cli"
+
+
+def _run(fn):
+    from . import cli
+    try:
+        cli.emit(fn())
+    except review.ReviewError as e:
+        cli.fail(str(e))
+
+
+@review_app.command("list")
+def list_(kind: str = typer.Option(None), status: str = "pending", limit: int = 50):
+    from . import cli
+    cli.emit(query.proposals(cli.reader(), status, kind, limit))
+
+
+@review_app.command("show")
+def show(proposal_id: str):
+    from . import cli
+    _run(lambda: review.show(cli.reader(), proposal_id))
+
+
+@review_app.command("accept")
+def accept(proposal_id: str, note: str = typer.Option(None, help="Why"), by: str = typer.Option(None, help="Reviewer name")):
+    from . import cli
+    eng = cli.engine(decision=False)
+    _run(lambda: review.accept(eng, proposal_id, _actor(by), note))
+
+
+@review_app.command("reject")
+def reject(proposal_id: str, note: str = typer.Option(None, help="Why"), by: str = typer.Option(None, help="Reviewer name")):
+    from . import cli
+    eng = cli.engine(decision=False)
+    _run(lambda: review.reject(eng, proposal_id, _actor(by), note))
+
+
+@review_app.command("reject-all")
+def reject_all(kind: str = typer.Option(..., help="quarantine | merge | schema"),
+               reason: str = typer.Option(None, help="Only reasons starting with this, e.g. low_support"),
+               note: str = typer.Option(..., help="Why (required for bulk decisions)"),
+               by: str = typer.Option(None)):
+    from . import cli
+    eng = cli.engine(decision=False)
+    _run(lambda: review.reject_where(eng, kind, reason, _actor(by), note))

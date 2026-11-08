@@ -1,4 +1,4 @@
-# Review of `design-patterns-ideas.md` (2026-11-08)
+# Review of `archive/design-patterns-ideas.md` (2026-11-08)
 
 Each idea was checked against the decisions already taken, the current code and what I measured. "Adopted" means it is in the code and tested.
 

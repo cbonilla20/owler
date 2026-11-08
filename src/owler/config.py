@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import MISSING, asdict, dataclass, field, fields
 from pathlib import Path
 
 
@@ -30,11 +30,25 @@ class Config:
     embed_model: str = "embeddinggemma-2"
     embed_dim: int = 768
     decision_model: str | None = "~/.omlx/models/vllm-sr/Decision-2.0-Sol-2B"
+    decision_trust_remote_code: bool = False   # the Sol model ships its own modeling code; opt-in per engine
+    decision_device: str = "auto"         # auto = mps when available, else cpu
     thresholds: Thresholds = field(default_factory=Thresholds)
     roles: dict = field(default_factory=dict)   # role -> engine name, filled from models.yaml (informational)
     overrides: dict = field(default_factory=dict)   # explicit `owler init --flag` values; they beat models.yaml
 
+    _DERIVED = ("llm_base_url", "llm_model", "llm_json", "embed_base_url", "embed_provider", "embed_model",
+                "embed_dim", "decision_model", "decision_device", "decision_trust_remote_code")
+
     def __post_init__(self) -> None:
+        # a value passed to the constructor that differs from the dataclass default is an explicit override
+        for f in fields(self):
+            if f.name in self._DERIVED and f.default is not MISSING and getattr(self, f.name) != f.default:
+                self.overrides.setdefault(f.name, getattr(self, f.name))
+        self.apply_models()
+
+    def override(self, **kw) -> None:
+        """Set values that beat models.yaml and survive save/load (used by tests, demo and smoke)."""
+        self.overrides.update(kw)
         self.apply_models()
 
     def apply_models(self) -> None:
@@ -57,12 +71,18 @@ class Config:
             e = m.engine("categorizer")
             if e:
                 self.decision_model = e.path if e.kind == "transformers_classifier" else None
-        for k, v in self.overrides.items():
-            setattr(self, k, v)
+                self.decision_device = e.device
+                self.decision_trust_remote_code = e.trust_remote_code
         if "OWLER_LLM_MODEL" in os.environ:
             self.llm_model = os.environ["OWLER_LLM_MODEL"]
         if "OWLER_LLM_JSON" in os.environ:
             self.llm_json = os.environ["OWLER_LLM_JSON"]
+        if "OWLER_DEVICE" in os.environ:
+            self.decision_device = os.environ["OWLER_DEVICE"]
+        for k, v in self.overrides.items():          # precedence: defaults < models.yaml < env < explicit overrides
+            setattr(self, k, v)
+        if self.llm_json not in ("schema", "free"):
+            raise ValueError(f"llm_json must be 'schema' or 'free', got {self.llm_json!r}")
 
     @property
     def llm_key(self) -> str | None:
@@ -97,7 +117,7 @@ class Config:
             t = Thresholds(**d.pop("thresholds", {}))
             d["home"], d["domain"] = Path(d["home"]), Path(d["domain"])
             for k in ("llm_base_url", "llm_model", "llm_json", "embed_base_url", "embed_provider", "embed_model",
-                      "embed_dim", "decision_model", "roles"):
+                      "embed_dim", "decision_model", "decision_device", "decision_trust_remote_code", "roles"):
                 d.pop(k, None)              # derived from models.yaml (+ overrides) on every load, never stale
             cfg = cls(**d, thresholds=t)
             cfg.home = home

@@ -10,6 +10,7 @@ from typing import Protocol
 import httpx
 
 from .config import Config
+from .roles import auth_headers
 
 
 class Embedder(Protocol):
@@ -42,7 +43,7 @@ class HashEmbedder:
 class OmlxEmbedder:
     def __init__(self, cfg: Config):
         self.cfg, self.dim, self.ident = cfg, cfg.embed_dim, cfg.embed_model
-        h = {"Authorization": f"Bearer {cfg.llm_key}"} if cfg.llm_key else {}
+        h = auth_headers(cfg.llm_key, cfg.embed_base_url)
         self.client = httpx.Client(base_url=cfg.embed_base_url, headers=h, timeout=60)
 
     def embed(self, texts: list[str]) -> list[list[float]]:

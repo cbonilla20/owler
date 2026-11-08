@@ -29,6 +29,8 @@ class EngineSpec(BaseModel):
     json_mode: Literal["schema", "free"] = "schema"
     dim: int | None = None
     path: str | None = None
+    device: Literal["auto", "mps", "cpu"] = "auto"
+    trust_remote_code: bool = False   # executes Python shipped inside the model folder; opt in per engine
 
     @model_validator(mode="after")
     def _needs(self):
@@ -69,7 +71,7 @@ def find_models_file() -> Path | None:
         if not p.exists():
             raise FileNotFoundError(f"OWLER_MODELS points to {p}, which does not exist")
         return p
-    for p in (Path("models.yaml"), Path(__file__).resolve().parents[2] / "models.yaml"):
+    for p in (Path(__file__).resolve().parents[2] / "models.yaml", Path("models.yaml")):   # repo copy first: the cwd is not trusted
         if p.exists():
             return p
     return None
@@ -88,3 +90,10 @@ def load_models(path: Path | None = None) -> ModelsFile | None:
 def is_loopback(url: str) -> bool:
     from urllib.parse import urlparse
     return (urlparse(url).hostname or "") in ("localhost", "127.0.0.1", "::1")
+
+
+def auth_headers(key: str | None, url: str) -> dict:
+    """Bearer header only for loopback endpoints, unless OWLER_ALLOW_REMOTE=1 (never send the key off this machine by accident)."""
+    if not key or not (is_loopback(url) or os.environ.get("OWLER_ALLOW_REMOTE") == "1"):
+        return {}
+    return {"Authorization": f"Bearer {key}"}

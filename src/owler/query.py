@@ -173,7 +173,7 @@ def verify(eng: Engine) -> dict:
             "provenance_completeness": round(ok / total, 4) if total else 1.0}
 
 
-# ---- RDF projection (rdflib; derived from SQLite) -----------------------------------------------
+# ---- RDF projection (rdflib; derived from the DuckDB store) -----------------------------------------------
 
 def projection(eng: Engine, as_of: str | None = None) -> Graph:
     g = Graph()
@@ -192,8 +192,16 @@ def projection(eng: Engine, as_of: str | None = None) -> Graph:
 
 
 def sparql(eng: Engine, query: str, as_of: str | None = None, limit: int = 200) -> dict:
+    from rdflib.plugins.sparql import prepareQuery
+    from rdflib.plugins.sparql.algebra import traverse
+
+    parsed = prepareQuery(query, initNs={"o": O, "rdfs": RDFS, "rdf": RDF})
+    found = []
+    traverse(parsed.algebra, visitPost=lambda n: found.append(n) if getattr(n, "name", "") == "ServiceGraphPattern" else None)
+    if found:
+        raise ValueError("SPARQL SERVICE (federated queries) is not allowed")
     g = projection(eng, as_of)
-    res = g.query(query, initNs={"o": O, "rdfs": RDFS, "rdf": RDF})
+    res = g.query(parsed, initNs={"o": O, "rdfs": RDFS, "rdf": RDF})
     vars_ = [str(v) for v in res.vars] if res.vars else []
     rows = []
     for r in res:
