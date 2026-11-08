@@ -1,0 +1,46 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# Secrets: only the template is tracked
+.env
+.env.*
+!.env.example
+
+# Owler runtime state (DuckDB stores, demo home, snapshots, logs)
+.owler/
+*.duckdb
+*.duckdb.wal
+*.log
+/snapshots/
+/bench/out/
+
+# Model weights / caches never belong in the repo
+*.safetensors
+*.gguf
+*.bin
+.cache/
+
+# Obsidian: keep vault config, drop per-user UI state
+.obsidian/workspace*.json
+.obsidian/cache
+.trash/
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp

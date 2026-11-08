@@ -1,0 +1,243 @@
+"""Read side: search, entity view, evidence, SPARQL, competency questions, verify, export."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import yaml
+from rdflib import Dataset, Graph, Literal, URIRef
+from rdflib.namespace import RDF, RDFS
+
+from .engine import Engine
+from .schema import O, ent_iri
+from .sources import cas_get, chunk_text_from_locator, sha256
+
+LIVE = ("a.status='accepted' AND (CAST($t AS TIMESTAMP) IS NULL OR (a.recorded_at <= CAST($t AS TIMESTAMP) "
+        "AND (a.retracted_at IS NULL OR a.retracted_at > CAST($t AS TIMESTAMP)))) "
+        "AND (CAST($t AS TIMESTAMP) IS NOT NULL OR a.retracted_at IS NULL)")
+
+
+def stats(eng: Engine) -> dict:
+    q = lambda sql: eng.conn.execute(sql).fetchone()[0]
+    return {
+        "sources": q("SELECT count(*) FROM source"), "chunks": q("SELECT count(*) FROM chunk"),
+        "entities": q("SELECT count(*) FROM entity"),
+        "assertions": q("SELECT count(*) FROM assertion WHERE status='accepted' AND retracted_at IS NULL"),
+        "by_origin": {r[0]: r[1] for r in eng.conn.execute(
+            "SELECT origin, count(*) FROM assertion WHERE status='accepted' GROUP BY origin")},
+        "proposals_pending": q("SELECT count(*) FROM proposal WHERE status='pending'"),
+        "schema_version": eng.schema.version,
+    }
+
+
+def _ev_for(eng: Engine, assertion_id: str, limit: int = 3) -> list[dict]:
+    rows = eng.conn.execute(
+        "SELECT v.id, v.quote, v.anchor_type, v.anchor, s.uri, s.sha256 FROM evidence v JOIN source s ON s.id=v.source_id "
+        "WHERE v.assertion_id=? LIMIT ?", (assertion_id, limit)).fetchall()
+    return [{"evidence_id": r["id"], "source": r["uri"], "sha256": r["sha256"], "anchor_type": r["anchor_type"],
+             "anchor": json.loads(r["anchor"]), "quote": r["quote"]} for r in rows]
+
+
+def search(eng: Engine, text: str, cls: str | None = None, k: int = 5) -> dict:
+    hits: dict[str, dict] = {}
+    # 1) exact key / alias
+    from .align import norm_alias
+    for r in eng.conn.execute(
+        "SELECT DISTINCT e.id FROM alias a JOIN entity e ON e.id=a.entity_id WHERE a.norm=? AND e.namespace=?",
+        (norm_alias(text), eng.cfg.namespace)):
+        hits[r["id"]] = {"score": 1.0, "via": "alias"}
+    # 2) vector over entity labels (brute-force cosine in DuckDB)
+    vec = eng.embedder.embed([text])[0]
+    for r in eng.conn.execute(
+        f"SELECT id, array_cosine_distance(embedding, CAST(? AS FLOAT[{eng.embedder.dim}])) AS d FROM entity "
+        "WHERE namespace=? AND embedding IS NOT NULL ORDER BY d LIMIT ?", (vec, eng.cfg.namespace, k * 2)):
+        sc = 1 - r["d"]
+        if r["id"] not in hits or hits[r["id"]]["score"] < sc:
+            hits[r["id"]] = {"score": round(sc, 3), "via": "vector"}
+    # 3) keyword match over chunks -> entities that have evidence there (no extension needed)
+    toks = [t.lower() for t in re.findall(r"[A-Za-z0-9_#\-]{3,}", text)][:12]
+    snippets = []
+    if toks:
+        score = " + ".join("CASE WHEN contains(lower(text), ?) THEN 1 ELSE 0 END" for _ in toks)
+        for r in eng.conn.execute(
+            f"SELECT id, text, ({score}) AS sc FROM chunk WHERE ({score}) > 0 ORDER BY sc DESC LIMIT ?",
+            (*toks, *toks, k)):
+            low = r["text"].lower()
+            pos = min((low.find(t) for t in toks if t in low), default=0)
+            snippets.append({"chunk_id": r["id"], "snippet": r["text"][max(0, pos - 40): pos + 100].replace("\n", " ")})
+            for e in eng.conn.execute(
+                "SELECT DISTINCT a.subject AS id FROM evidence v JOIN assertion a ON a.id=v.assertion_id "
+                "WHERE v.chunk_id=? AND a.status='accepted'", (r["id"],)):
+                hits.setdefault(e["id"], {"score": 0.5, "via": "text"})
+    out = []
+    for eid, h in sorted(hits.items(), key=lambda kv: -kv[1]["score"]):
+        e = eng.conn.execute("SELECT * FROM entity WHERE id=?", (eid,)).fetchone()
+        if e and (cls is None or e["class"] == cls):
+            out.append({"id": eid, "class": e["class"], "key": e["canonical_key"], "label": e["label"], **h})
+        if len(out) >= k:
+            break
+    return {"query": text, "results": out, "text_hits": snippets}
+
+
+def find_entity(eng: Engine, ref: str, cls: str | None = None) -> dict | None:
+    from .align import norm_alias
+    ns = eng.cfg.namespace
+    for sql, args in (
+        ("SELECT * FROM entity WHERE id=?", (ref,)),
+        ("SELECT * FROM entity WHERE namespace=? AND canonical_key=?", (ns, ref)),
+        ("SELECT e.* FROM alias a JOIN entity e ON e.id=a.entity_id WHERE e.namespace=? AND a.norm=?", (ns, norm_alias(ref))),
+    ):
+        for r in eng.conn.execute(sql, args).fetchall():
+            if cls is None or r["class"] == cls:
+                return dict(r)
+        if cls:
+            nk = eng.schema.normalize_key(cls, ref) if cls in eng.schema.classes else None
+            if nk:
+                r = eng.conn.execute("SELECT * FROM entity WHERE namespace=? AND class=? AND canonical_key=?",
+                                     (ns, cls, nk)).fetchone()
+                if r:
+                    return dict(r)
+    return None
+
+
+def entity_view(eng: Engine, ref: str, cls: str | None = None, as_of: str | None = None) -> dict:
+    e = find_entity(eng, ref, cls)
+    if not e:
+        return {"error": f"entity not found: {ref}"}
+
+    def rows(where: str):
+        return eng.conn.execute(
+            f"SELECT a.*, o.class AS ocls, o.canonical_key AS okey, o.label AS olabel, s.class AS scls, "
+            f"s.canonical_key AS skey, s.label AS slabel FROM assertion a "
+            f"JOIN entity s ON s.id=a.subject LEFT JOIN entity o ON o.id=a.object AND a.object_is_entity "
+            f"WHERE {where} AND {LIVE} ORDER BY a.predicate, a.recorded_at", {"t": as_of, "e": e["id"]}).fetchall()
+
+    def fmt(a, outgoing: bool):
+        d = {"assertion_id": a["id"], "predicate": a["predicate"], "kind": a["kind"], "origin": a["origin"],
+             "s1_rank": a["s1_rank"], "valid_from": a["valid_from"], "recorded_at": a["recorded_at"],
+             "evidence": _ev_for(eng, a["id"])}
+        if outgoing:
+            d["object"] = ({"id": a["object"], "class": a["ocls"], "key": a["okey"], "label": a["olabel"]}
+                           if a["object_is_entity"] else a["object"])
+        else:
+            d["subject"] = {"id": a["subject"], "class": a["scls"], "key": a["skey"], "label": a["slabel"]}
+        return d
+
+    return {"entity": {"id": e["id"], "class": e["class"], "key": e["canonical_key"], "label": e["label"]},
+            "as_of": as_of, "outgoing": [fmt(a, True) for a in rows("a.subject=$e")],
+            "incoming": [fmt(a, False) for a in rows("a.object=$e AND a.object_is_entity")]}
+
+
+def evidence(eng: Engine, assertion_id: str) -> dict:
+    a = eng.conn.execute("SELECT * FROM assertion WHERE id=?", (assertion_id,)).fetchone()
+    if not a:
+        return {"error": f"assertion not found: {assertion_id}"}
+    ev = _ev_for(eng, assertion_id, limit=50)
+    for v in ev:
+        v["verified"] = _verify_evidence(eng, v["evidence_id"])
+    return {"assertion": {k: a[k] for k in ("id", "subject", "predicate", "object", "kind", "status", "origin", "s1_rank")},
+            "evidence": ev}
+
+
+def _verify_evidence(eng: Engine, evidence_id: str) -> bool:
+    v = eng.conn.execute("SELECT v.*, s.sha256 sha, s.kind skind, c.locator, c.text FROM evidence v "
+                         "JOIN source s ON s.id=v.source_id JOIN chunk c ON c.id=v.chunk_id WHERE v.id=?",
+                         (evidence_id,)).fetchone()
+    try:
+        raw = cas_get(eng.cfg, v["sha"])
+        if sha256(raw) != v["sha"]:
+            return False
+        text = raw.decode()
+        chunk_text = chunk_text_from_locator(text, json.loads(v["locator"]))
+        if chunk_text != v["text"]:
+            return False
+        anchor = json.loads(v["anchor"])
+        if v["anchor_type"] == "span":
+            return text[anchor["start"] : anchor["end"]] == v["quote"]
+        return chunk_text[anchor["start"] : anchor["end"]] == v["quote"]
+    except Exception:
+        return False
+
+
+def verify(eng: Engine) -> dict:
+    ids = [r["id"] for r in eng.conn.execute("SELECT v.id FROM evidence v JOIN assertion a ON a.id=v.assertion_id "
+                                              "WHERE a.status='accepted'")]
+    bad = [i for i in ids if not _verify_evidence(eng, i)]
+    no_ev = [r["id"] for r in eng.conn.execute(
+        "SELECT a.id FROM assertion a WHERE a.status='accepted' AND NOT EXISTS (SELECT 1 FROM evidence v WHERE v.assertion_id=a.id)")]
+    total = eng.conn.execute("SELECT count(*) FROM assertion WHERE status='accepted'").fetchone()[0]
+    ok = total - len(set(no_ev)) - len({eng.conn.execute('SELECT assertion_id FROM evidence WHERE id=?', (b,)).fetchone()[0] for b in bad})
+    return {"assertions": total, "evidence_rows": len(ids), "bad_evidence": bad[:20], "without_evidence": no_ev[:20],
+            "provenance_completeness": round(ok / total, 4) if total else 1.0}
+
+
+# ---- RDF projection (rdflib; derived from SQLite) -----------------------------------------------
+
+def projection(eng: Engine, as_of: str | None = None) -> Graph:
+    g = Graph()
+    g.bind("o", O)
+    for e in eng.conn.execute("SELECT * FROM entity WHERE namespace=?", (eng.cfg.namespace,)):
+        s = ent_iri(e["id"])
+        g.add((s, RDF.type, O[e["class"]]))
+        g.add((s, RDFS.label, Literal(e["label"])))
+        if e["canonical_key"]:
+            g.add((s, O["key"], Literal(e["canonical_key"])))
+    for a in eng.conn.execute(f"SELECT a.* FROM assertion a WHERE a.namespace=$ns AND {LIVE}",
+                              {"t": as_of, "ns": eng.cfg.namespace}):
+        o = ent_iri(a["object"]) if a["object_is_entity"] else Literal(a["object"])
+        g.add((ent_iri(a["subject"]), O[a["predicate"]], o))
+    return g
+
+
+def sparql(eng: Engine, query: str, as_of: str | None = None, limit: int = 200) -> dict:
+    g = projection(eng, as_of)
+    res = g.query(query, initNs={"o": O, "rdfs": RDFS, "rdf": RDF})
+    vars_ = [str(v) for v in res.vars] if res.vars else []
+    rows = []
+    for r in res:
+        rows.append({v: (str(r[v]) if r[v] is not None else None) for v in vars_})
+        if len(rows) >= limit:
+            break
+    return {"vars": vars_, "rows": rows}
+
+
+def run_cqs(eng: Engine, path: Path | None = None) -> dict:
+    path = path or eng.cfg.domain / "cqs.yaml"
+    if not path.exists():
+        return {"error": f"no cqs file at {path}", "total": 0, "passed": 0, "coverage": 0.0, "results": []}
+    cqs = yaml.safe_load(path.read_text())
+    results = []
+    for cq in cqs:
+        try:
+            got = sparql(eng, cq["sparql"], limit=10_000)["rows"]
+            got_set = sorted(tuple(r.values()) for r in got)
+            want = sorted(tuple(r) for r in cq.get("expect", []))
+            ok = got_set == want if "expect" in cq else len(got_set) >= cq.get("min_rows", 1)
+            results.append({"id": cq["id"], "question": cq["question"], "passed": ok,
+                            **({} if ok else {"got": got_set[:10], "want": want[:10]})})
+        except Exception as e:  # a broken query is a failed CQ, not a crash
+            results.append({"id": cq["id"], "question": cq["question"], "passed": False, "error": str(e)})
+    passed = sum(r["passed"] for r in results)
+    return {"total": len(results), "passed": passed, "coverage": round(passed / len(results), 3) if results else 0.0,
+            "results": results}
+
+
+def export_nquads(eng: Engine, out: Path) -> int:
+    ds = Dataset()
+    n = 0
+    for a in eng.conn.execute("SELECT * FROM assertion WHERE status='accepted' AND retracted_at IS NULL"):
+        g = ds.graph(URIRef(f"urn:owler:a:{a['id']}"))
+        o = ent_iri(a["object"]) if a["object_is_entity"] else Literal(a["object"])
+        g.add((ent_iri(a["subject"]), O[a["predicate"]], o))
+        n += 1
+    out.write_text(ds.serialize(format="nquads"))
+    return n
+
+
+def proposals(eng: Engine, status: str = "pending", kind: str | None = None, limit: int = 100) -> list[dict]:
+    q = "SELECT * FROM proposal WHERE status=?" + (" AND kind=?" if kind else "") + " ORDER BY id LIMIT ?"
+    args = (status, kind, limit) if kind else (status, limit)
+    return [{"id": r["id"], "kind": r["kind"], "status": r["status"], **json.loads(r["payload"])}
+            for r in eng.conn.execute(q, args)]

@@ -1,0 +1,308 @@
+"""Engine: wires S0 (mappers) -> S1 (LLM + categorizer) -> alignment -> S2 gate -> SQLite."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import re
+import subprocess
+import time
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .align import Resolver, norm_alias
+from .categorizer import CachingCategorizer, Categorizer, NullCategorizer, yes_prob
+from .config import Config
+from .db import connect, init_db
+from .embed import Embedder, make_embedder
+from .ids import new_id
+from .llm import LLM
+from .models import Candidate, Outcome, Record, Ref
+from .pipeline import ModalityFilter, Pipeline, QuoteGroundingFilter, SelfLoopFilter
+from .s1 import S1Extractor
+from .s2 import Gate
+from .schema import Schema, load_schema
+from .sources import store_source
+
+
+def load_mappers(domain: Path):
+    f = domain / "mappers.py"
+    if not f.exists():
+        return None
+    spec = importlib.util.spec_from_file_location("owler_domain_mappers", f)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)  # trusted: written by the user's coding agent and reviewed (decision 7)
+    return mod
+
+
+def locate_quote(chunk_text: str, quote: str) -> tuple[int, int] | None:
+    """Offsets of `quote` in the chunk; whitespace-insensitive, case-sensitive."""
+    i = chunk_text.find(quote)
+    if i >= 0:
+        return i, i + len(quote)
+    toks = quote.split()
+    if not toks:
+        return None
+    m = re.search(r"\s+".join(re.escape(t) for t in toks), chunk_text)
+    return (m.start(), m.end()) if m else None
+
+
+@dataclass
+class Stats:
+    c: Counter = field(default_factory=Counter)
+    reasons: Counter = field(default_factory=Counter)
+    seconds: float = 0.0
+
+    def as_dict(self) -> dict:
+        return {**dict(self.c), "quarantine_reasons": dict(self.reasons), "seconds": round(self.seconds, 2)}
+
+
+class Engine:
+    def __init__(self, cfg: Config, *, live: bool = False, replay_only: bool = False,
+                 categorizer: Categorizer | None = None, embedder: Embedder | None = None,
+                 read_only: bool = False):
+        self.cfg = cfg
+        self.schema: Schema = load_schema(cfg.domain / "schema.yaml")
+        self.embedder = embedder or make_embedder(cfg)
+        self.conn = connect(cfg, read_only=read_only)
+        if not read_only:
+            init_db(self.conn, self.embedder.dim, self.embedder.ident)
+        self.mappers = load_mappers(cfg.domain)
+        self.resolver = Resolver(self.conn, cfg, self.schema, self.embedder)
+        self.gate = Gate(self.schema, self.conn, cfg.domain)
+        self.llm = LLM(cfg, self.conn, live=live, replay_only=replay_only)
+        self.s1 = S1Extractor(self.llm, self.schema)
+        inner = categorizer if (categorizer and categorizer.available) else None
+        self.categorizer: Categorizer = (CachingCategorizer(inner, self.conn, live=live, replay_only=replay_only)
+                                         if (inner or replay_only) else NullCategorizer())
+        self._ctx_prefix = ""
+        self.pipeline = Pipeline([ModalityFilter(), SelfLoopFilter(), QuoteGroundingFilter(locate_quote)])
+
+    def close(self) -> None:
+        self.conn.close()
+
+    # ---- proposals -----------------------------------------------------------------------------
+    def propose(self, kind: str, payload: dict, run_id: str | None) -> str:
+        pid = new_id("P")
+        self.conn.execute("INSERT INTO proposal(id, namespace, kind, payload, run_id) VALUES(?,?,?,?,?)",
+                          (pid, self.cfg.namespace, kind, json.dumps(payload, ensure_ascii=False), run_id))
+        with open(self.cfg.proposals_path, "a") as f:
+            f.write(json.dumps({"id": pid, "kind": kind, "status": "pending", **payload}, ensure_ascii=False) + "\n")
+        return pid
+
+    def _quarantine(self, cand: Candidate, reason: str, run_id: str, stats: Stats, extra: dict | None = None) -> Outcome:
+        stats.c["quarantined"] += 1
+        stats.reasons[reason.split(":")[0]] += 1
+        self.propose("quarantine", {
+            "reason": reason, "origin": cand.origin, "subject": vars(cand.subject), "predicate": cand.predicate,
+            "object": vars(cand.object) if isinstance(cand.object, Ref) else cand.object,
+            "quote": cand.quote, "chunk_id": cand.chunk_id, "s1_rank": cand.s1_rank, **(extra or {})}, run_id)
+        return Outcome("quarantined", reason)
+
+    # ---- entities ------------------------------------------------------------------------------
+    def _create_entity(self, eid: str, cls: str, key: str | None, label: str, vec: list[float] | None, run_id: str):
+        emb = vec if (vec is not None and not self.schema.classes[cls].key_pattern) else None
+        self.conn.execute(
+            "INSERT INTO entity(id, namespace, class, canonical_key, label, run_id, embedding) VALUES(?,?,?,?,?,?,?)",
+            (eid, self.cfg.namespace, cls, key, label, run_id, emb))
+        for raw in {label, key} - {None}:
+            self.conn.execute("INSERT OR IGNORE INTO alias(entity_id, norm, raw) VALUES(?,?,?)",
+                              (eid, norm_alias(raw), raw))
+
+    # ---- the S1 -> S2 loop for one candidate ---------------------------------------------------
+    def commit(self, cand: Candidate, run_id: str, stats: Stats) -> Outcome:
+        sc = self.schema
+        stats.c[f"candidates_{cand.origin}"] += 1
+        if cand.predicate not in sc.predicates:
+            self.propose("schema", {"what": "predicate", "name": cand.predicate}, run_id)
+            return self._quarantine(cand, "unknown_predicate", run_id, stats)
+        refs = [cand.subject] + ([cand.object] if isinstance(cand.object, Ref) else [])
+        for r in refs:
+            if r.cls not in sc.classes:
+                self.propose("schema", {"what": "class", "name": r.cls}, run_id)
+                return self._quarantine(cand, "unknown_class", run_id, stats)
+            if sc.classes[r.cls].key_pattern and not (r.key or sc.normalize_key(r.cls, r.label or "")):
+                return self._quarantine(cand, f"unkeyed_for_keyed_class:{r.cls}", run_id, stats)
+
+        chunk = self.conn.execute("SELECT * FROM chunk WHERE id=?", (cand.chunk_id,)).fetchone()
+        reason = self.pipeline.reject_reason(cand, chunk["text"])
+        if reason:
+            return self._quarantine(cand, reason, run_id, stats)
+        quote = cand.quote or chunk["text"][:300]
+        span = locate_quote(chunk["text"], quote)
+        if span is None:   # unreachable while QuoteGroundingFilter is in the chain; kept as a guard
+            return self._quarantine(cand, "quote_not_in_source", run_id, stats)
+        qs, qe = span
+        quote = chunk["text"][qs:qe]
+
+        rs = self.resolver.resolve(cand.subject.cls, cand.subject.key, cand.subject.label)
+        literal = cand.object if isinstance(cand.object, str) else None
+        ro = None if literal is not None else self.resolver.resolve(
+            cand.object.cls, cand.object.key, cand.object.label)
+        sid = rs.entity_id or new_id("E")
+        oid = literal if literal is not None else (ro.entity_id or new_id("E"))
+        obj_cls = None if literal is not None else cand.object.cls
+
+        errs = self.gate.structural(cand.subject.cls, cand.predicate, obj_cls, literal)
+        if not errs:
+            errs = self.gate.shacl_delta(sid, cand.subject.cls, cand.predicate,
+                                         None if literal is not None else oid, obj_cls, literal)
+        # duplicate? (same s,p,o already accepted) -> add evidence only
+        dup = None
+        if not errs and rs.entity_id and (literal is not None or ro.entity_id):
+            dup = self.conn.execute(
+                "SELECT id FROM assertion WHERE subject=? AND predicate=? AND object=? AND status='accepted' "
+                "AND retracted_at IS NULL", (sid, cand.predicate, oid)).fetchone()
+        if errs and not dup:
+            kind = "conflict" if any("more than" in e.lower() or "maxcount" in e.lower() for e in errs) else "gate"
+            return self._quarantine(cand, f"{kind}: {'; '.join(errs)}", run_id, stats)
+
+        # S1 support check: categorizer probability that the text states the fact (batched per chunk by ingest)
+        rank = cand.s1_rank
+        if cand.origin == "s1" and cand.kind == "fact" and not dup:
+            if self.categorizer.available:
+                if rank is None:
+                    self.support_batch(chunk["text"], [cand])
+                    rank = cand.s1_rank
+                if rank < self.cfg.thresholds.support_min:
+                    return self._quarantine(cand, "low_support", run_id, stats)
+            else:
+                stats.c["support_check_skipped"] += 1
+
+        loc = json.loads(chunk["locator"])
+        anchor = ({"start": loc["start"] + qs, "end": loc["start"] + qe} if loc["type"] == "span"
+                  else {"index": loc["index"], "start": qs, "end": qe})
+        ctx = chunk["text"][max(0, qs - 40) : qe + 40]
+        ctx_hash = hashlib.sha256(ctx.encode()).hexdigest()
+
+        self.conn.execute("BEGIN TRANSACTION")
+        try:
+            if dup:
+                aid = dup["id"]
+                seen = self.conn.execute("SELECT 1 FROM evidence WHERE assertion_id=? AND chunk_id=? AND quote=?",
+                                         (aid, chunk["id"], quote)).fetchone()
+                if seen:
+                    self.conn.execute("COMMIT")
+                    stats.c["duplicate_same_evidence"] += 1
+                    return Outcome("duplicate", "same_evidence", aid)
+                status = "duplicate"
+            else:
+                for res, ref, eid in ((rs, cand.subject, sid), (ro, cand.object, oid) if ro else (None, None, None)):
+                    if res is None:
+                        continue
+                    if res.entity_id is None:
+                        self._create_entity(eid, ref.cls, res.key, res.label or ref.display, res.vector, run_id)
+                        stats.c["entities_created"] += 1
+                        if res.how == "propose_new":
+                            self.propose("merge", {"new": eid, "near": res.near_id, "similarity": round(res.similarity, 3),
+                                                   "label": res.label}, run_id)
+                            stats.c["merge_proposals"] += 1
+                    elif res.how in ("alias", "embedding", "key") and res.label:
+                        self.conn.execute("INSERT OR IGNORE INTO alias(entity_id, norm, raw) VALUES(?,?,?)",
+                                          (eid, norm_alias(res.label), res.label))
+                        if res.how == "embedding":
+                            stats.c["auto_merges"] += 1
+                aid = new_id("A")
+                self.conn.execute(
+                    "INSERT INTO assertion(id, namespace, subject, predicate, object, object_is_entity, kind, status,"
+                    " valid_from, schema_ver, s1_rank, origin, run_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (aid, self.cfg.namespace, sid, cand.predicate, oid, literal is None, cand.kind,
+                     "accepted", cand.valid_from, sc.version, rank, cand.origin, run_id))
+                status = "accepted"
+            self.conn.execute(
+                "INSERT INTO evidence(id, assertion_id, source_id, chunk_id, anchor_type, anchor, quote, context_hash)"
+                " VALUES(?,?,?,?,?,?,?,?)",
+                (new_id("V"), aid, chunk["source_id"], chunk["id"], loc["type"], json.dumps(anchor), quote, ctx_hash))
+            self.conn.execute("COMMIT")
+        except Exception:
+            self.conn.execute("ROLLBACK")
+            raise
+        stats.c["accepted" if status == "accepted" else "duplicate_new_evidence"] += 1
+        return Outcome(status, None, aid)
+
+    def support_batch(self, text: str, cands: list[Candidate]) -> None:
+        """One categorizer pass answers every yes/no question about this chunk; sets cand.s1_rank = P(yes)."""
+        todo = [c for c in cands if c.origin == "s1" and c.kind == "fact" and c.s1_rank is None
+                and c.predicate in self.schema.predicates]
+        if not todo or not self.categorizer.available:
+            return
+        qs = {}
+        for i, c in enumerate(todo):
+            verb = self.schema.predicates[c.predicate].verb or "{s} " + c.predicate + " {o}"
+            o = c.object.display if isinstance(c.object, Ref) else c.object
+            qs[f"q{i}"] = {"type": "noul", "instructions": f"Does the text state that {verb.format(s=c.subject.display, o=o)}?"}
+        ans = self.categorizer.decide(self._ctx_prefix + text, qs)
+        for i, c in enumerate(todo):
+            c.s1_rank = yes_prob(ans[f"q{i}"])
+
+    # ---- triage observations (categorizer) -----------------------------------------------------
+    def triage(self, ref: Ref, chunk_id: str, text: str, run_id: str, stats: Stats) -> None:
+        t = self.schema.classes[ref.cls].triage
+        if not t or not self.categorizer.available:
+            if t:
+                stats.c["triage_skipped"] += 1
+            return
+        ans = self.categorizer.decide(text[:2000], {"t": {"type": "choice", "instructions": t["question"],
+                                                         "criteria": t["options"]}})["t"]
+        label, p = ans["choice"], float(ans["probabilities"][ans["choice"]])
+        cand = Candidate(ref, t["predicate"], label, quote=text[:300], origin="s1", kind="observation",
+                         s1_rank=p, chunk_id=chunk_id)
+        if p < self.cfg.thresholds.triage_min:
+            self._quarantine(cand, "low_triage_confidence", run_id, stats)
+        else:
+            self.commit(cand, run_id, stats)
+
+    # ---- ingestion -----------------------------------------------------------------------------
+    def ingest_bytes(self, data: bytes, uri: str, kind: str, force: bool = False) -> dict:
+        spec = self.schema.sources.get(kind)
+        if not spec:
+            raise ValueError(f"source kind {kind!r} not in schema.yaml sources: {list(self.schema.sources)}")
+        mapper = getattr(self.mappers, spec.mapper) if spec.mapper else None
+        doc_fn = getattr(self.mappers, spec.doc_entity) if spec.doc_entity else None
+        t0 = time.time()
+        stats = Stats()
+        source_id, created = store_source(self.cfg, self.conn, self.cfg.namespace, None, data, kind, spec.format,
+                                          uri, new_id)
+        if not created and not force:
+            return {"source_id": source_id, "status": "unchanged", **stats.as_dict()}
+        run_id = new_id("R")
+        self.conn.execute("INSERT INTO run(id, kind, params) VALUES(?,?,?)",
+                          (run_id, "ingest", json.dumps({"uri": uri, "kind": kind})))
+        chunks = self.conn.execute("SELECT * FROM chunk WHERE source_id=? ORDER BY ord", (source_id,)).fetchall()
+        doc_ref = doc_fn(uri, chunks[0]["text"]) if (doc_fn and chunks) else None
+        # coreference context for the categorizer: "This decision ..." only makes sense with the document title
+        head = next((ln.strip() for ln in chunks[0]["text"].splitlines() if ln.strip()), "") if chunks else ""
+        self._ctx_prefix = f"Document: {head}\n\n" if (doc_ref and head) else ""
+        for ch in chunks:
+            stats.c["chunks"] += 1
+            rec = Record(kind, ch["text"], ch["ord"], uri,
+                         data=json.loads(ch["text"]) if spec.format in ("json", "csv") else None)
+            cands: list[Candidate] = list(mapper(rec)) if mapper else []
+            if spec.s1:
+                cands += self.s1.extract(ch["text"], doc_ref)
+            subjects = {}
+            self.support_batch(ch["text"], cands)
+            for c in cands:
+                c.chunk_id, c.source_id = ch["id"], source_id
+                out = self.commit(c, run_id, stats)
+                if out.status in ("accepted", "duplicate") and c.origin == "s0":
+                    subjects[(c.subject.cls, c.subject.key or c.subject.label)] = c.subject
+            for ref in subjects.values():
+                self.triage(ref, ch["id"], ch["text"], run_id, stats)
+        stats.seconds = time.time() - t0
+        self.conn.execute("UPDATE run SET stats=? WHERE id=?", (json.dumps(stats.as_dict()), run_id))
+        return {"source_id": source_id, "run_id": run_id, "status": "ingested", **stats.as_dict()}
+
+    def ingest_file(self, path: Path, kind: str, force: bool = False) -> dict:
+        return self.ingest_bytes(Path(path).read_bytes(), f"file:{Path(path).name}", kind, force)
+
+    def ingest_git(self, repo: Path, kind: str = "git_log", force: bool = False) -> dict:
+        repo = Path(repo)
+        fmt = "%x1e%H%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b"
+        out = subprocess.run(["git", "-C", str(repo), "log", "--no-merges", f"--format={fmt}"],
+                             capture_output=True, check=True).stdout
+        head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, check=True,
+                              text=True).stdout.strip()
+        return self.ingest_bytes(out, f"git:{repo.resolve().name}@{head[:12]}", kind, force)

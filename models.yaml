@@ -1,0 +1,40 @@
+# Role-decoupled model configuration. Tasks ask for a ROLE; this file says which ENGINE serves it.
+# Swap a model by changing one line under `roles`. No secrets here: the key comes from OWLER_LLM_KEY (.env).
+# Precedence: built-in defaults < this file < env (OWLER_MODELS=path, OWLER_LLM_MODEL, OWLER_LLM_JSON) < CLI flags.
+# Engine kinds (fixed registry, no dynamic imports): openai_chat | openai_embeddings | hash | transformers_classifier | none
+version: 1
+
+engines:
+  nemotron:                       # default: 5.3 GB on disk, equal quality to Qwen on our fixtures
+    kind: openai_chat
+    base_url: http://localhost:8999/v1
+    model: NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e
+    json_mode: schema             # schema = constrained decoding. free = reasoning models (reason, then parse)
+  qwen:                           # higher recall on ADRs, 20 GB on disk
+    kind: openai_chat
+    base_url: http://localhost:8999/v1
+    model: Qwen3.6-35B-A3B-oQ4e-mtp
+    json_mode: schema
+  lfm2b:                          # smallest; misses every dependsOn fact
+    kind: openai_chat
+    base_url: http://localhost:8999/v1
+    model: LFM3-Omni-2B
+    json_mode: schema
+  gemma_embed:
+    kind: openai_embeddings
+    base_url: http://localhost:8999/v1
+    model: embeddinggemma-2
+    dim: 768
+  hash_embed:                     # no model; surface similarity only. For tests and offline runs
+    kind: hash
+    dim: 256
+  sol:                            # Decision-2.0 classifier, runs in-process (torch + transformers)
+    kind: transformers_classifier
+    path: ~/.omlx/models/vllm-sr/Decision-2.0-Sol-2B
+  no_categorizer:
+    kind: none
+
+roles:
+  s1_extractor: nemotron
+  embedder: gemma_embed
+  categorizer: sol

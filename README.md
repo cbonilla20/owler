@@ -1,0 +1,94 @@
+# Owler
+
+Local-first, evidence-grounded ontology engine. Structured data (issues, commits) and prose (ADRs) both become
+**assertions with provenance**; every fact points at a verbatim quote in a content-addressed source. A coding agent
+(Claude Code) drafts the schema and mappers; the engine ingests under a frozen schema, and unknowns go to a
+proposal queue instead of changing the schema. Humans and agents use the same surface: **CLI (`--json`) and MCP**.
+
+```
+S0 mappers (deterministic) ─┐
+S1 LLM extraction (oMLX) ───┼─► alignment ─► S2 gate (structural + SHACL on the delta) ─► DuckDB file  ─► Parquet snapshots
+S1 categorizer (Decision-2.0)┘                                                              ├─ CLI / MCP (read-only)
+                                                                                            └─ rdflib SPARQL view
+```
+
+Decisions: `docs/decisions.md`. Open items: `docs/open-decisions.md`. Council adjudication: `docs/adjudication.md`.
+
+## Setup (already done on this machine)
+
+```bash
+uv sync                      # includes torch + transformers for the Decision-2.0-Sol-2B categorizer
+cat .env                     # OWLER_LLM_KEY, OWLER_DOMAIN, OWLER_HOME are read from ./.env (gitignored; see .env.example)
+```
+
+oMLX must serve `NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e` (the S1 generator; set `OWLER_LLM_MODEL` to use another, e.g. `LFM3-Omni-2B`) and `embeddinggemma-2` at `http://localhost:8999/v1`. No flags are needed from the repo root.
+
+## Test it
+
+```bash
+uv run owler doctor                # checks schema, DuckDB, key, model server, embeddings, chat, categorizer
+uv run owler demo                  # builds a fresh store from the fixtures and shows what it knows (~10 s)
+uv run owler demo --offline        # same, no servers: hash embeddings + recorded model answers
+uv run pytest -q                   # 12 tests, offline
+uv run owler --json smoke          # hermetic end-to-end with thresholds (exit 2 if one fails)
+
+# then explore the store the demo built
+H=.owler/demo
+uv run owler --home $H entity ADR-7              # cited assertions
+uv run owler --home $H search "which storage did we choose"
+uv run owler --home $H sparql 'SELECT ?k WHERE { ?d a o:Decision ; o:status "accepted" ; o:key ?k }'
+uv run owler --home $H sql "select predicate, origin, count(*) from assertion group by all"
+uv run owler --home $H evidence <assertion_id>   # re-verified against the stored source
+uv run owler --home $H cq                        # competency questions
+uv run owler --home $H eval                      # precision/recall, categorizer AUC, provenance
+uv run owler --home $H proposals                 # quarantined candidates (what the gate refused, and why)
+uv run owler --home $H export --format parquet --out /tmp/snap     # portable snapshot incl. raw sources
+uv run owler --home /tmp/new init --domain examples/software && uv run owler --home /tmp/new import-parquet /tmp/snap
+
+# ingest your own data (stop `owler mcp` first: DuckDB allows one writer)
+uv run owler --home .owler ingest path/to/file.json --kind github_issues
+uv run owler --home .owler ingest-git .
+```
+
+MCP (Claude Code): `claude mcp add owler -- uv --directory $PWD run owler --home .owler/demo mcp`.
+Tools: `owler_search`, `owler_entity`, `owler_evidence`, `owler_sparql`, `owler_competency`, `owler_proposals`,
+`owler_schema`, `owler_stats`, plus `find_<class>` / `get_<class>` generated from `schema.yaml`. The MCP server opens
+the database read-only.
+
+Exit codes: 0 ok, 1 error, 2 check failed (cq/verify/eval/smoke), 3 dependency missing.
+
+## Your own domain
+
+A domain is a directory: `schema.yaml` (classes, predicates, source kinds), `mappers.py` (S0 functions
+`def f(rec: Record) -> list[Candidate]`), optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. `owler inspect <dir>`
+profiles data for an agent drafting these. Mapper code is executed without a sandbox: review it.
+
+## Measured on the fixtures (live models, 2026-11-08)
+
+| Metric | Value | Note |
+|---|---|---|
+| Provenance completeness | 1.00 | every accepted assertion re-verifies against its source |
+| S0 recall | 1.00 | 8 gold facts |
+| S1 precision / recall | 1.00 / 0.50 | 4 accepted of 8 gold facts; 2B generator misses `dependsOn` |
+| Categorizer AUC (correct vs hallucinated) | 0.95 | 5 vs 8 candidates: too small to trust the number |
+| Triage accuracy | 6 / 6 | issue type via Decision-2.0-Sol-2B |
+| Competency questions | 8 / 10 | the 2 failures are the missing `dependsOn` facts |
+
+Tiny sample. The smoke thresholds are regression guards, not quality claims.
+
+## Known limitations
+- S1 recall is low with a 2B generator; the gate protects precision, not recall.
+- The quote chosen by S1 can be a nearby sentence that does not itself state the fact; the categorizer checks the
+  fact against the whole chunk plus document title. Evidence-sentence selection is not verified.
+- Categorizer: CPU/float32 with reference kernels, ~2-3 s per chunk. Probabilities are uncalibrated (ranking only).
+- Hash embedder is a test fallback only; real runs use `embeddinggemma-2`.
+- DuckDB is single-writer: while `owler mcp` is running, ingestion is refused with a clear message (stop the server first).
+- Entity/text search is brute force (cosine over all entity embeddings, keyword match over chunks): fine for thousands of rows, not millions. DuckDB `vss` (HNSW) and `fts` (BM25) are the upgrade path; both are extensions that download once.
+- No audio/image ingestion, no distributed mode, no reasoning beyond SHACL/SPARQL.
+
+## Choosing models (`models.yaml`)
+
+Tasks ask for a role; `models.yaml` says which engine serves it. To try another generator change one line under `roles`
+(for example `s1_extractor: qwen`), or set `OWLER_LLM_MODEL=<name>` for one run. Roles: `s1_extractor`, `embedder`,
+`categorizer`. `owler doctor` prints what each role resolves to and fails if an endpoint is not on this machine.
+A replay of recorded answers only works for the model that was recorded (see `docs/decisions.md`, decision 25).

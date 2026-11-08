@@ -1,0 +1,19 @@
+a1b2c3d4e5f60718293a4b5c6d7e8f9012345601alicealice@x.dev2026-02-19T15:00:00+00:00Fix crash on empty fileFixes #3
+b2c3d4e5f60718293a4b5c6d7e8f9012345602aabobbob@x.dev2026-02-25T12:00:00+00:00Add CSV export skeletonRefs #2
+c3d4e5f60718293a4b5c6d7e8f9012345603bbccbobbob@x.dev2026-03-01T11:00:00+00:00Correct audit dateResolves #5
+d4e5f60718293a4b5c6d7e8f9012345604ccddeecarolcarol@x.dev2026-03-05T08:30:00+00:00Document Storage layer path option
+e5f60718293a4b5c6d7e8f9012345605ddeeff00alicealice@x.dev2026-03-09T17:45:00+00:00Refactor gate
+f1a2b3c4d5e6071829304a5b6c7d8e9f01234501Alicealice@x.dev2026-05-17T14:00:00+00:00Fix CRLF chunkingCloses #19
+Normalise line endings before splitting.
+f2a3b4c5d6e7081920314b5c6d7e8f9012345602Bobbob@x.dev2026-05-19T11:30:00+00:00Fix stale search after retractionFixes #12
+Also resolves #15 which had the same root cause.
+f3a4b5c6d7e8091021324c5d6e7f8091a2345603Carolcarol@x.dev2026-05-20T09:10:00+00:00Revert "Refactor gate"This reverts commit e5f60718293a4b5c6d7e8f9012345605ddeeff00.
+f4a5b6c7d8e9101122334d5e6f708192b3456604erinerin@x.dev2026-05-21T16:45:00+00:00WIP parquet exportRefs #13
+Nothing is wired up yet.
+f5a6b7c8d9e0111223344e5f60718293c4567805bobbob@x.dev2026-05-22T10:00:00+00:00Merge pull request #22 from bob/stale-search
+f6a7b8c9d0e1121324355f60718293a4d5678906Davedave@x.dev2026-05-23T12:00:00+00:00Accept ISO dates with offsets (fixes #15)
+f7a8b9c0d1e2131425366071829304b5e6789a07José Núñezjose@x.dev2026-05-24T08:20:00+00:00Batch inserts in ingestBatch size is 500.
+
+Closes #10,
+fixes #17 which was caused by the same retry loop.
+f8a9b0c1d2e3141526377182930415c6f789ab08frankfrank@x.dev2026-05-25T18:00:00+00:00Bump embedding client timeout

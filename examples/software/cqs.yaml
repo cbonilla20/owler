@@ -1,0 +1,76 @@
+- id: cq01
+  question: Which issue does PR#7 fix?
+  sparql: 'SELECT ?k WHERE { ?pr o:key "PR#7" ; o:fixes ?i . ?i o:key ?k }'
+  expect: [["#3"]]
+- id: cq02
+  question: Who opened issue #1?
+  sparql: 'SELECT ?p WHERE { ?i o:key "#1" ; o:authoredBy ?x . ?x o:key ?p }'
+  expect: [["@alice"]]
+- id: cq03
+  question: Which issues are open?
+  sparql: 'SELECT ?k WHERE { ?i a o:Issue ; o:state "open" ; o:key ?k }'
+  expect: [["#1"], ["#10"], ["#11"], ["#13"], ["#14"], ["#17"], ["#18"], ["#2"], ["#20"], ["#4"], ["#6"]]
+- id: cq04
+  question: Which pull requests were merged?
+  sparql: 'SELECT ?k WHERE { ?p a o:PullRequest ; o:state "merged" ; o:key ?k }'
+  expect: [["PR#21"], ["PR#22"], ["PR#7"], ["PR#9"]]
+- id: cq05
+  question: Which decisions are accepted?
+  sparql: 'SELECT ?k WHERE { ?d a o:Decision ; o:status "accepted" ; o:key ?k }'
+  expect: [["ADR-10"], ["ADR-13"], ["ADR-14"], ["ADR-7"], ["ADR-8"]]
+- id: cq06
+  question: Which commits mention fixing an issue, and which issue?
+  sparql: 'SELECT DISTINCT ?issue WHERE { ?c a o:Commit ; o:fixes ?i . ?i o:key ?issue }'
+  expect: [["#10"], ["#12"], ["#15"], ["#17"], ["#19"], ["#3"], ["#5"]]
+- id: cq07
+  question: What does ADR-7 supersede?
+  sparql: 'SELECT ?k WHERE { ?d o:key "ADR-7" ; o:supersedes ?x . ?x o:key ?k }'
+  expect: [["ADR-3"]]
+- id: cq08
+  question: Which decisions affect the Storage layer?
+  sparql: 'SELECT ?k WHERE { ?d a o:Decision ; o:affects ?c ; o:key ?k . ?c rdfs:label "Storage layer" }'
+  expect: [["ADR-10"], ["ADR-3"], ["ADR-7"]]
+- id: cq09
+  question: Which components depend on the Storage layer?
+  sparql: 'SELECT ?l WHERE { ?c o:dependsOn ?s ; rdfs:label ?l . ?s rdfs:label "Storage layer" }'
+  expect: [["Embedding service"], ["Ingestion service"], ["Mapper registry"], ["Parquet exporter"], ["Query engine"], ["Review queue"]]
+- id: cq10
+  question: What does the MCP server depend on?
+  sparql: 'SELECT ?l WHERE { ?c rdfs:label "MCP server" ; o:dependsOn ?s . ?s rdfs:label ?l }'
+  expect: [["Query engine"]]
+- id: cq11
+  question: What does ADR-10 supersede?
+  sparql: 'SELECT ?k WHERE { ?d o:key "ADR-10" ; o:supersedes ?x . ?x o:key ?k }'
+  expect: [["ADR-7"]]
+- id: cq12
+  question: Which decisions supersede which?
+  sparql: 'SELECT ?a ?b WHERE { ?x o:supersedes ?y . ?x o:key ?a . ?y o:key ?b }'
+  expect: [["ADR-10", "ADR-7"], ["ADR-13", "ADR-9"], ["ADR-7", "ADR-3"]]
+- id: cq13
+  question: Which issues did PR#22 fix?
+  sparql: 'SELECT ?k WHERE { ?pr o:key "PR#22" ; o:fixes ?i . ?i o:key ?k }'
+  expect: [["#12"], ["#15"]]
+- id: cq14
+  question: Which issues have no pull request or commit that fixes them?
+  sparql: 'SELECT ?k WHERE { ?i a o:Issue ; o:key ?k . FILTER NOT EXISTS { ?x o:fixes ?i } }'
+  expect: [["#1"], ["#11"], ["#13"], ["#14"], ["#16"], ["#18"], ["#20"], ["#26"], ["#4"], ["#6"]]
+- id: cq15
+  question: Which components depend, directly or through others, on the Storage layer?
+  sparql: 'SELECT DISTINCT ?l WHERE { ?c o:dependsOn+ ?s ; rdfs:label ?l . ?s rdfs:label "Storage layer" }'
+  expect: [["CLI"], ["Embedding service"], ["Ingestion service"], ["MCP server"], ["Mapper registry"], ["Parquet exporter"], ["Query engine"], ["Review queue"]]
+- id: cq16
+  question: Which issues did @dave open? (handles differ in case in the source)
+  sparql: 'SELECT ?k WHERE { ?i a o:Issue ; o:key ?k ; o:authoredBy ?p . ?p o:key "@dave" }'
+  expect: [["#11"], ["#14"]]
+- id: cq17
+  question: Which pull requests are still open?
+  sparql: 'SELECT ?k WHERE { ?p a o:PullRequest ; o:state "open" ; o:key ?k }'
+  expect: [["PR#23"], ["PR#25"], ["PR#8"]]
+- id: cq18
+  question: Which decisions were rejected?
+  sparql: 'SELECT ?k WHERE { ?d a o:Decision ; o:status "rejected" ; o:key ?k }'
+  expect: [["ADR-12"]]
+- id: cq19
+  question: Which decisions affect the Gate?
+  sparql: 'SELECT ?k WHERE { ?d a o:Decision ; o:affects ?c ; o:key ?k . ?c rdfs:label "Gate" }'
+  expect: [["ADR-11"], ["ADR-13"], ["ADR-9"]]

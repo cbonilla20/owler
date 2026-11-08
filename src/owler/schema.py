@@ -1,0 +1,178 @@
+"""Domain schema (schema.yaml): single source of truth, compiled to SHACL."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, Field
+from rdflib import BNode, Graph, Literal, Namespace, URIRef
+from rdflib.collection import Collection
+from rdflib.namespace import RDF, RDFS, SH
+
+O = Namespace("https://owler.dev/o/")
+ENT = "urn:owler:e:"
+
+
+def ent_iri(entity_id: str) -> URIRef:
+    return URIRef(ENT + entity_id)
+
+
+class ClassDef(BaseModel):
+    description: str = ""
+    parent: str | None = None
+    key_pattern: str | None = None      # regex for S0/S1 keys, e.g. "ADR-\\d+"
+    key_case: str = "upper"             # upper | lower | keep
+    required: list[str] = Field(default_factory=list)
+    triage: dict | None = None          # {predicate, question, options{name: description}}
+
+
+class PredicateDef(BaseModel):
+    description: str = ""
+    domain: list[str] | str
+    range: list[str] | str              # class names, or "string" | "date"
+    enum: list[str] | None = None
+    functional: bool = False
+    s1: bool = False                    # may S1 propose this predicate from prose?
+    verb: str | None = None             # sentence template for yes/no checks: "{s} supersedes {o}"
+
+    def domains(self) -> list[str]:
+        return [self.domain] if isinstance(self.domain, str) else list(self.domain)
+
+    def ranges(self) -> list[str]:
+        return [self.range] if isinstance(self.range, str) else list(self.range)
+
+
+class SourceDef(BaseModel):
+    format: str                         # json | markdown | text | gitlog
+    mapper: str | None = None           # function name in mappers.py
+    s1: bool = False
+    doc_entity: str | None = None       # function name returning the document's entity
+
+
+class Schema(BaseModel):
+    version: str
+    classes: dict[str, ClassDef]
+    predicates: dict[str, PredicateDef]
+    sources: dict[str, SourceDef] = Field(default_factory=dict)
+
+    def is_literal_range(self, pred: str) -> bool:
+        return all(r in ("string", "date") for r in self.predicates[pred].ranges())
+
+    def ancestors(self, cls: str) -> list[str]:
+        out, cur = [], cls
+        while cur:
+            out.append(cur)
+            cur = self.classes[cur].parent
+        return out
+
+    def validate_self(self) -> list[str]:
+        errs = []
+        for c, d in self.classes.items():
+            if d.parent and d.parent not in self.classes:
+                errs.append(f"class {c}: unknown parent {d.parent}")
+            for r in d.required:
+                if r not in self.predicates:
+                    errs.append(f"class {c}: required predicate {r} undefined")
+        for p, d in self.predicates.items():
+            for c in d.domains():
+                if c not in self.classes:
+                    errs.append(f"predicate {p}: unknown domain {c}")
+            for r in d.ranges():
+                if r not in self.classes and r not in ("string", "date"):
+                    errs.append(f"predicate {p}: unknown range {r}")
+        return errs
+
+    def extract_key(self, cls: str, text: str) -> str | None:
+        """Find a key of `cls` anywhere in `text` (e.g. 'ADR-3: Use PostgreSQL' -> 'ADR-3')."""
+        pat = self.classes[cls].key_pattern
+        if not pat:
+            return None
+        m = re.search(r"(?<![\w])(?:" + pat + r")(?![\w])", text, flags=re.IGNORECASE)
+        return self.normalize_key(cls, m.group()) if m else None
+
+    def normalize_key(self, cls: str, text: str) -> str | None:
+        """Return the canonical key if `text` is exactly a key of `cls` (digits normalised)."""
+        pat = self.classes[cls].key_pattern
+        if not pat:
+            return None
+        m = re.fullmatch(pat, text.strip(), flags=re.IGNORECASE)
+        if not m:
+            return None
+        t = text.strip()
+        t = t.upper() if self.classes[cls].key_case == "upper" else t.lower() if self.classes[cls].key_case == "lower" else t
+        return re.sub(r"\d+", lambda d: str(int(d.group())), t)
+
+
+def load_schema(path: Path | str) -> Schema:
+    s = Schema.model_validate(yaml.safe_load(Path(path).read_text()))
+    errs = s.validate_self()
+    if errs:
+        raise ValueError("invalid schema.yaml: " + "; ".join(errs))
+    return s
+
+
+def schema_graph(schema: Schema) -> Graph:
+    """rdfs:subClassOf triples; included in every delta so sh:class honours the hierarchy."""
+    g = Graph()
+    for c, d in schema.classes.items():
+        if d.parent:
+            g.add((O[c], RDFS.subClassOf, O[d.parent]))
+    return g
+
+
+def _class_or(g: Graph, node, names: list[str]):
+    if len(names) == 1:
+        g.add((node, SH["class"], O[names[0]]))
+        return
+    items = []
+    for n in names:
+        b = BNode()
+        g.add((b, SH["class"], O[n]))
+        items.append(b)
+    head = BNode()
+    Collection(g, head, items)
+    g.add((node, SH["or"], head))
+
+
+def to_shacl(schema: Schema, completeness: bool = False) -> Graph:
+    """Gate shapes (per-candidate, no minCount) or completeness shapes (post-ingest)."""
+    g = Graph()
+    g.bind("sh", SH)
+    g.bind("o", O)
+    if completeness:
+        for c, d in schema.classes.items():
+            if not d.required:
+                continue
+            shape = O[f"shape/complete/{c}"]
+            g.add((shape, RDF.type, SH.NodeShape))
+            g.add((shape, SH.targetClass, O[c]))
+            for r in d.required:
+                ps = BNode()
+                g.add((shape, SH.property, ps))
+                g.add((ps, SH.path, O[r]))
+                g.add((ps, SH.minCount, Literal(1)))
+        return g
+    for p, d in schema.predicates.items():
+        shape = O[f"shape/pred/{p}"]
+        g.add((shape, RDF.type, SH.NodeShape))
+        g.add((shape, SH.targetSubjectsOf, O[p]))
+        _class_or(g, shape, d.domains())
+        ps = BNode()
+        g.add((shape, SH.property, ps))
+        g.add((ps, SH.path, O[p]))
+        if d.functional:
+            g.add((ps, SH.maxCount, Literal(1)))
+        if schema.is_literal_range(p):
+            g.add((ps, SH.nodeKind, SH.Literal))
+            if "date" in d.ranges():
+                g.add((ps, SH.pattern, Literal(r"^\d{4}-\d{2}-\d{2}")))
+            if d.enum:
+                head = BNode()
+                Collection(g, head, [Literal(v) for v in d.enum])
+                g.add((ps, SH["in"], head))
+        else:
+            g.add((ps, SH.nodeKind, SH.IRI))
+            _class_or(g, ps, d.ranges())
+    return g

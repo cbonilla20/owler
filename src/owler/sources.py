@@ -1,0 +1,132 @@
+"""Content-addressed source storage, chunking and re-verification."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+from .config import Config
+from .models import Record
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def cas_path(cfg: Config, sha: str) -> Path:
+    return cfg.sources_dir / sha[:2] / sha[2:4] / f"{sha}.bin"
+
+
+def cas_put(cfg: Config, data: bytes) -> str:
+    sha = sha256(data)
+    p = cas_path(cfg, sha)
+    if not p.exists():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_bytes(data)
+        tmp.replace(p)
+    return sha
+
+
+def cas_get(cfg: Config, sha: str) -> bytes:
+    return cas_path(cfg, sha).read_bytes()
+
+
+# ---- chunkers: return [(chunk_text, locator)] -------------------------------------------------
+
+def _json_items(text: str) -> list:
+    text = text.strip()
+    if text.startswith("["):
+        return json.loads(text)
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def _group_paragraphs(text: str, start: int, end: int, limit: int) -> list[tuple[int, int]]:
+    """Split text[start:end] on blank lines into spans no longer than `limit` (best effort)."""
+    spans, cur_s = [], start
+    for m in re.finditer(r"\n\s*\n", text[start:end]):
+        cut = start + m.end()
+        if cut - cur_s >= limit:
+            spans.append((cur_s, cut))
+            cur_s = cut
+    if cur_s < end:
+        spans.append((cur_s, end))
+    return spans
+
+
+def _csv_rows(text: str) -> list[dict]:
+    import csv
+    import io
+
+    return list(csv.DictReader(io.StringIO(text)))
+
+
+def chunk_blob(fmt: str, text: str) -> list[tuple[str, dict]]:
+    out: list[tuple[str, dict]] = []
+    if fmt == "json":
+        for i, item in enumerate(_json_items(text)):
+            out.append((Record.canon_json(item), {"type": "json_index", "index": i}))
+    elif fmt == "csv":
+        for i, row in enumerate(_csv_rows(text)):
+            out.append((Record.canon_json(row), {"type": "json_index", "index": i, "csv": True}))
+    elif fmt == "markdown":
+        heads = [m.start() for m in re.finditer(r"^#{1,6} ", text, flags=re.MULTILINE)]
+        bounds = sorted(set([0] + heads + [len(text)]))
+        for s, e in zip(bounds, bounds[1:]):
+            if not text[s:e].strip():
+                continue
+            first = text[s:e].splitlines()[0].lstrip("# ").strip()
+            slug = re.sub(r"[^a-z0-9]+", "-", first.lower()).strip("-")
+            for a, b in _group_paragraphs(text, s, e, 1500):
+                if text[a:b].strip():
+                    out.append((text[a:b], {"type": "span", "start": a, "end": b, "slug": slug}))
+    elif fmt == "text":
+        for a, b in _group_paragraphs(text, 0, len(text), 1200):
+            if text[a:b].strip():
+                out.append((text[a:b], {"type": "span", "start": a, "end": b}))
+    elif fmt == "gitlog":
+        pos = 0
+        for part in text.split("\x1e"):
+            end = pos + len(part)
+            if part.strip():
+                out.append((part, {"type": "span", "start": pos, "end": end}))
+            pos = end + 1
+    else:
+        raise ValueError(f"unknown format {fmt!r}")
+    return out
+
+
+def chunk_text_from_locator(fmt_text: str, locator: dict) -> str:
+    """Recompute a chunk's text from the raw source text and its locator (used by verify)."""
+    if locator["type"] == "span":
+        return fmt_text[locator["start"] : locator["end"]]
+    if locator["type"] == "json_index":
+        rows = _csv_rows(fmt_text) if locator.get("csv") else _json_items(fmt_text)
+        return Record.canon_json(rows[locator["index"]])
+    raise ValueError(locator)
+
+
+def store_source(cfg: Config, conn, ns: str, path: Path | None, data: bytes,
+                 kind: str, fmt: str, uri: str, new_id) -> tuple[str, bool]:
+    """Store blob and chunks. Returns (source_id, created). Idempotent on (ns, sha, kind)."""
+    sha = cas_put(cfg, data)
+    row = conn.execute("SELECT id FROM source WHERE namespace=? AND sha256=? AND kind=?", (ns, sha, kind)).fetchone()
+    if row:
+        return row["id"], False
+    text = data.decode("utf-8")
+    chunks = chunk_blob(fmt, text)
+    sid = new_id("S")
+    conn.execute("BEGIN TRANSACTION")
+    try:
+        conn.execute("INSERT INTO source(id, namespace, sha256, kind, uri, size) VALUES(?,?,?,?,?,?)",
+                     (sid, ns, sha, kind, uri, len(data)))
+        for i, (t, loc) in enumerate(chunks):
+            conn.execute("INSERT INTO chunk(id, source_id, ord, text, locator) VALUES(?,?,?,?,?)",
+                         (new_id("C"), sid, i, t, json.dumps(loc)))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return sid, True

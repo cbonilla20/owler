@@ -1,0 +1,78 @@
+"""S1 client: OpenAI-compatible chat with JSON-schema output and a record/replay cache."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+
+import re
+
+import httpx
+
+from .config import Config
+
+
+class CacheMiss(RuntimeError):
+    pass
+
+
+class LLM:
+    def __init__(self, cfg: Config, conn, live: bool = True, replay_only: bool = False):
+        self.cfg, self.conn, self.live, self.replay_only = cfg, conn, live, replay_only
+        h = {"Authorization": f"Bearer {cfg.llm_key}"} if cfg.llm_key else {}
+        self.client = httpx.Client(base_url=cfg.llm_base_url, headers=h, timeout=900 if cfg.llm_json == "free" else 180)
+        self.calls = self.hits = 0
+
+    @staticmethod
+    def cache_key(model: str, system: str, user: str, schema: dict) -> str:
+        blob = json.dumps([model, system, user, schema], sort_keys=True)
+        return hashlib.sha256(blob.encode()).hexdigest()
+
+    def chat_json(self, system: str, user: str, schema: dict, name: str = "out") -> dict:
+        key = self.cache_key(self.cfg.llm_model, system, user, schema) if self.cfg.llm_json == "schema" \
+            else self.cache_key(self.cfg.llm_model + "|free", system, user, schema)
+        if not self.live:
+            row = self.conn.execute("SELECT response FROM llm_cache WHERE key=?", (key,)).fetchone()
+            if row:
+                self.hits += 1
+                return json.loads(row["response"])
+            if self.replay_only:
+                raise CacheMiss(f"no cached S1 response for key {key[:12]} (replay-only mode)")
+        if self.cfg.llm_json == "free":
+            # Reasoning models skip their reasoning when decoding is schema-constrained (TwIL returned an empty list).
+            # Let them think, then parse the JSON from the answer and validate it ourselves.
+            user = (user + "\n\nReturn only one JSON object that follows this JSON Schema, with no commentary:\n"
+                    + json.dumps(schema))
+            body = {"model": self.cfg.llm_model, "temperature": 0, "max_tokens": 16000,
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        else:
+            body = {
+                "model": self.cfg.llm_model,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "response_format": {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}},
+                "temperature": 0,
+            }
+        self.calls += 1
+        r = self.client.post("/chat/completions", json=body)
+        r.raise_for_status()
+        content = r.json()["choices"][0]["message"]["content"] or ""
+        if self.cfg.llm_json == "free":
+            out = _parse_json(content)
+            import jsonschema
+            jsonschema.validate(out, schema)
+        else:
+            out = json.loads(content)
+        self.conn.execute("INSERT OR REPLACE INTO llm_cache(key, response) VALUES(?,?)", (key, json.dumps(out)))
+        return out
+
+
+def _parse_json(text: str) -> dict:
+    """Pull the first JSON object out of a model answer (handles ```json fences and stray prose)."""
+    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        a, b = text.find("{"), text.rfind("}")
+        if a < 0 or b <= a:
+            raise
+        return json.loads(text[a : b + 1])
