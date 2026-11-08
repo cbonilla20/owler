@@ -1,0 +1,56 @@
+# owler
+
+## Purpose
+Local-first, evidence-grounded ontology engine. Structured data (issues, commits) and prose (ADRs) become **assertions with provenance**: every fact points at a verbatim quote in a content-addressed source. A coding agent drafts the schema and mappers; the engine ingests under a frozen schema, and unknowns go to a proposal queue instead of changing the schema. Humans and agents share one surface: CLI (`--json`) and MCP.
+
+## Architecture
+Three extraction stages feed one gate and one store:
+1. **S0 mappers** (deterministic) - `<domain>/mappers.py`, one `map_<source_kind>(record) -> list[Candidate]` per source kind
+2. **S1 extraction** (LLM via oMLX) - facts from prose, each labelled with `modality`; only `factual` becomes an assertion. A **categorizer** (Decision-2.0-Sol-2B, in-process) scores candidates
+3. **Filter chain** (`pipeline.py`: modality, self-loop, quote grounding) -> alignment / entity resolution -> **S2 gate** (structural + SHACL on the 1-hop delta)
+4. **Store** - one DuckDB file plus content-addressed sources; Parquet snapshots for export/import; an `rdflib` view for SPARQL
+
+The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single source of truth; SHACL is compiled from it), `mappers.py`, optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. The first domain is `examples/software/`.
+
+## Tech Stack
+- **Python 3.12 + uv** - core, behind small typed interfaces
+- **oMLX** - OpenAI-compatible model server at `http://localhost:8999/v1` (Apple Silicon). Not Ollama
+- **DuckDB + Parquet** - system of record and portable snapshots
+- **rdflib + pySHACL** - SPARQL view and delta validation
+- **torch + transformers** - Decision-2.0-Sol-2B categorizer
+- **Typer + MCP Python SDK** - CLI and stdio MCP server
+
+## Key Components
+- **`models.yaml`** - role-decoupled models (`s1_extractor`, `embedder`, `categorizer`). Precedence: defaults < `models.yaml` < env (`OWLER_MODELS`, `OWLER_LLM_MODEL`, `OWLER_LLM_JSON`) < `owler init` flags. Default S1 generator: `NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e`; `Qwen3.6-35B` is the higher-recall option
+- **`src/owler/engine.py`** - ingestion, commit, gate wiring
+- **`src/owler/pipeline.py`** - stateless candidate filters, one rejection reason each
+- **`src/owler/s1.py` / `llm.py`** - extraction prompt and model client; answers are cached by hash of (model, prompt, schema, input)
+- **`src/owler/evaluate.py`** - precision/recall, categorizer AUC, provenance completeness, CQ coverage against `gold.yaml`
+- **`src/owler/mcp_server.py`** - read-only MCP tools (`owler_search`, `owler_entity`, `owler_evidence`, `owler_sparql`, ..., plus `find_<class>` / `get_<class>` generated from the schema)
+- **`docs/decisions.md`** - every decision taken, numbered. **`docs/open-decisions.md`** - what is still open
+
+## How to Use
+```bash
+uv sync                                  # .env holds OWLER_LLM_KEY, OWLER_DOMAIN, OWLER_HOME (see .env.example)
+uv run owler doctor                      # schema, DuckDB, key, model server, embeddings, chat, categorizer
+uv run owler demo                        # fresh store from the fixtures in .owler/demo
+uv run owler demo --offline              # no servers: hash embeddings + recorded S1 answers
+uv run pytest -q                         # offline tests
+uv run owler --json smoke                # hermetic end-to-end with thresholds (exit 2 if one fails)
+uv run owler --home .owler/demo eval     # quality metrics against gold.yaml
+```
+Exit codes: 0 ok, 1 error, 2 check failed, 3 dependency missing. Full command list in `README.md`.
+
+## Rules for agents working here
+- **Decisions are delegated.** Pick, then record a numbered entry in `docs/decisions.md`. Reversing one needs a new entry. Report measured results honestly: the fixture sample is small, so say so next to any metric.
+- **Secrets.** `OWLER_LLM_KEY` comes from `.env` (gitignored) only. Never write it to a file, log, test, commit or error message.
+- **One DuckDB writer.** Stop `owler mcp` (or any other writer) before `ingest`/`demo`. Use a separate `--home /tmp/...` for experiments; do not write to someone else's `.owler/demo` while it is in use.
+- **One heavy model job at a time.** Benchmarks and live runs share oMLX and 36 GB of unified memory. Do not run live S1 calls or a second benchmark while one is running; it skews timings and can swap. Offline work (`--offline`, `pytest`, docs, gold labelling) is always safe.
+- **Shared environment.** Do not run `uv sync` / `uv add` or edit `pyproject.toml` while another session is running tests or benchmarks.
+- **Caches must match the prompt.** If the S1 prompt or schema changes, re-record `examples/<domain>/s1_cache.jsonl` (`OWLER_LLM_MODEL=<m> owler demo --live`, then `owler --home .owler/demo cache export ...`). Never hand-write cache entries.
+- **The gate protects precision, not recall.** Do not loosen quote grounding or the modality filter to raise recall; add gold data and improve extraction instead.
+- **Mappers run unsandboxed.** Review generated `mappers.py` before ingesting.
+- **Parallel sessions.** When two sessions share the repo, split by files: one owns `src/owler/` + `models.yaml` + `docs/decisions.md`; the other works in new files/directories, or in a git worktree.
+
+## Wiki Reference
+- Full details: [[personal-owler]]
