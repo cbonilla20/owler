@@ -1,0 +1,769 @@
+[
+ {
+  "number": 1,
+  "title": "Login fails with 500 after upgrade",
+  "state": "open",
+  "user": "alice",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-02-11T10:00:00Z",
+  "body": "Worked in v2.2, broken in v2.3. Stack trace attached."
+ },
+ {
+  "number": 2,
+  "title": "Add CSV export",
+  "state": "open",
+  "user": "bob",
+  "labels": [
+   "enhancement"
+  ],
+  "created_at": "2026-03-12T10:00:00Z",
+  "body": "Please add a CSV export for audit data."
+ },
+ {
+  "number": 3,
+  "title": "Crash when parsing empty file",
+  "state": "closed",
+  "user": "alice",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-04-13T10:00:00Z",
+  "body": "The parser raises IndexError on a zero-byte file."
+ },
+ {
+  "number": 4,
+  "title": "How do I configure the Storage layer path?",
+  "state": "open",
+  "user": "carol",
+  "labels": [
+   "question"
+  ],
+  "created_at": "2026-05-14T10:00:00Z",
+  "body": "Where is the database path set?"
+ },
+ {
+  "number": 5,
+  "title": "Wrong date in audit log",
+  "state": "closed",
+  "user": "bob",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-06-15T10:00:00Z",
+  "body": "Dates are shown in UTC instead of local time."
+ },
+ {
+  "number": 6,
+  "title": "Support dark mode in CLI output",
+  "state": "open",
+  "user": "carol",
+  "labels": [
+   "enhancement"
+  ],
+  "created_at": "2026-01-16T10:00:00Z",
+  "body": "It would be nice to have colour themes."
+ },
+ {
+  "number": 7,
+  "title": "Fix crash on empty file",
+  "state": "closed",
+  "user": "alice",
+  "labels": [],
+  "created_at": "2026-02-02T10:00:00Z",
+  "body": "Fixes #3",
+  "pull_request": {},
+  "merged_at": "2026-02-20T09:00:00Z"
+ },
+ {
+  "number": 8,
+  "title": "Add CSV export",
+  "state": "open",
+  "user": "bob",
+  "labels": [],
+  "created_at": "2026-02-03T10:00:00Z",
+  "body": "Closes #2",
+  "pull_request": {},
+  "merged_at": null
+ },
+ {
+  "number": 9,
+  "title": "Correct audit date",
+  "state": "closed",
+  "user": "bob",
+  "labels": [],
+  "created_at": "2026-02-04T10:00:00Z",
+  "body": "Resolves #5",
+  "pull_request": {},
+  "merged_at": "2026-03-02T09:00:00Z"
+ },
+ {
+  "number": 10,
+  "title": "Timeout when ingesting large git history",
+  "state": "open",
+  "user": "bob",
+  "labels": [
+   "bug",
+   "performance"
+  ],
+  "created_at": "2026-05-02T10:00:00Z",
+  "body": "Ingesting a 200k-commit repository times out after 10 minutes. Memory stays flat, so it is not a leak."
+ },
+ {
+  "number": 11,
+  "title": "Can the MCP server run over HTTP?",
+  "state": "open",
+  "user": "dave",
+  "labels": [],
+  "created_at": "2026-05-03T10:00:00Z",
+  "body": "We would like to call the tools from a remote agent. Is there a plan for an HTTP transport?"
+ },
+ {
+  "number": 12,
+  "title": "Search returns stale results after retraction",
+  "state": "closed",
+  "user": "alice",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-05-05T10:00:00Z",
+  "body": "After retracting an assertion it still shows up in search until the process restarts."
+ },
+ {
+  "number": 13,
+  "title": "Support Parquet export",
+  "state": "open",
+  "user": "erin",
+  "labels": [
+   "enhancement",
+   "storage"
+  ],
+  "created_at": "2026-05-06T10:00:00Z",
+  "body": "Analysts want to open the data in their own tools. A Parquet snapshot would do."
+ },
+ {
+  "number": 14,
+  "title": "Add SPARQL endpoint authentication",
+  "state": "open",
+  "user": "Dave",
+  "labels": [
+   "security"
+  ],
+  "created_at": "2026-05-09T10:00:00Z",
+  "body": "The endpoint must not be reachable without a token."
+ },
+ {
+  "number": 15,
+  "title": "Gate rejects valid ISO dates with timezone",
+  "state": "closed",
+  "user": "carol",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-05-10T10:00:00Z",
+  "body": "2026-05-01T10:00:00+02:00 is refused as an invalid date, although it is valid ISO 8601."
+ },
+ {
+  "number": 16,
+  "title": "Is the Query engine thread-safe?",
+  "state": "closed",
+  "user": "erin",
+  "labels": [
+   "question"
+  ],
+  "created_at": "2026-05-11T10:00:00Z",
+  "body": "I plan to call it from several workers. Is that supported?"
+ },
+ {
+  "number": 17,
+  "title": "Embedding model fails to load on startup",
+  "state": "open",
+  "user": "frank",
+  "labels": [],
+  "created_at": "2026-05-12T10:00:00Z",
+  "body": "Traceback: RuntimeError: model weights not found. Started after yesterday's update."
+ },
+ {
+  "number": 18,
+  "title": "Allow custom mappers per namespace",
+  "state": "open",
+  "user": "bob",
+  "labels": [],
+  "created_at": "2026-05-14T10:00:00Z",
+  "body": "Each team has its own file layout. They need their own mappers without forking the repo."
+ },
+ {
+  "number": 19,
+  "title": "Crash: IndexError in chunker on CRLF files",
+  "state": "closed",
+  "user": "alice",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-05-15T10:00:00Z",
+  "body": "Files with Windows line endings crash the markdown chunker."
+ },
+ {
+  "number": 20,
+  "title": "Docs: explain how proposals are reviewed",
+  "state": "open",
+  "user": "carol",
+  "labels": [
+   "documentation"
+  ],
+  "created_at": "2026-05-16T10:00:00Z",
+  "body": "It is not clear who accepts or rejects a proposal, or where to see the queue."
+ },
+ {
+  "number": 21,
+  "title": "Fix chunker CRLF handling",
+  "state": "closed",
+  "user": "alice",
+  "labels": [],
+  "created_at": "2026-05-17T10:00:00Z",
+  "body": "Closes #19. Normalises line endings before chunking.",
+  "pull_request": {},
+  "merged_at": "2026-05-18T09:00:00Z"
+ },
+ {
+  "number": 22,
+  "title": "Fix stale search and timezone parsing",
+  "state": "closed",
+  "user": "bob",
+  "labels": [],
+  "created_at": "2026-05-19T10:00:00Z",
+  "body": "Fixes #12 and resolves #15. Related to #16 but does not change thread safety.",
+  "pull_request": {},
+  "merged_at": "2026-05-20T09:00:00Z"
+ },
+ {
+  "number": 23,
+  "title": "Add Parquet export",
+  "state": "open",
+  "user": "erin",
+  "labels": [],
+  "created_at": "2026-05-21T10:00:00Z",
+  "body": "Implements the exporter described in #13. Related to #10 for the file layout.",
+  "pull_request": {},
+  "merged_at": null
+ },
+ {
+  "number": 24,
+  "title": "Speed up git ingest (first attempt)",
+  "state": "closed",
+  "user": "frank",
+  "labels": [],
+  "created_at": "2026-05-22T10:00:00Z",
+  "body": "Addresses #10 partially. Abandoned in favour of the batching approach.",
+  "pull_request": {},
+  "merged_at": null
+ },
+ {
+  "number": 25,
+  "title": "Batch commits in ingest",
+  "state": "open",
+  "user": "bob",
+  "labels": [],
+  "created_at": "2026-05-23T10:00:00Z",
+  "body": "Fixes #10 by inserting commits in batches of 500.",
+  "pull_request": {},
+  "merged_at": null
+ },
+ {
+  "number": 26,
+  "title": "Duplicate: Add CSV export",
+  "state": "closed",
+  "user": "bob",
+  "labels": [
+   "duplicate"
+  ],
+  "created_at": "2026-05-24T10:00:00Z",
+  "body": "Duplicate of #2."
+ },
+ {
+  "number": 27,
+  "title": "Proposals file grows without bound",
+  "state": "closed",
+  "user": "grace",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-06-02T10:00:00Z",
+  "body": "proposals.jsonl is never rotated. After a month of hourly ingest it is 2 GB and `owler proposals` takes 30 s to start."
+ },
+ {
+  "number": 28,
+  "title": "Rotate proposals.jsonl at 100 MB",
+  "state": "closed",
+  "user": "grace",
+  "labels": [],
+  "created_at": "2026-06-03T10:00:00Z",
+  "body": "Fixes #27. Keeps the last five rotated files.",
+  "pull_request": {},
+  "merged_at": "2026-06-04T09:00:00Z"
+ },
+ {
+  "number": 29,
+  "title": "como configuro el home?",
+  "state": "open",
+  "user": "heidi",
+  "labels": [],
+  "created_at": "2026-06-05T10:00:00Z",
+  "body": "Hola, ¿dónde se define OWLER_HOME? No lo encuentro en la documentación."
+ },
+ {
+  "number": 30,
+  "title": "Export proposals as CSV",
+  "state": "open",
+  "user": "ivan",
+  "labels": [
+   "enhancement"
+  ],
+  "created_at": "2026-06-06T10:00:00Z",
+  "body": "Reviewers want to open the queue in a spreadsheet. If we had a CSV export for proposals, the weekly triage meeting would be much faster."
+ },
+ {
+  "number": 31,
+  "title": "Search ranks ADR-3 above ADR-10 for 'storage'",
+  "state": "open",
+  "user": "judy",
+  "labels": [
+   "bug",
+   "search"
+  ],
+  "created_at": "2026-06-08T10:00:00Z",
+  "body": "Searching 'which storage do we use' returns the superseded ADR-3 first and ADR-10 third. Superseded decisions should rank below accepted ones."
+ },
+ {
+  "number": 32,
+  "title": "Boost accepted decisions in search",
+  "state": "open",
+  "user": "judy",
+  "labels": [],
+  "created_at": "2026-06-09T10:00:00Z",
+  "body": "Improves ranking for superseded ADRs. This does not fix #31 completely; the tie-break between two accepted ADRs is still wrong.",
+  "pull_request": {},
+  "merged_at": null
+ },
+ {
+  "number": 33,
+  "title": "Search takes 4 s on a large store",
+  "state": "closed",
+  "user": "ken",
+  "labels": [
+   "bug",
+   "performance"
+  ],
+  "created_at": "2026-06-10T10:00:00Z",
+  "body": "With 600k entities every search takes about 4 seconds. Profiling shows the time is spent in the cosine scan over all entity embeddings."
+ },
+ {
+  "number": 34,
+  "title": "Add HNSW index for entity search",
+  "state": "closed",
+  "user": "ken",
+  "labels": [],
+  "created_at": "2026-06-12T10:00:00Z",
+  "body": "Resolves #33. Implements ADR-21 with the DuckDB vss extension.",
+  "pull_request": {},
+  "merged_at": "2026-06-14T09:00:00Z"
+ },
+ {
+  "number": 35,
+  "title": "Soporte para ADRs en español",
+  "state": "open",
+  "user": "lucia",
+  "labels": [
+   "enhancement",
+   "i18n"
+  ],
+  "created_at": "2026-06-15T10:00:00Z",
+  "body": "Muchos de nuestros ADRs están en español. ¿Podría el extractor entender texto en español? Por ejemplo ADR-22. Hoy no sé si los hechos que saca son correctos."
+ },
+ {
+  "number": 36,
+  "title": "Doctor says embeddings ok but ingest fails",
+  "state": "closed",
+  "user": "mei",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-06-16T10:00:00Z",
+  "body": "`owler doctor` prints [ok] embeddings, but ingest fails with 'embedding dim 1024 != configured 768'. I had switched the embedder in models.yaml to a bigger model. Doctor should compare the dimension too."
+ },
+ {
+  "number": 37,
+  "title": "Is the Write lock held during search?",
+  "state": "closed",
+  "user": "alice",
+  "labels": [
+   "question"
+  ],
+  "created_at": "2026-06-17T10:00:00Z",
+  "body": "If I run `owler search` while an ingest is running, will search block until the ingest finishes?"
+ },
+ {
+  "number": 38,
+  "title": "crash",
+  "state": "closed",
+  "user": "bob",
+  "labels": [],
+  "created_at": "2026-06-18T10:00:00Z",
+  "body": "crashes on ingest-git with a shallow clone"
+ },
+ {
+  "number": 39,
+  "title": "dark mode pls",
+  "state": "open",
+  "user": "carol",
+  "labels": [
+   "duplicate"
+  ],
+  "created_at": "2026-06-19T10:00:00Z",
+  "body": "+1 for #6"
+ },
+ {
+  "number": 40,
+  "title": "Ingest of git log drops commits with an empty body",
+  "state": "closed",
+  "user": "dave",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-06-20T10:00:00Z",
+  "body": "Commits whose message has only a subject line are skipped. Expected 120 commits from `git log --oneline | wc -l`, got 97."
+ },
+ {
+  "number": 41,
+  "title": "Categorizer gives different probabilities on each run",
+  "state": "closed",
+  "user": "erin",
+  "labels": [
+   "bug",
+   "categorizer"
+  ],
+  "created_at": "2026-06-22T10:00:00Z",
+  "body": "On an M3 with MPS, the same chunk gets 0.91 and then 0.62 for the same question. On CPU it is stable across ten runs."
+ },
+ {
+  "number": 42,
+  "title": "Keep subject-only commits in git ingest",
+  "state": "closed",
+  "user": "dave",
+  "labels": [],
+  "created_at": "2026-06-23T10:00:00Z",
+  "body": "Closes #40. The body field is now optional in the git_log mapper.",
+  "pull_request": {},
+  "merged_at": "2026-06-24T09:00:00Z"
+ },
+ {
+  "number": 43,
+  "title": "Add `owler diff` between two snapshots",
+  "state": "open",
+  "user": "frank",
+  "labels": [
+   "enhancement"
+  ],
+  "created_at": "2026-06-25T10:00:00Z",
+  "body": "So this came up while I was comparing last week's numbers with today's and I realised I was basically diffing two Parquet folders by hand in a notebook, which works, kind of, but I had to remember which assertion ids were retracted in between, and the evidence table has a different row order every time, so a plain file diff is useless. What I would love is a command that takes two snapshot directories and prints the assertions that were added, retracted or changed, ideally grouped by predicate, with the quote for each one. Bonus points if it can output JSON for agents. I am happy to help with this, I already have half of the logic in the notebook."
+ },
+ {
+  "number": 44,
+  "title": "What is the difference between quarantined and rejected?",
+  "state": "closed",
+  "user": "grace",
+  "labels": [
+   "question",
+   "documentation"
+  ],
+  "created_at": "2026-06-26T10:00:00Z",
+  "body": "The proposals command shows both kinds. Do I need to act on quarantined ones, or are they just a log?"
+ },
+ {
+  "number": 45,
+  "title": "proposals.jsonl corrupted after two ingest runs overlapped",
+  "state": "closed",
+  "user": "heidi",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-06-28T10:00:00Z",
+  "body": "I started two ingest commands at the same time from two terminals. The second one did not fail, and now proposals.jsonl has interleaved half lines that `owler proposals` cannot parse."
+ },
+ {
+  "number": 46,
+  "title": "Serialise writers with a lock file",
+  "state": "closed",
+  "user": "heidi",
+  "labels": [],
+  "created_at": "2026-06-29T10:00:00Z",
+  "body": "Fixes #45. Implements the Write lock from ADR-24.",
+  "pull_request": {},
+  "merged_at": "2026-07-01T09:00:00Z"
+ },
+ {
+  "number": 47,
+  "title": "Snapshot after every ingest",
+  "state": "closed",
+  "user": "ivan",
+  "labels": [
+   "enhancement"
+  ],
+  "created_at": "2026-07-02T10:00:00Z",
+  "body": "Nightly snapshots are up to a day old. We would like a snapshot after each ingest run, even if it takes a few seconds longer."
+ },
+ {
+  "number": 48,
+  "title": "Export Parquet at the end of each run",
+  "state": "closed",
+  "user": "ivan",
+  "labels": [],
+  "created_at": "2026-07-03T10:00:00Z",
+  "body": "Closes #47 and implements ADR-25.",
+  "pull_request": {},
+  "merged_at": "2026-07-05T09:00:00Z"
+ },
+ {
+  "number": 49,
+  "title": "UnicodeDecodeError on Latin-1 ADR files",
+  "state": "open",
+  "user": "judy",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-07-06T10:00:00Z",
+  "body": "Some old ADRs were saved as Latin-1. `owler ingest` crashes with UnicodeDecodeError: 'utf-8' codec can't decode byte 0xe9 in position 212."
+ },
+ {
+  "number": 50,
+  "title": "Can I run Owler without the categorizer?",
+  "state": "open",
+  "user": "ken",
+  "labels": [
+   "question"
+  ],
+  "created_at": "2026-07-07T10:00:00Z",
+  "body": "We do not have torch on our CI runners. Would the engine still work if we skipped Decision-2.0, or does the Gate need it for every S1 fact?"
+ },
+ {
+  "number": 51,
+  "title": "Permitir varios namespaces en una sola base",
+  "state": "open",
+  "user": "lucia",
+  "labels": [
+   "enhancement"
+  ],
+  "created_at": "2026-07-08T10:00:00Z",
+  "body": "Queremos separar los datos de cada equipo. Right now everything lands in the default namespace, and `--namespace` only exists in the config file. Sería ideal poder elegirlo por comando."
+ },
+ {
+  "number": 52,
+  "title": "SPARQL query with OPTIONAL is very slow",
+  "state": "open",
+  "user": "mei",
+  "labels": [
+   "bug",
+   "performance"
+  ],
+  "created_at": "2026-07-09T10:00:00Z",
+  "body": "A query with two OPTIONAL blocks takes 40 s on 50k assertions; the same query without them takes 0.3 s."
+ },
+ {
+  "number": 53,
+  "title": "Duplicate: Search returns stale results",
+  "state": "closed",
+  "user": "alice",
+  "labels": [
+   "duplicate"
+  ],
+  "created_at": "2026-07-10T10:00:00Z",
+  "body": "Same as #12, sorry."
+ },
+ {
+  "number": 54,
+  "title": "Why is ADR-19 marked superseded?",
+  "state": "open",
+  "user": "bob",
+  "labels": [
+   "question"
+  ],
+  "created_at": "2026-07-11T10:00:00Z",
+  "body": "ADR-19 says we publish nightly snapshots. Did we stop doing that, and which ADR replaced it?"
+ },
+ {
+  "number": 55,
+  "title": "Show the evidence quote in `owler search` output",
+  "state": "open",
+  "user": "carol",
+  "labels": [
+   "enhancement"
+  ],
+  "created_at": "2026-07-12T10:00:00Z",
+  "body": "Search results only show the entity label. Printing the first quote would save one `owler evidence` call per result."
+ },
+ {
+  "number": 56,
+  "title": "MCP server crashes when a tool returns non-ASCII text",
+  "state": "open",
+  "user": "dave",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-07-13T10:00:00Z",
+  "body": "find_decision on ADR-22 (the Spanish one) raises UnicodeEncodeError in the stdio writer and the client disconnects."
+ },
+ {
+  "number": 57,
+  "title": "Thoughts on scaling beyond one writer",
+  "state": "open",
+  "user": "erin",
+  "labels": [
+   "discussion"
+  ],
+  "created_at": "2026-07-14T10:00:00Z",
+  "body": "This is not a bug, more of a discussion. If we moved to Postgres, the Storage layer would support several writers, but we did NOT adopt Postgres in ADR-10 for good reasons and I am not proposing it now. What I would like is a documented path for teams that outgrow one writer: maybe a read replica fed from the Parquet snapshot? Could we at least add a section to the docs that says what to do when the Write lock becomes the bottleneck?"
+ },
+ {
+  "number": 58,
+  "title": "Docs: explain quarantine vs rejected",
+  "state": "closed",
+  "user": "erin",
+  "labels": [],
+  "created_at": "2026-07-15T10:00:00Z",
+  "body": "Closes #44. Also clarifies the review flow from #20.",
+  "pull_request": {},
+  "merged_at": "2026-07-16T09:00:00Z"
+ },
+ {
+  "number": 59,
+  "title": "ingest-git fails on shallow clones",
+  "state": "closed",
+  "user": "frank",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-07-17T10:00:00Z",
+  "body": "On a `git clone --depth 1` checkout, ingest-git fails with 'fatal: bad object' because the parent of the first commit is missing. Full clones work."
+ },
+ {
+  "number": 60,
+  "title": "Add --since flag to ingest-git",
+  "state": "open",
+  "user": "grace",
+  "labels": [
+   "enhancement"
+  ],
+  "created_at": "2026-07-18T10:00:00Z",
+  "body": "Only ingest commits after a date, for example `--since 2026-01-01`. Re-reading 200k commits every time is slow."
+ },
+ {
+  "number": 61,
+  "title": "Typo in CLI help: 'proposls'",
+  "state": "open",
+  "user": "heidi",
+  "labels": [
+   "good first issue"
+  ],
+  "created_at": "2026-07-19T10:00:00Z",
+  "body": "`owler --help` says proposls."
+ },
+ {
+  "number": 62,
+  "title": "Does the Gate check SHACL on every insert?",
+  "state": "closed",
+  "user": "ivan",
+  "labels": [
+   "question"
+  ],
+  "created_at": "2026-07-20T10:00:00Z",
+  "body": "ADR-9 says every candidate is checked against SHACL shapes, but ADR-13 says only deltas are. Which one is current?"
+ },
+ {
+  "number": 63,
+  "title": "WIP: owler diff",
+  "state": "open",
+  "user": "frank",
+  "labels": [],
+  "created_at": "2026-07-21T10:00:00Z",
+  "body": "Towards #43. Not ready for review.",
+  "pull_request": {},
+  "merged_at": null
+ },
+ {
+  "number": 64,
+  "title": "Timeout when ingesting large git history (again)",
+  "state": "open",
+  "user": "judy",
+  "labels": [
+   "bug",
+   "performance"
+  ],
+  "created_at": "2026-07-22T10:00:00Z",
+  "body": "Still times out on a 300k-commit repository, even with the batching from #25."
+ },
+ {
+  "number": 65,
+  "title": "Token auth for remote MCP",
+  "state": "open",
+  "user": "ken",
+  "labels": [
+   "enhancement",
+   "security"
+  ],
+  "created_at": "2026-07-23T10:00:00Z",
+  "body": "Needed before ADR-20 can be accepted. Without tokens we cannot expose the server outside localhost."
+ },
+ {
+  "number": 66,
+  "title": "¿El Parquet exporter incluye las fuentes?",
+  "state": "open",
+  "user": "lucia",
+  "labels": [
+   "question"
+  ],
+  "created_at": "2026-07-24T10:00:00Z",
+  "body": "Quiero saber si el snapshot incluye los textos originales o solo las aserciones."
+ },
+ {
+  "number": 67,
+  "title": "Hash embedder used in production by mistake",
+  "state": "closed",
+  "user": "mei",
+  "labels": [
+   "bug"
+  ],
+  "created_at": "2026-07-25T10:00:00Z",
+  "body": "After a config reload the embedder silently fell back to the hash embedder. Search quality dropped and nothing was logged. I expected an error."
+ },
+ {
+  "number": 68,
+  "title": "Webhook on new proposals",
+  "state": "open",
+  "user": "alice",
+  "labels": [],
+  "created_at": "2026-07-26T10:00:00Z",
+  "body": "Ping Slack when the queue grows."
+ },
+ {
+  "number": 69,
+  "title": "how to undo a retraction",
+  "state": "open",
+  "user": "bob",
+  "labels": [],
+  "created_at": "2026-07-27T10:00:00Z",
+  "body": ""
+ },
+ {
+  "number": 70,
+  "title": "S1 extracts 'ADR-3 supersedes ADR-3'",
+  "state": "open",
+  "user": "carol",
+  "labels": [
+   "bug",
+   "s1"
+  ],
+  "created_at": "2026-07-28T10:00:00Z",
+  "body": "Saw a self-loop in the proposals queue. It was not accepted, but it adds noise to the review."
+ }
+]

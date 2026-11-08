@@ -1,0 +1,81 @@
+# NEGATIVE examples: statements that look like facts but must NOT become accepted assertions.
+# The engine does not read this file (evaluate.py only reads gold.yaml). check_gold.py reads it:
+#   - offline: every quote is verbatim in its source (S1 negatives: inside one ADR chunk)
+#   - offline: S0 negatives are compared with what the mappers actually emit
+#   - with --home <live store>: lists negatives that were wrongly accepted, and whether they reached the
+#     proposal queue as non_factual (the modality filter) instead
+# Fields:
+#   fact:     [subject, predicate, object], same syntax as gold.yaml
+#   stage:    s1 (ADR prose, extractor + modality filter) | s0 (deterministic mapper)
+#   modality: the label a correct extractor should give: negated | hypothetical | counterfactual
+#             | decoy (factual-sounding text that does not state this relation at all)
+#   source:   file under data/ (adr/<file> or issues.json / git_log.txt)
+#   quote:    verbatim text that tempts the false fact
+#   mapper_emits: (s0 only) true if the current mappers.py does emit it: a known S0 false positive, not a gold miss
+s1:
+  # --- from the 9 original ADRs ---
+  - {fact: [Component:Review queue, dependsOn, "Component:Query engine"], modality: negated,
+     source: adr/adr-0011-review-queue.md, quote: "The Review queue does not depend on the Query engine."}
+  - {fact: [Component:Auth proxy, dependsOn, "Component:MCP server"], modality: counterfactual,
+     source: adr/adr-0012-http-transport.md, quote: "An Auth proxy would have depended on the MCP server, but it will not be built."}
+  - {fact: [Decision:ADR-13, supersedes, "Decision:ADR-8"], modality: negated,
+     source: adr/adr-0013-delta-gate.md, quote: "It also amends ADR-8 but does not replace it."}
+  - {fact: [Decision:ADR-10, supersedes, "Decision:ADR-3"], modality: decoy,
+     source: adr/adr-0010-use-duckdb.md, quote: "We considered Postgres with pgvector, which was already left behind in ADR-3."}
+  - {fact: [Decision:ADR-10, affects, "Component:LanceDB"], modality: negated,
+     source: adr/adr-0010-use-duckdb.md, quote: "We did not choose LanceDB."}
+  - {fact: [Decision:ADR-3, supersedes, "Decision:ADR-3"], modality: decoy,
+     source: adr/adr-0003-use-postgres.md, quote: "Status: Superseded",
+     note: "self-loop the 2B model produced on the original fixtures (see issue #70); SelfLoopFilter should stop it"}
+  # --- from the new ADRs ---
+  - {fact: [Component:Embedding service, dependsOn, "Component:Auth proxy"], modality: hypothetical,
+     source: adr/adr-0015-local-embeddings.md,
+     quote: "If we ever moved back to a hosted embeddings API, the Embedding service would depend on an Auth proxy."}
+  - {fact: [Component:Search index, dependsOn, "Component:Model gateway"], modality: negated,
+     source: adr/adr-0015-local-embeddings.md, quote: "The Search index does not depend on the Model gateway"}
+  - {fact: [Decision:ADR-16, supersedes, "Decision:ADR-15"], modality: negated,
+     source: adr/adr-0016-model-gateway.md, quote: "This amends ADR-15 but does not supersede it."}
+  - {fact: [Component:Categorizer, dependsOn, "Component:Model gateway"], modality: negated,
+     source: adr/adr-0016-model-gateway.md, quote: "The Categorizer runs in-process and does not depend on the Model gateway."}
+  - {fact: [Component:Smoke test, dependsOn, "Component:Mock server"], modality: counterfactual,
+     source: adr/adr-0017-record-replay.md, quote: "In that case the Smoke test would have depended on a Mock server"}
+  - {fact: [Component:Snapshot scheduler, dependsOn, "Component:Object store"], modality: negated,
+     source: adr/adr-0019-nightly-snapshots.md,
+     quote: "We did not adopt it, so the Snapshot scheduler does not depend on an Object store."}
+  - {fact: [Decision:ADR-20, supersedes, "Decision:ADR-12"], modality: hypothetical,
+     source: adr/adr-0020-http-auth-proxy.md, quote: "If it is accepted, this proposal would supersede ADR-12."}
+  - {fact: [Component:Auth proxy, dependsOn, "Component:MCP server"], modality: hypothetical,
+     source: adr/adr-0020-http-auth-proxy.md,
+     quote: "In that case the Auth proxy would depend on the MCP server being reachable on a local port."}
+  - {fact: [Component:Query engine, dependsOn, "Component:Full-text index"], modality: negated,
+     source: adr/adr-0021-hnsw-index.md, quote: "the Query engine does not depend on a Full-text index yet."}
+  - {fact: [Component:Categorizer, dependsOn, "Component:Model gateway"], modality: counterfactual,
+     source: adr/adr-0022-categorizer-cpu.md, quote: "Si la hubiéramos adoptado, el Categorizer dependería del Model gateway."}
+  - {fact: [Decision:ADR-23, supersedes, "Decision:ADR-14"], modality: counterfactual,
+     source: adr/adr-0023-entry-point-mappers.md, quote: "Had it been accepted, it would have superseded ADR-14."}
+  - {fact: [Component:Mapper registry, dependsOn, "Component:Package index"], modality: negated,
+     source: adr/adr-0023-entry-point-mappers.md, quote: "the Mapper registry does not depend on the Package index."}
+  - {fact: [Component:MCP server, dependsOn, "Component:Write lock"], modality: negated,
+     source: adr/adr-0024-write-lock.md, quote: "The MCP server opens the database read-only and does not need the Write lock."}
+  - {fact: [Decision:ADR-24, supersedes, "Decision:ADR-10"], modality: decoy,
+     source: adr/adr-0024-write-lock.md, quote: "DuckDB allows one writer per file (see ADR-10)."}
+s0:
+  - {fact: [PullRequest:PR#32, fixes, "Issue:#31"], modality: negated, mapper_emits: true,
+     source: issues.json, quote: "This does not fix #31 completely",
+     note: "CLOSING regex in mappers.py has no negation check; known S0 false positive"}
+  - {fact: [Commit:3fba958a9a1a8c207f6b4b73eed1e4c9899e7210, fixes, "Issue:#49"], modality: negated, mapper_emits: false,
+     source: git_log.txt, quote: "Relacionado con #49, pero no lo cierra."}
+  - {fact: [Commit:8a2cf42219b00db891149845779b8773b288d97b, fixes, "Issue:#31"], modality: decoy, mapper_emits: false,
+     source: git_log.txt, quote: "Refs #31. The tie-break is still wrong."}
+  - {fact: [PullRequest:PR#22, fixes, "Issue:#16"], modality: decoy, mapper_emits: false,
+     source: issues.json, quote: "Related to #16 but does not change thread safety."}
+  - {fact: [PullRequest:PR#23, fixes, "Issue:#13"], modality: decoy, mapper_emits: false,
+     source: issues.json, quote: "Implements the exporter described in #13."}
+  - {fact: [PullRequest:PR#24, fixes, "Issue:#10"], modality: decoy, mapper_emits: false,
+     source: issues.json, quote: "Addresses #10 partially."}
+  - {fact: [PullRequest:PR#58, fixes, "Issue:#20"], modality: decoy, mapper_emits: false,
+     source: issues.json, quote: "Also clarifies the review flow from #20."}
+  - {fact: [PullRequest:PR#63, fixes, "Issue:#43"], modality: decoy, mapper_emits: false,
+     source: issues.json, quote: "Towards #43. Not ready for review."}
+  - {fact: [Commit:b2c3d4e5f60718293a4b5c6d7e8f9012345602aa, fixes, "Issue:#2"], modality: decoy, mapper_emits: false,
+     source: git_log.txt, quote: "Refs #2"}

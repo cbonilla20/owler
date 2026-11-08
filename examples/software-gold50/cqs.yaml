@@ -1,0 +1,233 @@
+# Competency questions for examples/software-gold50 (format: examples/software/cqs.yaml; read by query.run_cqs).
+# Component names are matched case-insensitively (LCASE) because the stored label is whatever surface form
+# the extractor wrote first; keys (#n, PR#n, ADR-n, @handle) are canonical and matched exactly.
+- id: cq01
+  question: Which issue does PR#34 fix?
+  sparql: SELECT ?k WHERE { ?pr o:key "PR#34" ; o:fixes ?i . ?i o:key ?k }
+  expect:
+  - - '#33'
+- id: cq02
+  question: 'Who opened issue #45?'
+  sparql: SELECT ?p WHERE { ?i o:key "#45" ; o:authoredBy ?x . ?x o:key ?p }
+  expect:
+  - - '@heidi'
+- id: cq03
+  question: Which issues are open?
+  sparql: SELECT ?k WHERE { ?i a o:Issue ; o:state "open" ; o:key ?k }
+  expect:
+  - - '#1'
+  - - '#10'
+  - - '#11'
+  - - '#13'
+  - - '#14'
+  - - '#17'
+  - - '#18'
+  - - '#2'
+  - - '#20'
+  - - '#29'
+  - - '#30'
+  - - '#31'
+  - - '#35'
+  - - '#39'
+  - - '#4'
+  - - '#43'
+  - - '#49'
+  - - '#50'
+  - - '#51'
+  - - '#52'
+  - - '#54'
+  - - '#55'
+  - - '#56'
+  - - '#57'
+  - - '#6'
+  - - '#60'
+  - - '#61'
+  - - '#64'
+  - - '#65'
+  - - '#66'
+  - - '#68'
+  - - '#69'
+  - - '#70'
+- id: cq04
+  question: Which pull requests were merged?
+  sparql: SELECT ?k WHERE { ?p a o:PullRequest ; o:state "merged" ; o:key ?k }
+  expect:
+  - - PR#21
+  - - PR#22
+  - - PR#28
+  - - PR#34
+  - - PR#42
+  - - PR#46
+  - - PR#48
+  - - PR#58
+  - - PR#7
+  - - PR#9
+- id: cq05
+  question: Which issues did @dave open? (the tracker spells the handle 'dave' and 'Dave')
+  sparql: SELECT ?k WHERE { ?i a o:Issue ; o:key ?k ; o:authoredBy ?p . ?p o:key "@dave" }
+  expect:
+  - - '#11'
+  - - '#14'
+  - - '#40'
+  - - '#56'
+- id: cq06
+  question: Which issues are labelled performance?
+  sparql: SELECT ?k WHERE { ?i a o:Issue ; o:label "performance" ; o:key ?k }
+  expect:
+  - - '#10'
+  - - '#33'
+  - - '#52'
+  - - '#64'
+- id: cq07
+  question: Which closed issues have no pull request or commit that fixes them?
+  sparql: SELECT ?k WHERE { ?i a o:Issue ; o:state "closed" ; o:key ?k . FILTER NOT EXISTS { ?x o:fixes ?i } }
+  expect:
+  - - '#16'
+  - - '#26'
+  - - '#37'
+  - - '#53'
+  - - '#62'
+- id: cq08
+  question: 'What is the title of the commit that fixes #33?'
+  sparql: SELECT ?t WHERE { ?c a o:Commit ; o:fixes ?i ; o:title ?t . ?i o:key "#33" }
+  expect:
+  - - Add HNSW search index
+- id: cq09
+  question: Which issues does commit fc5d504 close? (one commit, two issues)
+  sparql: SELECT ?k WHERE { ?c o:key "fc5d50412d2a49714a225b0ac374c873a9b21a4a" ; o:fixes ?i . ?i o:key ?k }
+  expect:
+  - - '#38'
+  - - '#59'
+- id: cq10
+  question: Which decisions are accepted?
+  sparql: SELECT ?k WHERE { ?d a o:Decision ; o:status "accepted" ; o:key ?k }
+  expect:
+  - - ADR-10
+  - - ADR-13
+  - - ADR-14
+  - - ADR-15
+  - - ADR-16
+  - - ADR-17
+  - - ADR-21
+  - - ADR-22
+  - - ADR-24
+  - - ADR-25
+  - - ADR-7
+  - - ADR-8
+- id: cq11
+  question: Which decisions are superseded?
+  sparql: SELECT ?k WHERE { ?d a o:Decision ; o:status "superseded" ; o:key ?k }
+  expect:
+  - - ADR-18
+  - - ADR-19
+  - - ADR-3
+- id: cq12
+  question: What is the title of ADR-22? (Spanish ADR)
+  sparql: SELECT ?t WHERE { ?d o:key "ADR-22" ; o:title ?t }
+  expect:
+  - - Ejecutar el Categorizer en CPU con float32
+- id: cq13
+  question: What does ADR-21 supersede? (stated as 'ADR-18 is replaced by this decision')
+  sparql: SELECT ?k WHERE { ?d o:key "ADR-21" ; o:supersedes ?x . ?x o:key ?k }
+  expect:
+  - - ADR-18
+- id: cq14
+  question: 'What does ADR-25 supersede? (implicit: ''Instead of the nightly job from ADR-19'')'
+  sparql: SELECT ?k WHERE { ?d o:key "ADR-25" ; o:supersedes ?x . ?x o:key ?k }
+  expect:
+  - - ADR-19
+- id: cq15
+  question: Which decisions supersede which? (ADR-16/20/23 mention supersession but must not appear)
+  sparql: SELECT ?a ?b WHERE { ?x o:supersedes ?y . ?x o:key ?a . ?y o:key ?b }
+  expect:
+  - - ADR-10
+    - ADR-7
+  - - ADR-13
+    - ADR-9
+  - - ADR-21
+    - ADR-18
+  - - ADR-25
+    - ADR-19
+  - - ADR-7
+    - ADR-3
+- id: cq16
+  question: Which decisions did ADR-10 replace, directly or through others?
+  sparql: SELECT ?k WHERE { ?d o:key "ADR-10" ; o:supersedes+ ?x . ?x o:key ?k }
+  expect:
+  - - ADR-3
+  - - ADR-7
+- id: cq17
+  question: Which decisions affect the Ingestion service?
+  sparql: SELECT ?k WHERE { ?d a o:Decision ; o:affects ?c ; o:key ?k . ?c rdfs:label ?cl . FILTER(LCASE(STR(?cl)) = "ingestion service") }
+  expect:
+  - - ADR-14
+  - - ADR-24
+  - - ADR-25
+- id: cq18
+  question: Which decisions affect the Categorizer? (one ADR is in Spanish)
+  sparql: SELECT ?k WHERE { ?d a o:Decision ; o:affects ?c ; o:key ?k . ?c rdfs:label ?cl . FILTER(LCASE(STR(?cl)) = "categorizer") }
+  expect:
+  - - ADR-17
+  - - ADR-22
+- id: cq19
+  question: Which components does ADR-20 (proposed) concern?
+  sparql: SELECT (LCASE(STR(?l)) AS ?n) WHERE { ?d o:key "ADR-20" ; o:affects ?c . ?c rdfs:label ?l }
+  expect:
+  - - auth proxy
+  - - mcp server
+- id: cq20
+  question: What does the Ingestion service depend on?
+  sparql: SELECT (LCASE(STR(?l)) AS ?n) WHERE { ?c o:dependsOn ?s . ?c rdfs:label ?cl . FILTER(LCASE(STR(?cl)) = "ingestion service") ?s rdfs:label ?l }
+  expect:
+  - - embedding service
+  - - gate
+  - - mapper registry
+  - - parquet exporter
+  - - storage layer
+  - - write lock
+- id: cq21
+  question: 'Which components depend on the Model gateway? (the Categorizer must not: negated and counterfactual)'
+  sparql: SELECT (LCASE(STR(?l)) AS ?n) WHERE { ?c o:dependsOn ?g ; rdfs:label ?l . ?g rdfs:label ?gl . FILTER(LCASE(STR(?gl)) = "model gateway") }
+  expect:
+  - - cli
+  - - embedding service
+  - - s1 extractor
+- id: cq22
+  question: Which components depend on the Write lock? (the MCP server must not)
+  sparql: SELECT (LCASE(STR(?l)) AS ?n) WHERE { ?c o:dependsOn ?w ; rdfs:label ?l . ?w rdfs:label ?wl . FILTER(LCASE(STR(?wl)) = "write lock") }
+  expect:
+  - - ingestion service
+  - - review queue
+- id: cq23
+  question: What does the Auth proxy depend on? (hypothetical and counterfactual mentions of the MCP server must not count)
+  sparql: SELECT (LCASE(STR(?l)) AS ?n) WHERE { ?c o:dependsOn ?s . ?c rdfs:label ?cl . FILTER(LCASE(STR(?cl)) = "auth proxy") ?s rdfs:label ?l }
+  expect:
+  - - token store
+- id: cq24
+  question: Which components depend, directly or through others, on the Storage layer?
+  sparql: SELECT DISTINCT (LCASE(STR(?l)) AS ?n) WHERE { ?c o:dependsOn+ ?s ; rdfs:label ?l . ?s rdfs:label ?sl . FILTER(LCASE(STR(?sl)) = "storage layer") }
+  expect:
+  - - cli
+  - - embedding service
+  - - ingestion service
+  - - mapper registry
+  - - mcp server
+  - - parquet exporter
+  - - query engine
+  - - response cache
+  - - review queue
+  - - search index
+  - - smoke test
+  - - snapshot scheduler
+- id: cq25
+  question: Which open issues are questions? (issueType from the categorizer)
+  sparql: SELECT ?k WHERE { ?i a o:Issue ; o:state "open" ; o:issueType "question" ; o:key ?k }
+  expect:
+  - - '#11'
+  - - '#20'
+  - - '#29'
+  - - '#4'
+  - - '#50'
+  - - '#54'
+  - - '#66'
+  - - '#69'

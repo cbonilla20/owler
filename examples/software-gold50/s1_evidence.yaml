@@ -1,0 +1,136 @@
+# Quotes for every S1 gold fact in gold.yaml (gold.yaml `s1:` must stay [s, p, o] triples: evaluate.py unpacks 3 items).
+# One entry per gold fact, same order as gold.yaml. check_gold.py asserts both lists are equal and every quote is
+# verbatim inside ONE markdown chunk of the named ADR (chunks are split on headings, as sources.chunk_blob does).
+#   fact:     [subject, predicate, object] in gold.yaml syntax ("Class:ref")
+#   source:   file under data/adr/
+#   quote:    exact text that grounds the fact
+#   explicit: true  = the sentence states the relation with the predicate's own wording (supersedes / affects / depends on)
+#             false = implicit: coreference ("It ..."), paraphrase ("needs", "relies on", "is replaced by", "lives inside"),
+#                     or a topic sentence that shows the decision concerns the component without saying "affects"
+- {fact: [Decision:ADR-7, supersedes, "Decision:ADR-3"], source: adr-0007-use-sqlite.md, explicit: true,
+   quote: "This decision supersedes ADR-3."}
+- {fact: [Decision:ADR-7, affects, "Component:Storage layer"], source: adr-0007-use-sqlite.md, explicit: false,
+   quote: "We will use SQLite for the Storage layer."}
+- {fact: [Decision:ADR-3, affects, "Component:Storage layer"], source: adr-0003-use-postgres.md, explicit: false,
+   quote: "We used PostgreSQL for the Storage layer."}
+- {fact: [Component:Ingestion service, dependsOn, "Component:Storage layer"], source: adr-0007-use-sqlite.md, explicit: true,
+   quote: "The Ingestion service depends on the Storage layer."}
+- {fact: [Component:MCP server, dependsOn, "Component:Query engine"], source: adr-0008-mcp-interface.md, explicit: true,
+   quote: "The MCP server depends on the Query engine."}
+- {fact: [Component:CLI, dependsOn, "Component:Query engine"], source: adr-0008-mcp-interface.md, explicit: true,
+   quote: "The CLI depends on the Query engine as well"}
+- {fact: [Decision:ADR-9, affects, "Component:Gate"], source: adr-0009-shacl-gate.md, explicit: true,
+   quote: "This decision affects the Gate."}
+- {fact: [Decision:ADR-8, affects, "Component:MCP server"], source: adr-0008-mcp-interface.md, explicit: false,
+   quote: "The MCP server exposes search and evidence tools to coding agents."}
+- {fact: [Decision:ADR-10, supersedes, "Decision:ADR-7"], source: adr-0010-use-duckdb.md, explicit: true,
+   quote: "This decision supersedes ADR-7."}
+- {fact: [Decision:ADR-10, affects, "Component:Storage layer"], source: adr-0010-use-duckdb.md, explicit: false,
+   quote: "We will use DuckDB for the Storage layer."}
+- {fact: [Component:Parquet exporter, dependsOn, "Component:Storage layer"], source: adr-0010-use-duckdb.md, explicit: true,
+   quote: "The Parquet exporter depends on the Storage layer."}
+- {fact: [Component:Embedding service, dependsOn, "Component:Storage layer"], source: adr-0010-use-duckdb.md, explicit: false,
+   quote: "The Embedding service requires the Storage layer to keep its vectors."}
+- {fact: [Component:Query engine, dependsOn, "Component:Storage layer"], source: adr-0010-use-duckdb.md, explicit: false,
+   quote: "The Query engine relies on the Storage layer for every read."}
+- {fact: [Decision:ADR-11, affects, "Component:Review queue"], source: adr-0011-review-queue.md, explicit: true,
+   quote: "This decision affects the Review queue and the Gate."}
+- {fact: [Decision:ADR-11, affects, "Component:Gate"], source: adr-0011-review-queue.md, explicit: true,
+   quote: "This decision affects the Review queue and the Gate."}
+- {fact: [Component:Review queue, dependsOn, "Component:Storage layer"], source: adr-0011-review-queue.md, explicit: false,
+   quote: "It depends on the Storage layer."}
+- {fact: [Decision:ADR-12, affects, "Component:MCP server"], source: adr-0012-http-transport.md, explicit: true,
+   quote: "This decision affects the MCP server, which stays on stdio."}
+- {fact: [Decision:ADR-13, supersedes, "Decision:ADR-9"], source: adr-0013-delta-gate.md, explicit: true,
+   quote: "This decision supersedes ADR-9."}
+- {fact: [Decision:ADR-13, affects, "Component:Gate"], source: adr-0013-delta-gate.md, explicit: false,
+   quote: "The Gate validates the candidate and its neighbours only."}
+- {fact: [Component:Ingestion service, dependsOn, "Component:Gate"], source: adr-0013-delta-gate.md, explicit: false,
+   quote: "The Ingestion service needs the Gate for every candidate."}
+- {fact: [Decision:ADR-14, affects, "Component:Mapper registry"], source: adr-0014-mapper-registry.md, explicit: false,
+   quote: "We will add a Mapper registry so each namespace can load its own mappers."}
+- {fact: [Decision:ADR-14, affects, "Component:Ingestion service"], source: adr-0014-mapper-registry.md, explicit: true,
+   quote: "This decision affects the Ingestion Service."}
+- {fact: [Component:Mapper registry, dependsOn, "Component:Storage layer"], source: adr-0014-mapper-registry.md, explicit: true,
+   quote: "The Mapper registry depends on the storage layer."}
+- {fact: [Component:CLI, dependsOn, "Component:Mapper registry"], source: adr-0014-mapper-registry.md, explicit: true,
+   quote: "The CLI depends on the Mapper registry to list the available mappers."}
+# ---- new ADRs (15-25) ----
+- {fact: [Decision:ADR-15, affects, "Component:Embedding service"], source: adr-0015-local-embeddings.md, explicit: true,
+   quote: "This decision affects the Embedding service."}
+- {fact: [Component:Embedding service, dependsOn, "Component:Model gateway"], source: adr-0015-local-embeddings.md, explicit: true,
+   quote: "The Embedding service depends on the Model gateway to reach oMLX."}
+- {fact: [Component:Ingestion service, dependsOn, "Component:Embedding service"], source: adr-0015-local-embeddings.md, explicit: false,
+   quote: "The Ingestion service waits for the Embedding service before it stores a new entity."}
+- {fact: [Decision:ADR-16, affects, "Component:Model gateway"], source: adr-0016-model-gateway.md, explicit: true,
+   quote: "This decision affects the Model gateway and the S1 extractor."}
+- {fact: [Decision:ADR-16, affects, "Component:S1 extractor"], source: adr-0016-model-gateway.md, explicit: true,
+   quote: "This decision affects the Model gateway and the S1 extractor."}
+- {fact: [Component:S1 extractor, dependsOn, "Component:Model gateway"], source: adr-0016-model-gateway.md, explicit: true,
+   quote: "The S1 extractor depends on the Model gateway for every chat call."}
+- {fact: [Component:CLI, dependsOn, "Component:Model gateway"], source: adr-0016-model-gateway.md, explicit: true,
+   quote: "The CLI also depends on the Model gateway, because the doctor command asks it which engine serves each role."}
+- {fact: [Decision:ADR-17, affects, "Component:Response cache"], source: adr-0017-record-replay.md, explicit: true,
+   quote: "This decision affects the Response cache, the S1 extractor and the Categorizer."}
+- {fact: [Decision:ADR-17, affects, "Component:S1 extractor"], source: adr-0017-record-replay.md, explicit: true,
+   quote: "This decision affects the Response cache, the S1 extractor and the Categorizer."}
+- {fact: [Decision:ADR-17, affects, "Component:Categorizer"], source: adr-0017-record-replay.md, explicit: true,
+   quote: "This decision affects the Response cache, the S1 extractor and the Categorizer."}
+- {fact: [Component:Response cache, dependsOn, "Component:Storage layer"], source: adr-0017-record-replay.md, explicit: false,
+   quote: "The Response cache keeps its rows in the Storage layer, so it cannot work without it."}
+- {fact: [Component:Smoke test, dependsOn, "Component:Response cache"], source: adr-0017-record-replay.md, explicit: false,
+   quote: "The Smoke test relies on the Response cache to run without a model server."}
+- {fact: [Decision:ADR-18, affects, "Component:Query engine"], source: adr-0018-brute-force-search.md, explicit: true,
+   quote: "This decision affects the Query engine."}
+- {fact: [Component:Query engine, dependsOn, "Component:Embedding service"], source: adr-0018-brute-force-search.md, explicit: true,
+   quote: "The Query engine depends on the Embedding service to embed the query text."}
+- {fact: [Decision:ADR-19, affects, "Component:Parquet exporter"], source: adr-0019-nightly-snapshots.md, explicit: true,
+   quote: "This decision affects the Parquet exporter and introduces the Snapshot scheduler."}
+- {fact: [Decision:ADR-19, affects, "Component:Snapshot scheduler"], source: adr-0019-nightly-snapshots.md, explicit: false,
+   quote: "This decision affects the Parquet exporter and introduces the Snapshot scheduler."}
+- {fact: [Component:Snapshot scheduler, dependsOn, "Component:Parquet exporter"], source: adr-0019-nightly-snapshots.md, explicit: false,
+   quote: "The Snapshot scheduler needs the Parquet exporter and the Storage layer."}
+- {fact: [Component:Snapshot scheduler, dependsOn, "Component:Storage layer"], source: adr-0019-nightly-snapshots.md, explicit: false,
+   quote: "The Snapshot scheduler needs the Parquet exporter and the Storage layer."}
+- {fact: [Decision:ADR-20, affects, "Component:MCP server"], source: adr-0020-http-auth-proxy.md, explicit: true,
+   quote: "This decision affects the MCP server and the Auth proxy."}
+- {fact: [Decision:ADR-20, affects, "Component:Auth proxy"], source: adr-0020-http-auth-proxy.md, explicit: true,
+   quote: "This decision affects the MCP server and the Auth proxy."}
+- {fact: [Component:Auth proxy, dependsOn, "Component:Token store"], source: adr-0020-http-auth-proxy.md, explicit: false,
+   quote: "The Auth proxy needs the Token store to check each request."}
+- {fact: [Decision:ADR-21, supersedes, "Decision:ADR-18"], source: adr-0021-hnsw-index.md, explicit: false,
+   quote: "ADR-18 is replaced by this decision."}
+- {fact: [Decision:ADR-21, affects, "Component:Query engine"], source: adr-0021-hnsw-index.md, explicit: true,
+   quote: "This decision affects the Query engine and the Search index."}
+- {fact: [Decision:ADR-21, affects, "Component:Search index"], source: adr-0021-hnsw-index.md, explicit: true,
+   quote: "This decision affects the Query engine and the Search index."}
+- {fact: [Component:Search index, dependsOn, "Component:Storage layer"], source: adr-0021-hnsw-index.md, explicit: false,
+   quote: "The Search index lives inside the Storage layer and is rebuilt from it on startup."}
+- {fact: [Component:Query engine, dependsOn, "Component:Search index"], source: adr-0021-hnsw-index.md, explicit: false,
+   quote: "The Query engine now asks the Search index for every similarity lookup."}
+- {fact: [Decision:ADR-22, affects, "Component:Categorizer"], source: adr-0022-categorizer-cpu.md, explicit: true,
+   quote: "Esta decisión afecta al Categorizer."}
+- {fact: [Component:Gate, dependsOn, "Component:Categorizer"], source: adr-0022-categorizer-cpu.md, explicit: true,
+   quote: "El Gate depende del Categorizer para el control de soporte de cada hecho S1."}
+- {fact: [Decision:ADR-23, affects, "Component:Mapper registry"], source: adr-0023-entry-point-mappers.md, explicit: true,
+   quote: "This decision affects the Mapper registry."}
+- {fact: [Component:Ingestion service, dependsOn, "Component:Mapper registry"], source: adr-0023-entry-point-mappers.md, explicit: false,
+   quote: "The Ingestion service calls the Mapper registry for each source kind."}
+- {fact: [Decision:ADR-24, affects, "Component:Storage layer"], source: adr-0024-write-lock.md, explicit: true,
+   quote: "This decision affects the Storage layer and the Ingestion service."}
+- {fact: [Decision:ADR-24, affects, "Component:Ingestion service"], source: adr-0024-write-lock.md, explicit: true,
+   quote: "This decision affects the Storage layer and the Ingestion service."}
+- {fact: [Component:Ingestion service, dependsOn, "Component:Write lock"], source: adr-0024-write-lock.md, explicit: true,
+   quote: "The Ingestion service depends on the Write lock"}
+- {fact: [Component:Review queue, dependsOn, "Component:Write lock"], source: adr-0024-write-lock.md, explicit: false,
+   quote: "and so does the Review queue when a reviewer accepts an item."}
+- {fact: [Decision:ADR-25, supersedes, "Decision:ADR-19"], source: adr-0025-snapshot-per-run.md, explicit: false,
+   quote: "Instead of the nightly job from ADR-19, the Parquet exporter now runs at the end of every ingest run."}
+- {fact: [Decision:ADR-25, affects, "Component:Parquet exporter"], source: adr-0025-snapshot-per-run.md, explicit: true,
+   quote: "This decision affects the Parquet exporter and the Ingestion service."}
+- {fact: [Decision:ADR-25, affects, "Component:Ingestion service"], source: adr-0025-snapshot-per-run.md, explicit: true,
+   quote: "This decision affects the Parquet exporter and the Ingestion service."}
+- {fact: [Decision:ADR-25, affects, "Component:Snapshot scheduler"], source: adr-0025-snapshot-per-run.md, explicit: false,
+   quote: "The Snapshot scheduler from ADR-19 is removed."}
+- {fact: [Component:Ingestion service, dependsOn, "Component:Parquet exporter"], source: adr-0025-snapshot-per-run.md, explicit: true,
+   quote: "The Ingestion service now depends on the Parquet exporter to finish a run."}
