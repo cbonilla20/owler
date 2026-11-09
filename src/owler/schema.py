@@ -14,6 +14,16 @@ from rdflib.collection import Collection
 from rdflib.namespace import RDF, RDFS, SH
 
 O = Namespace("https://owler.dev/o/")
+# Standard vocabularies a schema may map to with `same_as` (projection only; the store keeps its own terms).
+VOCAB = {"prov": Namespace("http://www.w3.org/ns/prov#"), "dcterms": Namespace("http://purl.org/dc/terms/"),
+         "schema": Namespace("https://schema.org/")}
+
+
+def vocab_iri(curie: str) -> URIRef:
+    prefix, _, local = curie.partition(":")
+    if prefix not in VOCAB or not local:
+        raise ValueError(f"same_as {curie!r}: use one of {sorted(VOCAB)} as prefix, e.g. dcterms:title")
+    return VOCAB[prefix][local]
 ENT = "urn:owler:e:"
 
 
@@ -31,6 +41,7 @@ class ClassDef(BaseModel):
     key_policy: typing.Literal["strict", "loose"] = "strict"   # rdflib.Literal shadows the bare name
     required: list[str] = Field(default_factory=list)
     triage: dict | None = None          # {predicate, question, options{name: description}}
+    same_as: list[str] = Field(default_factory=list)   # standard classes for the SPARQL view, e.g. prov:Agent
 
 
 class PredicateDef(BaseModel):
@@ -41,6 +52,7 @@ class PredicateDef(BaseModel):
     functional: bool = False
     s1: bool = False                    # may S1 propose this predicate from prose?
     verb: str | None = None             # sentence template for yes/no checks: "{s} supersedes {o}"
+    same_as: str | None = None          # standard property for the SPARQL view, e.g. dcterms:title
 
     def domains(self) -> list[str]:
         return [self.domain] if isinstance(self.domain, str) else list(self.domain)
@@ -80,6 +92,11 @@ class Schema(BaseModel):
             for r in d.required:
                 if r not in self.predicates:
                     errs.append(f"class {c}: required predicate {r} undefined")
+            for v in d.same_as:
+                try:
+                    vocab_iri(v)
+                except ValueError as e:
+                    errs.append(f"class {c}: {e}")
         for p, d in self.predicates.items():
             for c in d.domains():
                 if c not in self.classes:
@@ -87,6 +104,11 @@ class Schema(BaseModel):
             for r in d.ranges():
                 if r not in self.classes and r not in ("string", "date"):
                     errs.append(f"predicate {p}: unknown range {r}")
+            if d.same_as:
+                try:
+                    vocab_iri(d.same_as)
+                except ValueError as e:
+                    errs.append(f"predicate {p}: {e}")
         return errs
 
     def _prep(self, cls: str, text: str) -> str:

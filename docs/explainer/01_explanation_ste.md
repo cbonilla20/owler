@@ -304,7 +304,7 @@ Each item below is tied to a decision. All were checked on 2026-11-08: the page 
 |---|---|---|
 | W3C SHACL Recommendation | 6, 8 | **Used.** `pyshacl` checks each candidate and its 1-hop neighbours. |
 | RDF / RDFS (`rdflib`) | 5, D3 | **Used.** Graph projection for SPARQL. Subclass triples go into every delta. |
-| W3C PROV-O, schema.org, Dublin Core | D6 | **Not used.** The schema has its own namespace. Provenance is in the `evidence` table. |
+| W3C PROV-O, schema.org, Dublin Core | D6, 38 | **Used in the SPARQL view.** `same_as` in `schema.yaml` adds `dcterms:`, `prov:` and `schema:` terms. Each fact is a `prov:Entity` derived from its evidence, which is quoted from its source. The store keeps its own terms. |
 | W3C R2RML / Direct Mapping | 7 | **Not used, by decision.** S0 mappers are plain Python functions. |
 
 **Papers**

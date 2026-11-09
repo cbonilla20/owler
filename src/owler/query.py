@@ -8,10 +8,10 @@ from pathlib import Path
 
 import yaml
 from rdflib import Dataset, Graph, Literal, URIRef
-from rdflib.namespace import RDF, RDFS
+from rdflib.namespace import RDF, RDFS, XSD
 
 from .engine import Engine
-from .schema import O, ent_iri
+from .schema import O, VOCAB, ent_iri, vocab_iri
 from .sources import cas_get, chunk_text_from_locator, sha256
 
 LIVE = ("a.status='accepted' AND (CAST($t AS TIMESTAMP) IS NULL OR (a.recorded_at <= CAST($t AS TIMESTAMP) "
@@ -317,19 +317,80 @@ def verify(eng: Engine) -> dict:
 
 # ---- RDF projection (rdflib; derived from the DuckDB store) -----------------------------------------------
 
+PROV, DCT = VOCAB["prov"], VOCAB["dcterms"]
+SPARQL_NS = {"o": O, "rdfs": RDFS, "rdf": RDF, "xsd": XSD, **VOCAB}
+
+
+def _ts(v) -> Literal:
+    return Literal(v.isoformat() if hasattr(v, "isoformat") else str(v), datatype=XSD.dateTime)
+
+
 def projection(eng: Engine, as_of: str | None = None) -> Graph:
+    """Derived RDF view of the live store.
+
+    Direct triples use Owler's own terms (`o:`), so existing queries keep working. Two standard layers are added:
+    - `same_as` in schema.yaml adds the mapped class or property (dcterms:, prov:, schema:) next to the own term;
+    - every live assertion is a prov:Entity (reified with rdf:subject/predicate/object) that prov:wasDerivedFrom
+      its evidence; the evidence prov:wasQuotedFrom its source and carries the quote as prov:value.
+    """
     g = Graph()
-    g.bind("o", O)
+    for prefix, ns in SPARQL_NS.items():
+        g.bind(prefix, ns)
+    sc = eng.schema
     for e in eng.conn.execute("SELECT * FROM entity WHERE namespace=?", (eng.cfg.namespace,)):
         s = ent_iri(e["id"])
         g.add((s, RDF.type, O[e["class"]]))
+        cdef = sc.classes.get(e["class"])
+        for v in (cdef.same_as if cdef else []):
+            g.add((s, RDF.type, vocab_iri(v)))
         g.add((s, RDFS.label, Literal(e["label"])))
         if e["canonical_key"]:
             g.add((s, O["key"], Literal(e["canonical_key"])))
+            g.add((s, DCT.identifier, Literal(e["canonical_key"])))
+    live = {}
     for a in eng.conn.execute(f"SELECT a.* FROM assertion a WHERE a.namespace=$ns AND {LIVE}",
                               {"t": as_of, "ns": eng.cfg.namespace}):
+        subj = ent_iri(a["subject"])
         o = ent_iri(a["object"]) if a["object_is_entity"] else Literal(a["object"])
-        g.add((ent_iri(a["subject"]), O[a["predicate"]], o))
+        g.add((subj, O[a["predicate"]], o))
+        pdef = sc.predicates.get(a["predicate"])
+        if pdef and pdef.same_as:
+            g.add((subj, vocab_iri(pdef.same_as), o))
+        node = URIRef("urn:owler:a:" + a["id"])
+        live[a["id"]] = node
+        g.add((node, RDF.type, PROV.Entity))
+        g.add((node, RDF.type, RDF.Statement))
+        g.add((node, RDF.subject, subj))
+        g.add((node, RDF.predicate, O[a["predicate"]]))
+        g.add((node, RDF.object, o))
+        g.add((node, PROV.generatedAtTime, _ts(a["recorded_at"])))
+        if a["valid_from"]:
+            g.add((node, O["validFrom"], Literal(a["valid_from"])))
+        if a["run_id"]:
+            run = URIRef("urn:owler:run:" + a["run_id"])
+            g.add((run, RDF.type, PROV.Activity))
+            g.add((node, PROV.wasGeneratedBy, run))
+        g.add((node, O["origin"], Literal(a["origin"])))
+        if a["s1_rank"] is not None:
+            g.add((node, O["rank"], Literal(float(a["s1_rank"]))))
+    if live:
+        sources = set()
+        for v in eng.conn.execute("SELECT id, assertion_id, source_id, quote FROM evidence WHERE assertion_id IN "
+                                  "(SELECT unnest($ids::VARCHAR[]))", {"ids": list(live)}):
+            ev, src = URIRef("urn:owler:v:" + v["id"]), URIRef("urn:owler:s:" + v["source_id"])
+            g.add((ev, RDF.type, PROV.Entity))
+            g.add((ev, PROV.value, Literal(v["quote"])))
+            g.add((ev, PROV.wasQuotedFrom, src))
+            g.add((live[v["assertion_id"]], PROV.wasDerivedFrom, ev))
+            sources.add(v["source_id"])
+        for srow in eng.conn.execute("SELECT id, uri, kind, sha256, ingested_at FROM source WHERE id IN "
+                                     "(SELECT unnest($ids::VARCHAR[]))", {"ids": list(sources)}):
+            src = URIRef("urn:owler:s:" + srow["id"])
+            g.add((src, RDF.type, PROV.Entity))
+            g.add((src, DCT.source, Literal(srow["uri"])))
+            g.add((src, O["sourceKind"], Literal(srow["kind"])))
+            g.add((src, O["sha256"], Literal(srow["sha256"])))
+            g.add((src, O["ingestedAt"], _ts(srow["ingested_at"])))
     return g
 
 
@@ -337,13 +398,13 @@ def sparql(eng: Engine, query: str, as_of: str | None = None, limit: int = 200) 
     from rdflib.plugins.sparql import prepareQuery
     from rdflib.plugins.sparql.algebra import traverse
 
-    parsed = prepareQuery(query, initNs={"o": O, "rdfs": RDFS, "rdf": RDF})
+    parsed = prepareQuery(query, initNs=SPARQL_NS)
     found = []
     traverse(parsed.algebra, visitPost=lambda n: found.append(n) if getattr(n, "name", "") == "ServiceGraphPattern" else None)
     if found:
         raise ValueError("SPARQL SERVICE (federated queries) is not allowed")
     g = projection(eng, as_of)
-    res = g.query(parsed, initNs={"o": O, "rdfs": RDFS, "rdf": RDF})
+    res = g.query(parsed, initNs=SPARQL_NS)
     vars_ = [str(v) for v in res.vars] if res.vars else []
     rows = []
     for r in res:

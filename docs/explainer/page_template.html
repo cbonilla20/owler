@@ -370,7 +370,7 @@ uv run python examples/software-gold50/check_gold.py    # gold checks, no model<
     <tr><th>Item</th><th>Decision</th><th>Use in Owler</th></tr>
     <tr><td>W3C SHACL Recommendation</td><td>6, 8</td><td><strong>Used.</strong> <code>pyshacl</code> checks each candidate and its 1-hop neighbours.</td></tr>
     <tr><td>RDF / RDFS (<code>rdflib</code>)</td><td>5, D3</td><td><strong>Used.</strong> Graph projection for SPARQL. Subclass triples go into every delta.</td></tr>
-    <tr><td>W3C PROV-O, schema.org, Dublin Core</td><td>D6</td><td><strong>Not used.</strong> The schema has its own namespace. Provenance is in the <code>evidence</code> table.</td></tr>
+    <tr><td>W3C PROV-O, schema.org, Dublin Core</td><td>D6, 38</td><td><strong>Used in the SPARQL view.</strong> <code>same_as</code> in <code>schema.yaml</code> adds <code>dcterms:</code>, <code>prov:</code> and <code>schema:</code> terms. Each fact is a <code>prov:Entity</code> derived from its evidence, which is quoted from its source. The store keeps its own terms.</td></tr>
     <tr><td>W3C R2RML / Direct Mapping</td><td>7</td><td><strong>Not used, by decision.</strong> S0 mappers are plain Python functions.</td></tr>
   </table>
   <h3>Papers</h3>

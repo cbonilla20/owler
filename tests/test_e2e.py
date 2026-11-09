@@ -196,6 +196,25 @@ def test_lineage_and_evidence_scopes_return_verified_rationale(home, tmp_path):
     eng.close()
 
 
+def test_sparql_view_speaks_prov_and_dcterms(home):
+    """Standard vocabularies in the derived view only: dcterms/prov terms from `same_as`, and a PROV chain from
+    each assertion to its quote and source. The own `o:` terms still answer, so existing queries are unchanged."""
+    eng = _open(home, read_only=True)
+    q = lambda s: query.sparql(eng, s, limit=1000)["rows"]
+    own = q("SELECT ?a ?b WHERE { ?x o:supersedes ?y . ?x o:key ?a . ?y o:key ?b }")
+    std = q("SELECT ?a ?b WHERE { ?x dcterms:replaces ?y . ?x dcterms:identifier ?a . ?y dcterms:identifier ?b }")
+    assert own and sorted(map(str, own)) == sorted(map(str, std))
+    assert q("SELECT ?p WHERE { ?p a prov:Agent ; a schema:Person ; a o:Person }")
+    rows = q("""SELECT ?quote ?uri WHERE {
+        ?x o:key "ADR-7" . ?st rdf:subject ?x ; rdf:predicate o:supersedes ; prov:wasDerivedFrom ?ev ;
+            prov:generatedAtTime ?t ; prov:wasGeneratedBy ?run .
+        ?ev prov:value ?quote ; prov:wasQuotedFrom ?src . ?src dcterms:source ?uri }""")
+    assert rows and all("ADR-3" in r["quote"] and "adr-0007" in r["uri"] for r in rows), rows
+    n_live = eng.conn.execute("SELECT count(*) FROM assertion WHERE status='accepted' AND retracted_at IS NULL").fetchone()[0]
+    assert len(q("SELECT ?s WHERE { ?s a rdf:Statement }")) == n_live
+    eng.close()
+
+
 @pytest.mark.live
 @pytest.mark.skipif(not os.environ.get("OWLER_E2E_LIVE"), reason="live models: set OWLER_E2E_LIVE=1")
 def test_live_stack_doctor_and_full_run(tmp_path):

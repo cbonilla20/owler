@@ -1,6 +1,7 @@
 version: "1"
 classes:
   Person:
+    same_as: [prov:Agent, schema:Person]
     description: A developer or user, identified by a handle such as @alice.
     key_pattern: '@[\w.\-]+'          # Unicode-aware: @josé-núñez is a valid handle
     key_case: lower
@@ -21,6 +22,7 @@ classes:
     key_pattern: 'PR#\d+'
     required: [title, state]
   Commit:
+    same_as: [prov:Activity]
     description: A git commit, identified by its SHA.
     key_pattern: '[0-9a-f]{7,40}'
     key_case: lower
@@ -33,6 +35,7 @@ classes:
     description: A named part of the software system, for example the Storage layer or the MCP server.
 predicates:
   title:
+    same_as: dcterms:title
     description: Title or subject line.
     domain: [Issue, PullRequest, Commit, Decision]
     range: string
@@ -44,6 +47,7 @@ predicates:
     enum: [open, closed, merged]
     functional: true
   authoredBy:
+    same_as: dcterms:creator
     description: Who created the issue, pull request or commit.
     domain: [Issue, PullRequest, Commit]
     range: Person
@@ -69,6 +73,7 @@ predicates:
     enum: [proposed, accepted, rejected, superseded]
     functional: true
   supersedes:
+    same_as: dcterms:replaces
     description: The first decision replaces the second one.
     verb: '{s} supersedes {o}'
     domain: Decision
@@ -81,6 +86,7 @@ predicates:
     range: Component
     s1: true
   dependsOn:
+    same_as: dcterms:requires
     description: The first component needs the second component to work.
     verb: '{s} depends on {o}'
     domain: Component

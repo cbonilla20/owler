@@ -57,8 +57,11 @@ def build_server(eng: Engine, allow_review: bool = False) -> FastMCP:
                       as_of: str | None = None) -> dict:
         return query.lineage(eng, ref, predicate, with_text, as_of)
 
-    @mcp.tool(name="owler_sparql", description="Read-only SPARQL over the accepted graph. Prefix o: is bound; "
-                                               "entities have o:key and rdfs:label.")
+    @mcp.tool(name="owler_sparql", description="Read-only SPARQL over the accepted graph. Prefixes o:, rdf:, rdfs:, xsd:, prov:, "
+                                               "dcterms:, schema: are bound. Entities have o:key (= dcterms:identifier) "
+                                               "and rdfs:label. Each fact is also an rdf:Statement / prov:Entity that "
+                                               "prov:wasDerivedFrom evidence; evidence has prov:value (the quote) and "
+                                               "prov:wasQuotedFrom a source with dcterms:source (its URI).")
     def owler_sparql(query_text: str, as_of: str | None = None, limit: int = 100) -> dict:
         return query.sparql(eng, query_text, as_of, limit)
 

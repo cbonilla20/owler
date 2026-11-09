@@ -11,7 +11,7 @@ Only items tied to a decision in `decisions.md` or `adjudication.md`. D1 (S1 typ
 |---|---|---|---|
 | W3C SHACL Recommendation | 6, 8 (delta gate, shapes compiled from `schema.yaml`) | **Used** | `pyshacl` validates each candidate and its 1-hop neighbourhood (`src/owler/s2.py`), and the evaluator reuses it (`evaluate.py`). |
 | RDF / RDFS via `rdflib` | 5, adjudication D3 (no OWL-DL) | **Used** | Graph projection for SPARQL; `rdfs:subClassOf` triples go into every delta so `sh:class` honours the hierarchy (`schema.py`). |
-| W3C PROV-O, schema.org, Dublin Core | adjudication D6 (seed schema should reuse them) | **Not used** | The schema uses its own namespace `https://owler.dev/o/` and defines every class itself. Provenance is in the `evidence` table (quote, anchor, `context_hash`), not in PROV terms. The D6 refinement is not implemented. |
+| W3C PROV-O, schema.org, Dublin Core | adjudication D6, 38 | **Used in the SPARQL view** (decision 38) | `same_as` in `schema.yaml` maps classes and predicates (`dcterms:title`, `dcterms:creator`, `dcterms:replaces`, `dcterms:requires`, `prov:Agent`, `schema:Person`, `prov:Activity`). Each assertion is a `prov:Entity` that `prov:wasDerivedFrom` its evidence, which `prov:wasQuotedFrom` its source. The store keeps its own terms; the classes themselves are still Owler's own (`o:`), not imported. |
 | W3C R2RML / Direct Mapping | 7 (mappers are Python functions) | **Not used, by decision** | S0 mappers are plain Python (`<domain>/mappers.py`). R2RML is the alternative that was not chosen. |
 
 ## 2. Papers
@@ -37,7 +37,7 @@ Only items tied to a decision in `decisions.md` or `adjudication.md`. D1 (S1 typ
 ## 4. What changed after checking
 
 1. The gate citation was wrong (EMNLP 595). The AACL 252 paper is the real, and closer, related work.
-2. Decision D6 says the seed schema reuses PROV-O, schema.org and Dublin Core terms. The code does not. Either implement it (map classes and `evidence` to `prov:` / `dcterms:` in the SPARQL projection) or record a decision that drops it.
+2. Decision D6 says the seed schema reuses PROV-O, schema.org and Dublin Core terms. The code did not. Fixed in the SPARQL view by decision 38; the store keeps its own terms.
 3. "Owler links documents and tables; AWS does not" is false. The defensible claim is narrower: per-fact evidence (quote + anchor + time) from both sources in one store.
 4. WiseOWL is about choosing an ontology, not measuring reuse.
 
