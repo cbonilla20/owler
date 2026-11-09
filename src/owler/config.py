@@ -25,6 +25,9 @@ class Config:
     llm_base_url: str = "http://localhost:8999/v1"
     llm_model: str = "NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e"
     llm_json: str = "schema"              # "schema" | "free" (reasoning models)
+    discover_base_url: str | None = None  # s1_discoverer role (`ingest --discover`); None = same as s1_extractor
+    discover_model: str | None = None
+    discover_json: str | None = None
     embed_base_url: str = "http://localhost:8999/v1"
     embed_provider: str = "omlx"          # "omlx" | "hash"
     embed_model: str = "embeddinggemma-2"
@@ -40,7 +43,8 @@ class Config:
     roles: dict = field(default_factory=dict)   # role -> engine name, filled from models.yaml (informational)
     overrides: dict = field(default_factory=dict)   # explicit `owler init --flag` values; they beat models.yaml
 
-    _DERIVED = ("llm_base_url", "llm_model", "llm_json", "embed_base_url", "embed_provider", "embed_model",
+    _DERIVED = ("llm_base_url", "llm_model", "llm_json", "discover_base_url", "discover_model", "discover_json",
+                "embed_base_url", "embed_provider", "embed_model",
                 "embed_dim", "decision_model", "decision_device", "decision_trust_remote_code")
 
     def __post_init__(self) -> None:
@@ -65,6 +69,9 @@ class Config:
             e = m.engine("s1_extractor")
             if e:
                 self.llm_base_url, self.llm_model, self.llm_json = e.base_url, e.model, e.json_mode
+            e = m.engine("s1_discoverer")
+            if e:
+                self.discover_base_url, self.discover_model, self.discover_json = e.base_url, e.model, e.json_mode
             e = m.engine("embedder")
             if e:
                 self.embed_dim = e.dim
@@ -79,6 +86,8 @@ class Config:
                 self.decision_trust_remote_code = e.trust_remote_code
         if "OWLER_LLM_MODEL" in os.environ:
             self.llm_model = os.environ["OWLER_LLM_MODEL"]
+        if "OWLER_DISCOVER_MODEL" in os.environ:
+            self.discover_model = os.environ["OWLER_DISCOVER_MODEL"]
         if "OWLER_LLM_JSON" in os.environ:
             self.llm_json = os.environ["OWLER_LLM_JSON"]
         if "OWLER_DEVICE" in os.environ:
@@ -125,7 +134,8 @@ class Config:
             t = Thresholds(**d.pop("thresholds", {}))
             from .paths import resolve_saved_domain
             d["home"], d["domain"] = Path(d["home"]), resolve_saved_domain(Path(d["domain"]))
-            for k in ("llm_base_url", "llm_model", "llm_json", "embed_base_url", "embed_provider", "embed_model",
+            for k in ("llm_base_url", "llm_model", "llm_json", "discover_base_url", "discover_model", "discover_json",
+                      "embed_base_url", "embed_provider", "embed_model",
                       "embed_dim", "decision_model", "decision_device", "decision_trust_remote_code", "roles"):
                 d.pop(k, None)              # derived from models.yaml (+ overrides) on every load, never stale
             cfg = cls(**d, thresholds=t)

@@ -424,7 +424,9 @@ def test_discovery_mode_turns_misfits_into_schema_suggestions(home, tmp_path):
             f("Component", "Gate", "other", "Component", "Storage layer", "The Gate is part of the Storage layer",
               rel="is part of", m="hypothetical"),
         ]}
-    eng.llm.chat_json = fake
+    disc = eng.discoverer()                          # the s1_discoverer role when models.yaml binds one
+    assert disc.llm.cfg.llm_model == (eng.cfg.discover_model or eng.cfg.llm_model)
+    disc.llm.chat_json = fake
     before = eng.conn.execute("SELECT count(*) FROM assertion").fetchone()[0]
     eng.ingest_bytes(doc.encode(), "file:adr-0099-try.md", "adr", discover=True)
     assert DISCOVER in seen["system"]

@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 KINDS = ("openai_chat", "openai_embeddings", "hash", "transformers_classifier", "none")
 ROLE_KINDS = {
     "s1_extractor": ("openai_chat",),
+    "s1_discoverer": ("openai_chat",),       # `ingest --discover`; falls back to s1_extractor when unbound
     "embedder": ("openai_embeddings", "hash"),
     "categorizer": ("transformers_classifier", "none"),
 }

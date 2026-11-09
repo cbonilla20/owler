@@ -83,6 +83,21 @@ class Engine:
         self._jsonl_pending: list[tuple[str, str, dict]] = []
         self.pipeline = Pipeline([ModalityFilter(), SelfLoopFilter(), QuoteGroundingFilter(locate_quote, cfg.thresholds.s1_min_quote_len)])
 
+    def discoverer(self) -> S1Extractor:
+        """Extractor for `ingest --discover`: the s1_discoverer role (a larger model finds categories better), or the
+        normal extractor when that role is not bound. Its answers are cached under its own model name."""
+        if not self.cfg.discover_model or self.cfg.discover_model == self.cfg.llm_model:
+            return self.s1
+        if getattr(self, "_discover_s1", None) is None:
+            import copy
+            dcfg = copy.copy(self.cfg)
+            dcfg.llm_model = self.cfg.discover_model
+            dcfg.llm_base_url = self.cfg.discover_base_url or self.cfg.llm_base_url
+            dcfg.llm_json = self.cfg.discover_json or self.cfg.llm_json
+            llm = LLM(dcfg, self.conn, live=self.llm.live, replay_only=self.llm.replay_only)
+            self._discover_s1 = S1Extractor(llm, self.schema, max_chars=self.cfg.s1_max_chars, overflow=self.cfg.s1_overflow)
+        return self._discover_s1
+
     def close(self) -> None:
         self.conn.close()
 
@@ -309,7 +324,8 @@ class Engine:
         run_id = new_id("R")
         self.conn.execute("INSERT INTO run(id, kind, params) VALUES(?,?,?)",
                           (run_id, "ingest", json.dumps({"uri": uri, "kind": kind, "source_id": source_id,
-                                                         **({"discover": True} if discover else {})})))
+                                                         **({"discover": True, "model": self.discoverer().llm.cfg.llm_model}
+                                                            if discover else {})})))
         chunks = self.conn.execute("SELECT * FROM chunk WHERE source_id=? ORDER BY ord", (source_id,)).fetchall()
         doc_ref = doc_fn(uri, chunks[0]["text"]) if (doc_fn and chunks) else None
         # coreference context for the categorizer: "This decision ..." only makes sense with the document title
@@ -321,13 +337,14 @@ class Engine:
                          data=json.loads(ch["text"]) if spec.format in ("json", "csv") else None)
             cands: list[Candidate] = list(mapper(rec)) if mapper else []
             if spec.s1:
-                before = (self.s1.bad_outputs, self.s1.windows_extra, self.s1.truncated_chunks, self.s1.truncated_chars)
-                calls, hits = self.llm.calls, self.llm.hits
-                cands += self.s1.extract(ch["text"], doc_ref, spec.s1 if isinstance(spec.s1, list) else None, discover)
+                s1x = self.discoverer() if discover else self.s1
+                before = (s1x.bad_outputs, s1x.windows_extra, s1x.truncated_chunks, s1x.truncated_chars)
+                calls, hits = s1x.llm.calls, s1x.llm.hits
+                cands += s1x.extract(ch["text"], doc_ref, spec.s1 if isinstance(spec.s1, list) else None, discover)
                 stats.c["s1_chunks"] += 1
-                stats.c["s1_model_calls"] += self.llm.calls - calls       # live calls (cache hits counted apart)
-                stats.c["s1_cache_hits"] += self.llm.hits - hits
-                after = (self.s1.bad_outputs, self.s1.windows_extra, self.s1.truncated_chunks, self.s1.truncated_chars)
+                stats.c["s1_model_calls"] += s1x.llm.calls - calls       # live calls (cache hits counted apart)
+                stats.c["s1_cache_hits"] += s1x.llm.hits - hits
+                after = (s1x.bad_outputs, s1x.windows_extra, s1x.truncated_chunks, s1x.truncated_chars)
                 for name, b, a in zip(("s1_bad_output", "s1_windows_extra", "s1_truncated_chunks", "s1_truncated_chars"),
                                       before, after):
                     if a > b:

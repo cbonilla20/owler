@@ -453,6 +453,7 @@ def doctor():
         if remote:
             raise RuntimeError(f"non-local model endpoints (traffic leaves this machine): {remote}")
         return (f"{src or 'built-in defaults'}: s1_extractor={cfg.llm_model} ({cfg.llm_json}), "
+                f"s1_discoverer={cfg.discover_model or 'same as s1_extractor'}, "
                 f"embedder={cfg.embed_model if cfg.embed_provider == 'omlx' else 'hash'}, "
                 f"categorizer={Path(cfg.decision_model).name if cfg.decision_model else 'none'}; all endpoints are loopback")
 
