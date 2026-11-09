@@ -1,6 +1,6 @@
 # Owler: design decisions and objections
 
-> The full numbered log is `docs/decisions.md` (35 entries at the time of writing). This file explains the choices that need the most defence.
+> The full numbered log is `docs/decisions.md` (50 entries at the time of writing). This file explains the choices that need the most defence.
 
 ## 1. The decisions in one table
 
@@ -17,6 +17,10 @@
 | Language | Python first, small typed interfaces | Fast agent feedback; native deps underneath | Rust for hot paths |
 | Agent access | CLI `--json` + read-only MCP, same answers | One surface for people and agents | A separate UI path |
 | Tests | End-to-end only, plus one opt-in live test | Short feedback loops for agents | Many unit tests |
+| Categories | Owler core schema + small domain packs; each source lists its predicates | Reuse across domains; a small prompt for a small model | One large schema per domain; every predicate in every prompt |
+| Diagrams in documents | Parsed by rules (S0); hidden from the extractor | Exact names and structure; no guessed dependencies | Let the extractor read diagram code |
+| New categories | Discovery run with a larger model; its output reaches review only | Categories come from evidence; nothing unreviewed is stored | Let the schema grow from extraction |
+| Refusals that are right in substance | Reviewer correction; every check runs again | Knowledge is kept without weakening any rule | Accept as-is, or lose it |
 
 ## 2. Reasoning per decision
 
@@ -96,7 +100,7 @@ Because the schema is the contract that SHACL, the competency questions and the 
 
 ## 5. Recommendations
 
-1. Run the engine on a real repository's issues and ADRs, then re-measure. Everything else depends on this result.
+1. Done for one real project (design documents, no ADRs): precision held, yield on prose was about one candidate per ten chunks. Next: measure which extractor serves steady-state ingest, with diagrams parsed (decisions 48, 49).
 2. Add a second annotator for a sample of the gold.
 3. Record `affects` and `dependsOn` misses by phrasing, and try a second extraction pass for them.
 4. Add `vss` and `fts` when a store passes 50,000 chunks.

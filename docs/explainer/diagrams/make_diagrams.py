@@ -106,14 +106,14 @@ def architecture():
             "Every candidate passes pre-checks, entity matching, the S2 gate and, for S1 facts, the support check before it reaches the fact store. "
             "Refused candidates go to the proposals queue, where a person or agent reviews them. Three model roles serve the pipeline and never write.")
     # proposals and review (top)
-    s.node(312, 40, 144, 64, "Review", ["person or agent;", "accept re-runs checks"], "step")
-    s.node(484, 40, 532, 64, "Proposals queue", ["refused candidates with their reason, plus schema and merge proposals"], "warn")
+    s.node(312, 40, 144, 64, "Review", ["accept, correct, relabel;", "each change re-checked"], "step")
+    s.node(484, 40, 532, 64, "Proposals queue", ["refused candidates with their reason, schema gaps from discovery,", "schema and merge proposals"], "warn")
     s.arrow("M484,72 H456")
     # ingest
     s.node(24, 184, 112, 72, "Sources", ["issue tracker JSON", "git log", "ADR markdown"], "ext")
     s.node(160, 184, 128, 72, "Source store", ["raw bytes by SHA-256,", "split into chunks"], "store")
-    s.node(312, 112, 144, 72, "Rule-based mappers", ["Python, no model", "structured records"], "step", "S0")
-    s.node(312, 256, 144, 72, "LLM extractor", ["JSON schema, modality", "documents (ADRs) only"], "step", "S1")
+    s.node(312, 112, 144, 72, "Rules and parsers", ["records; diagrams and", "folder trees in docs"], "step", "S0")
+    s.node(312, 256, 144, 72, "LLM extractor", ["prose only; predicates", "listed per source"], "step", "S1")
     s.arrow("M136,220 H160")
     s.arrow(elbow_h_v_h(288, 208, 312, 152, 300))
     s.arrow(elbow_h_v_h(288, 232, 312, 296, 300))
@@ -135,22 +135,23 @@ def architecture():
     s.vlabel(668, 144, "MERGE?", "right")
     # store and reads
     s.node(864, 352, 152, 72, "Fact store", ["DuckDB file: assertions,", "evidence, entities"], "focal")
-    s.node(864, 472, 152, 72, "Query tools", ["CLI --json, MCP (read-only)", "SPARQL view, Parquet"], "step")
+    s.node(864, 472, 152, 72, "Query tools", ["CLI, MCP, SPARQL + PROV,", "report, check-graph"], "step")
     s.arrow("M980,256 V352", "accent")
     s.vlabel(980, 304, "COMMIT", "right")
     s.arrow("M940,424 V472")
     s.vlabel(940, 448, "READ", "right")
     # model roles
     s.zone(296, 344, 556, 120, "MODEL ROLES")
-    for i, t in enumerate(["bound in models.yaml;", "a role scores or", "proposes, never writes"]):
-        s.text(536, 400 + i * 12, t, 8, MUTED, 400, "middle", True)
+    s.node(468, 376, 136, 72, "s1_discoverer", ["--discover only:", "Qwen3.6 35B"], "opt")
+    s.arrow("M536,376 V356 Q536,348 528,348 H448 Q440,348 440,340 V328", dash=True)
     s.node(312, 376, 144, 72, "s1_extractor", ["chat endpoint (oMLX)", "Nemotron-3.5-Bolt"], "opt")
     s.node(616, 376, 104, 72, "embedder", ["oMLX endpoint", "embeddinggemma"], "opt")
     s.node(740, 376, 104, 72, "categorizer", ["in process, GPU", "Decision-2.0 2B"], "opt")
     s.arrow("M424,376 V328", dash=True)
     s.arrow("M668,376 V256", dash=True)
     s.arrow("M820,376 V300 Q820,292 828,292 H872 Q880,292 880,284 V256", dash=True)
-    s.text(296, 488, "The categorizer also labels S0 records (e.g. the kind of an issue); those labels pass the same checks.", 9, MUTED, 400, "start", False, True)
+    s.text(296, 488, "Roles are bound in models.yaml; they score or propose, never write. The categorizer also labels S0 records;", 9, MUTED, 400, "start", False, True)
+    s.text(296, 501, "the discoverer's answers only reach review. Schema = Owler core (Component, Concept, partOf, ...) + a domain pack.", 9, MUTED, 400, "start", False, True)
     s.legend(568, [("ext", "input"), ("store", "raw sources"), ("step", "processing step"), ("focal", "gate and validated store"),
                    ("opt", "model role"), ("warn", "refused, kept for review")])
     s.save()
@@ -222,7 +223,7 @@ def lifecycle():
     qw = xs[-1] + W - X0
     s.node(X0, QY, qw, 56, "Proposals queue", [
         "the refused candidate is kept with its reason, quote and chunk; a person or agent reviews it with `owler review`",
-        "unknown relation or type: a schema proposal is filed too"], "warn")
+        "discovery (--discover): no fitting predicate or class -> schema_gap; review can accept, correct or reject"], "warn")
     for i, x in enumerate(xs):
         if steps[i][0] == "Match":
             continue
@@ -301,8 +302,12 @@ def verification():
 # ------------------------------------------------------------------------------------------------ 5. review loop
 def review():
     s = Svg("review", 960, 500, "Proposal review loop",
-            "The reviewer lists and inspects pending proposals, then accepts or rejects them. Accepted facts are re-committed through the full gate, merges join entities, schema proposals are only acknowledged. Every decision is recorded.")
-    s.node(24, 164, 160, 88, "Proposal queue", ["held facts, merges,", "schema; pending"], "warn")
+            "The reviewer lists and inspects pending proposals, then accepts, corrects or rejects them, and can rename entities. Accepted and corrected facts are re-committed through the full gate, merges join entities, schema proposals are only acknowledged. Every decision is recorded.")
+    s.node(24, 164, 160, 88, "Proposal queue", ["held facts, schema gaps,", "merges, schema; pending"], "warn")
+    s.node(256, 40, 168, 88, "Correct held fact", ["new class, predicate,", "name or quote; origin", "review; full commit"], "focal")
+    s.node(24, 40, 160, 88, "Relabel entity", ["readable name;", "old name kept", "as an alias"], "step")
+    s.arrow("M340,164 V128")
+    s.arrow("M256,180 H220 Q212,180 212,172 V92 Q212,84 204,84 H184")
     s.node(256, 164, 168, 88, "Reviewer", ["CLI: owler review", "MCP: --allow-review"], "step")
     s.node(520, 40, 200, 88, "Accept held fact", ["re-commit through the gate;", "quote + shapes must pass"], "focal")
     s.node(520, 164, 200, 88, "Accept merge", ["join entities, move facts", "and aliases, retract dupes"], "step")
@@ -318,13 +323,44 @@ def review():
     s.vlabel(340, 270, "NO", "right")
     s.arrow("M720,332 H776")
     s.label(748, 332, "AUDIT")
-    s.node(24, 408, 912, 48, "Hard rules cannot be accepted", ["missing quote, domain/range/enum, unknown class or predicate, conflict, self reference, bad key: fix the data or the schema, then re-ingest."], "warn")
+    s.node(24, 408, 912, 48, "Hard rules cannot be accepted", ["missing quote, domain/range/enum, unknown class or predicate, conflict, self reference, bad key: correct the candidate (every check runs again), or fix the data or schema and re-ingest."], "warn")
     s.legend(476, [("focal", "re-checked by the gate"), ("step", "action"), ("store", "audit"), ("warn", "queue and limits")])
     s.save()
 
 
+# ------------------------------------------------------------------------------------------------ 6. onboarding
+def onboarding():
+    s = Svg("onboarding", 1040, 420, "Onboarding a new domain",
+            "New material is first ingested with --discover by a larger model; the report groups what the schema cannot hold. "
+            "A person writes the schema from Owler's core plus a domain pack, listing per source what the extractor may propose and "
+            "turning on parsers for diagrams and trees. Strict ingest follows; review accepts, corrects or rejects, and a new gap "
+            "loops back to the schema.")
+    steps = [("New material", ["docs, specs, ADRs,", "trackers, git"], "ext", None),
+             ("Discover", ["ingest --discover", "s1_discoverer", "scratch store"], "opt", "1"),
+             ("Report", ["possible schema", "additions, hints,", "refusals by reason"], "step", "2"),
+             ("Schema", ["extends: [core]", "+ domain pack;", "s1 list per source"], "focal", "3"),
+             ("Ingest", ["s1_extractor + gate;", "blocks: parsers for", "diagrams and trees"], "step", "4"),
+             ("Review", ["accept, correct,", "relabel, reject"], "step", "5")]
+    xs = [24 + i * 168 for i in range(6)]
+    for x, (name, subs, kind, tag) in zip(xs, steps):
+        s.node(x, 132, 148, 96, name, subs, kind, tag)
+    for a, b in zip(xs, xs[1:]):
+        s.arrow(f"M{a + 148},180 H{b}")
+    s.arrow(f"M{xs[5] + 74},132 V100 Q{xs[5] + 74},92 {xs[5] + 66},92 H{xs[3] + 82} Q{xs[3] + 74},92 {xs[3] + 74},100 V132")
+    s.label((xs[5] + xs[3]) / 2 + 74, 92, "NEW GAP: CHANGE THE SCHEMA")
+    s.node(xs[1], 264, 148, 64, "Never stored", ["gaps go to review", "as schema_gap"], "warn")
+    s.node(xs[3], 264, 148, 64, "Core", ["Component, Concept,", "partOf, dependsOn, informs"], "store")
+    s.node(xs[4], 264, 148, 64, "Small prompt", ["each source lists", "its few predicates"], "store")
+    for x in (xs[1], xs[3], xs[4]):
+        s.arrow(f"M{x + 74},228 V264", dash=True)
+    s.text(24, 64, "A LARGER MODEL FINDS THE CATEGORIES ONCE; THE GATE AND THE SCHEMA KEEP EVERY LATER RUN STRICT", 8, MUTED, 500, "start", True)
+    s.legend(372, [("ext", "input"), ("opt", "model role, review only"), ("step", "step"), ("focal", "the contract"),
+                   ("store", "rule"), ("warn", "guard")])
+    s.save()
+
+
 if __name__ == "__main__":
-    for f in (architecture, lifecycle, gold_anatomy, verification, review):
+    for f in (architecture, lifecycle, gold_anatomy, verification, review, onboarding):
         f()
     print("ok")
 
