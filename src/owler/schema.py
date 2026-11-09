@@ -67,6 +67,9 @@ class SourceDef(BaseModel):
     # S1 on this source: false, true (every predicate with s1: true) or a list of predicates. A list keeps the
     # extractor's prompt small: only those predicates and the classes they use (decision 46).
     s1: bool | list[str] = False
+    # Parse Mermaid flowcharts and folder trees deterministically (S0) and hide them from S1 (decision 49).
+    # Needs Component, partOf and dependsOn (extends: [core]).
+    blocks: bool = False
     doc_entity: str | None = None       # function name returning the document's entity
 
 
@@ -101,6 +104,8 @@ class Schema(BaseModel):
                 except ValueError as e:
                     errs.append(f"class {c}: {e}")
         for k, s in self.sources.items():
+            if s.blocks and not ({"partOf", "dependsOn"} <= set(self.predicates) and "Component" in self.classes):
+                errs.append(f"source {k}: blocks: true needs Component, partOf and dependsOn (add extends: [core])")
             if isinstance(s.s1, list):
                 for p in s.s1:
                     if p not in self.predicates:

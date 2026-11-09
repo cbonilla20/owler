@@ -446,6 +446,64 @@ def test_discovery_mode_turns_misfits_into_schema_suggestions(home, tmp_path):
     eng.close()
 
 
+DIAGRAM_DOC = """# Architecture
+
+The API serves the web app.
+
+```mermaid
+flowchart LR
+    api["API server"]
+    subgraph tools["Agent tools"]
+        t1["web_search, news_search<br/>web_extract"]
+    end
+    db[("Postgres<br/>history, news")]
+    api --> db
+    api -.-> tools
+```
+
+```
+src/
+├── core/
+│   ├── engine.py    # the engine
+│   └── gate.py
+└── cli.py
+```
+"""
+
+
+def test_diagram_and_tree_blocks_are_parsed_not_guessed(tmp_path):
+    """Mermaid flowcharts and folder trees are read by a parser (S0): labels as names, arrows as dependsOn,
+    subgraphs, list boxes and tree nesting as partOf. The extractor gets the text with those blocks blanked out."""
+    import yaml as _yaml
+
+    dom = tmp_path / "dom"
+    shutil.copytree(DOMAIN, dom, ignore=shutil.ignore_patterns("data", "s1_cache.jsonl", "__pycache__"))
+    sch = _yaml.safe_load((dom / "schema.yaml").read_text())
+    sch["sources"]["doc"] = {"format": "markdown", "s1": ["dependsOn"], "blocks": True}
+    (dom / "schema.yaml").write_text(_yaml.safe_dump(sch, sort_keys=False))
+    eng = Engine(Config(home=tmp_path / "h", domain=dom, embed_provider="hash", embed_dim=256))
+    seen = []
+    eng.llm.chat_json = lambda system, user, schema, name="out": seen.append(user) or {"facts": []}
+    r = eng.ingest_bytes(DIAGRAM_DOC.encode(), "file:arch.md", "doc")
+    assert seen and all("-->" not in u and "├──" not in u for u in seen)        # blocks hidden from the extractor
+    assert any("The API serves the web app." in u for u in seen)                 # prose still extracted
+    got = {(r["sl"], r["p"], r["ol"]) for r in eng.conn.execute(
+        "SELECT s.label sl, a.predicate p, o.label ol FROM assertion a JOIN entity s ON s.id=a.subject "
+        "JOIN entity o ON o.id=a.object WHERE a.origin='s0'").fetchall()}
+    want = {("API server", "dependsOn", "Postgres"), ("API server", "dependsOn", "Agent tools"),
+            ("web_search", "partOf", "Agent tools"), ("news_search", "partOf", "Agent tools"),
+            ("web_extract", "partOf", "Agent tools"), ("core", "partOf", "src"), ("engine.py", "partOf", "core"),
+            ("gate.py", "partOf", "core"), ("cli.py", "partOf", "src")}
+    assert got == want, got ^ want
+    assert not any(p == "dependsOn" and "search" in s for s, p, o in got)        # no sibling "dependencies"
+    assert r["block_facts"] == len(want) and query.verify(eng)["provenance_completeness"] == 1.0
+    (tmp_path / "bad.yaml").write_text("version: x\nclasses: {}\npredicates: {}\nsources: {d: {format: markdown, blocks: true}}\n")
+    from owler.schema import load_schema
+    with pytest.raises(ValueError, match="blocks: true needs"):
+        load_schema(tmp_path / "bad.yaml")
+    eng.close()
+
+
 @pytest.mark.live
 @pytest.mark.skipif(not os.environ.get("OWLER_E2E_LIVE"), reason="live models: set OWLER_E2E_LIVE=1")
 def test_live_stack_doctor_and_full_run(tmp_path):

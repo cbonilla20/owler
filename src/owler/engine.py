@@ -18,6 +18,7 @@ from .config import Config
 from .db import connect, init_db
 from .embed import Embedder, make_embedder
 from .ids import new_id
+from . import blocks
 from .llm import LLM
 from .models import Candidate, Outcome, Record, Ref
 from .pipeline import ModalityFilter, Pipeline, QuoteGroundingFilter, SelfLoopFilter
@@ -336,11 +337,18 @@ class Engine:
             rec = Record(kind, ch["text"], ch["ord"], uri,
                          data=json.loads(ch["text"]) if spec.format in ("json", "csv") else None)
             cands: list[Candidate] = list(mapper(rec)) if mapper else []
+            s1_text = ch["text"]
+            if spec.blocks:
+                bf = blocks.facts(ch["text"])
+                cands += [Candidate(Ref("Component", label=f.subject), f.predicate, Ref("Component", label=f.object),
+                                    quote=f.quote, origin="s0") for f in bf]
+                stats.c["block_facts"] += len(bf)
+                s1_text = blocks.hide(ch["text"])          # the extractor never reads diagram code or trees
             if spec.s1:
                 s1x = self.discoverer() if discover else self.s1
                 before = (s1x.bad_outputs, s1x.windows_extra, s1x.truncated_chunks, s1x.truncated_chars)
                 calls, hits = s1x.llm.calls, s1x.llm.hits
-                cands += s1x.extract(ch["text"], doc_ref, spec.s1 if isinstance(spec.s1, list) else None, discover)
+                cands += s1x.extract(s1_text, doc_ref, spec.s1 if isinstance(spec.s1, list) else None, discover)
                 stats.c["s1_chunks"] += 1
                 stats.c["s1_model_calls"] += s1x.llm.calls - calls       # live calls (cache hits counted apart)
                 stats.c["s1_cache_hits"] += s1x.llm.hits - hits
