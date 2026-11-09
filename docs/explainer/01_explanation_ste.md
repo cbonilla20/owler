@@ -51,21 +51,28 @@ The anchor domain is software projects: issues, pull requests, commits and archi
 
 ## 2. Main parts
 
+Ingest first stores each source by its SHA-256 hash and splits it into chunks. The S0 mappers read structured records. The S1 extractor reads documents only. Both emit candidates. Every candidate takes the same write path to the fact store. Refused candidates go to the proposals queue. When a reviewer accepts a proposal, the engine runs every check again.
+
 ![architecture](diagrams/architecture.svg)
 
 | Part | Job | Where |
 |---|---|---|
+| Source store | Keep raw bytes by SHA-256 and split them into chunks with locators. `owler verify` reads it again. | `sources.py` |
 | S0 mappers | Read structured records and emit candidates. No model. | `<domain>/mappers.py` |
-| S1 extractor | An LLM behind a local, OpenAI-compatible endpoint. It reads prose through a JSON schema and emits candidates with a `modality` label. | `s1.py`, `llm.py` |
-| Categorizer | A classifier model. It gives P(yes) that a quote supports a fact, and triage labels. | `categorizer.py` |
-| Filter chain | Reject candidates cheaply, with one reason each. | `pipeline.py` |
-| Alignment | Find the existing entity for a name: key, alias, then embedding. | `align.py` |
+| S1 extractor | Call the `s1_extractor` role through a JSON schema. Label each fact with a `modality`. Run only on source kinds with `s1: true`. Cache each answer for replay. | `s1.py`, `llm.py` |
+| Engine | Run ingest for each chunk. Run the commit path for each candidate. | `engine.py` |
+| Pre-checks | Schema check, then the filter chain (modality, self loop, quote). Each refusal has one reason. | `engine.py`, `pipeline.py` |
+| Entity matching | Find the existing entity for a name: key, alias, then embedding. A near match becomes a merge proposal. | `align.py`, `embed.py` |
 | Gate (S2) | Check classes, ranges, enums, and SHACL shapes on the delta. | `s2.py`, `schema.py` |
-| Store | An embedded database file. Sources stay in a hash-named folder. Parquet is the export format. | `db.py`, `sources.py` |
-| Surfaces | CLI, MCP server (read-only by default), SPARQL view, review commands. | `cli.py`, `mcp_server.py`, `review.py` |
+| Categorizer | Give P(yes) that a quote states an S1 fact. Give triage labels for S0 records. | `categorizer.py` |
+| Fact store | One DuckDB file: entities, assertions, evidence, proposals, runs and the LLM cache. Parquet is the export format. | `db.py` |
+| Review | List, accept or reject proposals. Accept runs the commit path again. | `review.py`, `review_cli.py` |
+| Surfaces | CLI, MCP server (read-only by default), SPARQL over an RDF view built on demand, competency questions. | `cli.py`, `mcp_server.py`, `query.py` |
 | Roles | `models.yaml` binds roles (extractor, embedder, categorizer) to engines. | `roles.py`, `config.py` |
 
-The code is about 3,100 lines of Python 3.12.
+The categorizer scores all S1 facts of a chunk in one call, before the checks. The support check compares this score with the floor at the end.
+
+The code is about 3,240 lines of Python 3.12.
 
 ### Names in the diagrams
 
@@ -75,10 +82,10 @@ The diagrams use plain names. The text uses the technical terms. Both mean the s
 |---|---|
 | Rule-based mappers | S0 mappers |
 | LLM extractor | S1 extractor |
-| Evidence scorer | Categorizer |
-| Pre-checks | Filter chain |
+| Pre-checks | Schema check and filter chain |
 | Entity matching | Alignment |
-| Validation gate | S2 gate |
+| Gate | S2 gate |
+| Support check | Categorizer support check |
 | Fact store | Store |
 | Query tools | Surfaces (CLI, MCP, SPARQL) |
 | Held fact | Quarantined candidate |
@@ -99,19 +106,24 @@ The engine knows roles, not model names. Models run outside the engine except th
 
 ## 3. The life of one candidate
 
+A candidate is one fact that S0 rules or the S1 model propose after they read a chunk. An example is `ADR-7 supersedes ADR-3` with the quote "This decision supersedes ADR-3." The candidate is not true yet. This section follows one candidate from the chunk to the store or to the review queue.
+
 ![lifecycle](diagrams/lifecycle.svg)
 
-The engine checks each candidate in this order:
+Read the diagram from left to right. Each check asks one question. If the answer is no, the candidate goes to the proposals queue with a reason. The engine checks each candidate in this order:
 
 1. **Schema.** The predicate and classes must exist. Keyed classes must have a key. Strict keys (`#12`, `ADR-7`, SHAs) must match their pattern.
 2. **Modality.** The extractor labels each fact `factual`, `negated`, `hypothetical` or `counterfactual`. Only `factual` continues.
 3. **Self loop.** A fact like `ADR-3 supersedes ADR-3` stops here.
 4. **Quote.** The quote must exist in the chunk. Short quotes (under 8 characters) from S1 are refused.
-5. **Gate.** Domain, range, enum and SHACL checks. A second value for a one-value predicate is a `conflict`.
-6. **Support.** The categorizer must give P(yes) of 0.5 or more that the quote states the fact.
 
-A candidate that fails any check becomes a proposal. A candidate that passes all of them becomes an assertion with an evidence row.
-The order puts cheap checks first and the model call last.
+Then the engine matches the subject and the object to known entities by key, alias or vector. This step does not refuse a candidate.
+
+5. **Gate.** Domain, range, enum and SHACL checks. A second value for a one-value predicate is a `conflict`.
+6. **Support.** This check applies only to S1 facts. The categorizer must give P(yes) of 0.5 or more that the quote states the fact.
+
+A candidate that fails any check becomes a proposal. A candidate that passes all of them becomes an assertion with an evidence row. If the same fact is already stored, the engine adds only a new evidence row.
+The order puts cheap checks first. The categorizer score is computed earlier, in one call for each chunk, but the engine compares it with the floor only at the end.
 
 Two examples show why the checks exist:
 
@@ -259,3 +271,37 @@ To use the MCP server in Claude Code, read `docs/mcp-testing.md`.
 - Memory use is not measured in a reliable way.
 
 The full list is in `docs/open-questions.md`. Every decision is in `docs/decisions.md`.
+
+## 10. References
+
+Each item below is tied to a decision. All were checked on 2026-11-08: the page or abstract exists and says what the row claims. "Checked" does not mean that the full paper was read. The full list, with notes, is in `docs/references.md`.
+
+**Standards**
+
+| Item | Decision | Use in Owler |
+|---|---|---|
+| W3C SHACL Recommendation | 6, 8 | **Used.** `pyshacl` checks each candidate and its 1-hop neighbours. |
+| RDF / RDFS (`rdflib`) | 5, D3 | **Used.** Graph projection for SPARQL. Subclass triples go into every delta. |
+| W3C PROV-O, schema.org, Dublin Core | D6 | **Not used.** The schema has its own namespace. Provenance is in the `evidence` table. |
+| W3C R2RML / Direct Mapping | 7 | **Not used, by decision.** S0 mappers are plain Python functions. |
+
+**Papers**
+
+| Item | Decision | What it supports |
+|---|---|---|
+| Burr: A Benchmark for Ontology Learning from Relational Databases (Laskowski et al., ACM PACMMOD 3(6), 2025) | D2, 7 | LLM methods score below rule-based ones on structured data. So rules come first and the model reads only prose. |
+| Ontology-Guided Knowledge Graph Construction from Structured Metadata and Climate Science Publications (Acharya et al., AACL-IJCNLP 2026) | 6, 18 | The closest published analogue: triples with textual evidence, then ontology checks. They use an LLM as verifier. Owler uses SHACL, and a model only for the support check. |
+| CQ4OE benchmark (Ontology Engineering Group, UPM) | D4, CQ metric | Scores competency-question coverage. It scores a generated ontology. Owler checks that the store answers each question. |
+| Bench4KE (Ciancarini et al., ESWC 2026) | CQ metric | Benchmark for automatic question generation. It matters only if Owler generates questions. Today the 25 questions are hand-written. |
+| WiseOWL (Dalal et al., arXiv 2604.12025) | D6 | Scores one ontology to help choose it for reuse. It does not measure reuse. The link to D6 is weak. |
+| Analysis of Ontology Quality Dimensions, Criteria and Metrics (Wilson et al., ICCSA 2021) | none | Survey of structural metrics. Not adopted. |
+
+**Reference systems**
+
+| Item | Decision | What it shows |
+|---|---|---|
+| AWS Context Ontology Accelerator (Apache-2.0) | 9, D4 | Match thresholds 0.95 (exact) and 0.80 (high confidence). Every induced change is a pending proposal. Owler uses the same cut points. Its `bridge_to_tables` strategy also links documents and tables, but at schema level. Owler stores single facts with a quote, an anchor and time columns. |
+| NVIDIA Auto Ontology (Apache-2.0) | 10 | Read-only MCP tools such as `check_answerable`. Tabular data only. No document extraction. |
+
+Two corrections came from the check. The gate paper first cited (EMNLP 2026 main 595) is a different paper about biomedical retrieval, so it is not cited. The claim "AWS does not link documents and tables" was false, so the claim is now narrower.
+

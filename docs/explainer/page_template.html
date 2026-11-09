@@ -77,7 +77,7 @@
   <span class="brand"><span class="logo"><!--LOGO--></span>Owler</span>
   <nav id="nav">
     <a href="#overview">Overview</a><a href="#architecture">Architecture</a><a href="#lifecycle">Lifecycle</a><a href="#surfaces">Surfaces</a>
-    <a href="#gold">Golden dataset</a><a href="#tests">Tests</a><a href="#run">Run it</a><a href="#decisions">Decisions</a><a href="#glossary">Glossary</a>
+    <a href="#gold">Golden dataset</a><a href="#tests">Tests</a><a href="#run">Run it</a><a href="#decisions">Decisions</a><a href="#references">References</a><a href="#glossary">Glossary</a>
   </nav>
 </div></header>
 
@@ -112,17 +112,22 @@
 <section id="architecture">
   <p class="eyebrow">Architecture</p>
   <h2>Two extraction paths, one gate, one store</h2>
+  <p>Ingest first stores each source by its SHA-256 hash and splits it into chunks. Rule-based mappers (S0) read structured records: issues, pull requests, commits. The LLM extractor (S1) reads documents only, such as ADRs. Both emit candidates, and every candidate takes the same write path. Refused candidates go to the proposals queue. Accepting one there re-runs every check, so review is not a back door into the store.</p>
   <figure><div class="frame" data-zoom><!--SVG:architecture--></div>
-    <figcaption>Follow the cyan boxes: every candidate must pass the S2 gate before it reaches the store. The dashed line shows the categorizer: it scores, it never writes.</figcaption></figure>
+    <figcaption>The main row is the only way into the fact store. The cyan boxes are the gate and the validated store. The dashed grey boxes are model roles: they propose or score and never write. The categorizer scores all S1 facts of a chunk in one batched call before the checks; the support check compares that score with the floor last.</figcaption></figure>
   <table>
     <tr><th>Part</th><th>Job</th><th>File</th></tr>
+    <tr><td>Source store</td><td>Raw bytes by SHA-256, split into chunks with locators. <code>owler verify</code> rereads it.</td><td><code>sources.py</code></td></tr>
     <tr><td>S0 mappers</td><td>Read structured records, emit candidates. No model.</td><td><code>&lt;domain&gt;/mappers.py</code></td></tr>
-    <tr><td>S1 extractor</td><td>An LLM behind a local, OpenAI-compatible endpoint. Reads prose through a JSON schema; labels each fact with a modality.</td><td><code>s1.py</code>, <code>llm.py</code></td></tr>
-    <tr><td>Categorizer</td><td>A classifier model: P(yes) that a quote supports a fact; triage labels.</td><td><code>categorizer.py</code></td></tr>
-    <tr><td>Filter chain</td><td>Cheap checks, one reason each.</td><td><code>pipeline.py</code></td></tr>
-    <tr><td>Alignment</td><td>Find the entity for a name: key, alias, then embedding.</td><td><code>align.py</code></td></tr>
+    <tr><td>S1 extractor</td><td>Calls the <code>s1_extractor</code> role through a JSON schema; labels each fact with a modality. Runs only on source kinds marked <code>s1: true</code>. Answers are cached for replay.</td><td><code>s1.py</code>, <code>llm.py</code></td></tr>
+    <tr><td>Engine</td><td>Runs ingest per chunk and the commit path for one candidate: pre-checks, matching, gate, support, write.</td><td><code>engine.py</code></td></tr>
+    <tr><td>Pre-checks</td><td>Schema check, then the filter chain (modality, self loop, quote). One reason each.</td><td><code>engine.py</code>, <code>pipeline.py</code></td></tr>
+    <tr><td>Entity matching</td><td>Find the entity for a name: key, alias, then embedding. Near matches become merge proposals.</td><td><code>align.py</code>, <code>embed.py</code></td></tr>
     <tr><td>Gate (S2)</td><td>Domain, range, enum and SHACL on the 1-hop delta.</td><td><code>s2.py</code>, <code>schema.py</code></td></tr>
-    <tr><td>Store</td><td>Embedded database file; sources in a SHA-256 folder; Parquet export.</td><td><code>db.py</code>, <code>sources.py</code></td></tr>
+    <tr><td>Categorizer</td><td>P(yes) that a quote states an S1 fact (support check); triage labels for S0 records.</td><td><code>categorizer.py</code></td></tr>
+    <tr><td>Fact store</td><td>One DuckDB file: entities, assertions, evidence, proposals, runs, LLM cache. Parquet export and import.</td><td><code>db.py</code></td></tr>
+    <tr><td>Review</td><td>List, accept or reject proposals. Accepting re-runs the commit path.</td><td><code>review.py</code>, <code>review_cli.py</code></td></tr>
+    <tr><td>Query tools</td><td>CLI with <code>--json</code>, MCP server (read-only by default), SPARQL over an on-demand RDF projection, competency questions.</td><td><code>cli.py</code>, <code>mcp_server.py</code>, <code>query.py</code></td></tr>
     <tr><td>Roles</td><td><code>models.yaml</code> binds extractor, embedder and categorizer to engines.</td><td><code>roles.py</code>, <code>config.py</code></td></tr>
   </table>
   <details><summary>Names in the diagrams and in the text</summary>
@@ -130,10 +135,10 @@
       <tr><th>In the diagrams</th><th>In the text</th></tr>
       <tr><td>Rule-based mappers</td><td>S0 mappers</td></tr>
       <tr><td>LLM extractor</td><td>S1 extractor</td></tr>
-      <tr><td>Evidence scorer</td><td>Categorizer</td></tr>
-      <tr><td>Pre-checks</td><td>Filter chain</td></tr>
+      <tr><td>Pre-checks</td><td>Schema check + filter chain</td></tr>
       <tr><td>Entity matching</td><td>Alignment</td></tr>
-      <tr><td>Validation gate</td><td>S2 gate</td></tr>
+      <tr><td>Gate</td><td>S2 gate</td></tr>
+      <tr><td>Support check</td><td>Categorizer support check</td></tr>
       <tr><td>Fact store</td><td>Store</td></tr>
       <tr><td>Query tools</td><td>Surfaces (CLI, MCP, SPARQL)</td></tr>
       <tr><td>Held fact</td><td>Quarantined candidate</td></tr>
@@ -155,8 +160,18 @@
 <section id="lifecycle">
   <p class="eyebrow">Lifecycle</p>
   <h2>The life of one candidate</h2>
+  <p>A <strong>candidate</strong> is one fact that S0 rules or the S1 model propose after they read a chunk of a source, for example <code>ADR-7 supersedes ADR-3</code> with the quote <em>"This decision supersedes ADR-3."</em> It is not true yet. This section follows one candidate from the chunk to the store, or to the review queue.</p>
   <figure><div class="frame" data-zoom><!--SVG:lifecycle--></div>
-    <figcaption>Six checks, cheap ones first, the model call last. A failure never discards the candidate: it becomes a proposal with a reason.</figcaption></figure>
+    <figcaption>Read left to right. Each check asks one question. If the answer is no, the candidate goes down to the proposals queue with the reason shown in the box; it is never discarded. Entity matching only finds existing entities and never refuses. The support check runs only on S1 facts. Its score comes from one batched categorizer call per chunk, made before the checks; only the comparison with the floor happens last.</figcaption></figure>
+  <ol>
+    <li><strong>Schema.</strong> The predicate and classes must exist in <code>schema.yaml</code>. Strict keys (<code>#12</code>, <code>ADR-7</code>, SHAs) must match their pattern.</li>
+    <li><strong>Modality.</strong> The extractor labels each fact <code>factual</code>, <code>negated</code>, <code>hypothetical</code> or <code>counterfactual</code>. Only <code>factual</code> continues.</li>
+    <li><strong>Self loop.</strong> A fact like <code>ADR-3 supersedes ADR-3</code> stops here.</li>
+    <li><strong>Quote.</strong> The quote must exist in the chunk. S1 quotes shorter than 8 characters are refused.</li>
+    <li><strong>Gate.</strong> Domain, range, enum and SHACL checks run after entity matching. A second value for a one-value predicate is a <code>conflict</code>.</li>
+    <li><strong>Support.</strong> For S1 facts, the categorizer must give P(yes) of 0.5 or more that the quote states the fact.</li>
+  </ol>
+  <p>A candidate that passes all six becomes an assertion with an evidence row. If the same fact is already stored, the engine adds only a new evidence row.</p>
   <div class="grid">
     <div class="card am"><strong>Why the modality check exists</strong><p>ADR-12 says an Auth proxy "would have depended on the MCP server, but it will not be built." The extractor labels this <code>counterfactual</code>. Only <code>factual</code> continues.</p></div>
     <div class="card am"><strong>Why the quote and support checks exist</strong><p>A 2B model wrote <code>ADR-8 supersedes ADR-7</code> with a quote from another line. A quote that exists is not a quote that supports the fact.</p></div>
@@ -320,6 +335,37 @@ uv run python examples/software-gold50/check_gold.py    # gold checks, no model<
   <details><summary>O6. "Why not let the model extend the schema?"</summary><p>The schema is the contract that SHACL, the questions and the tools depend on. Auto-evolution lets one bad chunk change what every other fact means.</p></details>
   <h3>Open items</h3>
   <ul><li>Run on a real repository. All results come from fictional data.</li><li><code>affects</code> and <code>dependsOn</code> still miss about one fact in six.</li><li>Search is brute force; DuckDB <code>vss</code> and <code>fts</code> are next for large stores.</li><li>Mapper code runs without a sandbox; memory use is not measured reliably.</li></ul>
+</section>
+
+<section id="references">
+  <p class="eyebrow">References</p>
+  <h2>What the design stands on</h2>
+  <p>Each item is tied to a decision. All were checked on 2026-11-08: the page or abstract exists and says what the row claims. "Checked" does not mean the full paper was read. Notes are in <code>docs/references.md</code>.</p>
+  <h3>Standards</h3>
+  <table>
+    <tr><th>Item</th><th>Decision</th><th>Use in Owler</th></tr>
+    <tr><td>W3C SHACL Recommendation</td><td>6, 8</td><td><strong>Used.</strong> <code>pyshacl</code> checks each candidate and its 1-hop neighbours.</td></tr>
+    <tr><td>RDF / RDFS (<code>rdflib</code>)</td><td>5, D3</td><td><strong>Used.</strong> Graph projection for SPARQL. Subclass triples go into every delta.</td></tr>
+    <tr><td>W3C PROV-O, schema.org, Dublin Core</td><td>D6</td><td><strong>Not used.</strong> The schema has its own namespace. Provenance is in the <code>evidence</code> table.</td></tr>
+    <tr><td>W3C R2RML / Direct Mapping</td><td>7</td><td><strong>Not used, by decision.</strong> S0 mappers are plain Python functions.</td></tr>
+  </table>
+  <h3>Papers</h3>
+  <table>
+    <tr><th>Item</th><th>Decision</th><th>What it supports</th></tr>
+    <tr><td><a href="https://dl.acm.org/doi/10.1145/3769770">Burr: A Benchmark for Ontology Learning from Relational Databases</a> (Laskowski et al., ACM PACMMOD 3(6), 2025)</td><td>D2, 7</td><td>LLM methods score below rule-based ones on structured data. So rules come first and the model reads only prose.</td></tr>
+    <tr><td><a href="https://aclanthology.org/2026.aacl-long.252/">Ontology-Guided Knowledge Graph Construction from Structured Metadata and Climate Science Publications</a> (Acharya et al., AACL-IJCNLP 2026)</td><td>6, 18</td><td>The closest published analogue: triples with textual evidence, then ontology checks. They use an LLM as verifier. Owler uses SHACL, and a model only for the support check.</td></tr>
+    <tr><td><a href="https://oeg-upm.github.io/cq4oe-benchmark/">CQ4OE benchmark</a> (Ontology Engineering Group, UPM)</td><td>D4, CQ metric</td><td>Scores competency-question coverage. It scores a generated ontology. Owler checks that the store answers each question.</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2505.24554">Bench4KE</a> (Ciancarini et al., ESWC 2026)</td><td>CQ metric</td><td>Benchmark for automatic question generation. It matters only if Owler generates questions. Today the 25 questions are hand-written.</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2604.12025">WiseOWL</a> (Dalal et al., arXiv 2604.12025)</td><td>D6</td><td>Scores one ontology to help choose it for reuse. It does not measure reuse. The link to D6 is weak.</td></tr>
+    <tr><td>Analysis of Ontology Quality Dimensions, Criteria and Metrics (Wilson et al., ICCSA 2021, DOI 10.1007/978-3-030-86970-0_23)</td><td>none</td><td>Survey of structural metrics. Not adopted.</td></tr>
+  </table>
+  <h3>Reference systems</h3>
+  <table>
+    <tr><th>Item</th><th>Decision</th><th>What it shows</th></tr>
+    <tr><td><a href="https://github.com/aws/context-ontology-accelerator">AWS Context Ontology Accelerator</a> (Apache-2.0)</td><td>9, D4</td><td>Match thresholds 0.95 (exact) and 0.80 (high confidence). Every induced change is a pending proposal. Owler uses the same cut points. Its <code>bridge_to_tables</code> strategy also links documents and tables, but at schema level. Owler stores single facts with a quote, an anchor and time columns.</td></tr>
+    <tr><td><a href="https://github.com/NVIDIA/auto-ontology">NVIDIA Auto Ontology</a> (Apache-2.0)</td><td>10</td><td>Read-only MCP tools such as <code>check_answerable</code>. Tabular data only. No document extraction.</td></tr>
+  </table>
+  <p>Two corrections came from the check. The gate paper first cited (EMNLP 2026 main 595) is a different paper about biomedical retrieval, so it is not cited. The claim "AWS does not link documents and tables" was false, so the claim is now narrower.</p>
 </section>
 
 <section id="glossary">

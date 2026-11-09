@@ -101,68 +101,138 @@ def elbow_h_v_h(x1, y1, x2, y2, mid):
 
 # ------------------------------------------------------------------------------------------------ 1. architecture
 def architecture():
-    s = Svg("architecture", 960, 440, "Owler architecture",
-            "Sources feed deterministic S0 mappers and an S1 LLM extractor; candidates pass a filter chain, alignment and the S2 gate into one DuckDB store, read through CLI, MCP, SPARQL and Parquet.")
-    s.node(24, 172, 128, 72, "Sources", ["tracker exports", "git history", "documents (ADRs)"], "ext")
-    s.node(212, 76, 144, 72, "Rule-based mappers", ["deterministic Python,", "no model"], "step", "S0")
-    s.node(212, 172, 144, 72, "LLM extractor", ["LLM, local inference", "JSON schema + modality"], "step", "S1")
-    s.node(212, 268, 144, 72, "Evidence scorer", ["classifier (categorizer)", "P(yes) per fact"], "opt")
-    s.node(412, 172, 136, 72, "Pre-checks", ["modality, self-loop", "quote grounding"], "step")
-    s.node(588, 172, 120, 72, "Entity matching", ["key, alias,", "embedder vectors"], "step")
-    s.node(744, 172, 128, 72, "Validation gate", ["types, ranges, SHACL", "on the 1-hop delta"], "focal", "S2")
-    s.node(744, 320, 160, 72, "Fact store", ["embedded database", "sources by SHA-256"], "focal")
-    s.node(520, 320, 176, 72, "Query tools", ["CLI --json, MCP (RO)", "SPARQL view, Parquet"], "store")
-    # arrows
-    s.arrow("M152,196 H176 Q184,196 184,188 V120 Q184,112 192,112 H212")  # Sources -> S0 (elbow up)
-    s.arrow("M152,220 H212")
-    s.arrow(elbow_h_v_h(356, 112, 412, 190, 392))                             # S0 -> filter
-    s.arrow("M356,226 H412")                                                  # S1 -> filter
-    s.arrow("M284,244 V268")                                                  # S1 -> categorizer
-    s.arrow("M548,208 H588")
-    s.arrow("M708,208 H744")
-    s.arrow("M840,244 V320", "accent")
-    s.arrow("M744,356 H696")
-    s.arrow("M356,304 H768 Q776,304 776,296 V244", dash=True)               # categorizer -> gate (rank)
-    s.label(500, 304, "RANK P(YES)")
-    s.vlabel(284, 256, "SCORE", "right")
-    s.vlabel(840, 282, "COMMIT", "right")
-    s.label(720, 356, "READ")
-    s.node(588, 56, 284, 72, "Refused is not lost", ["every rejected candidate becomes a proposal", "with a reason; a person or agent reviews it"], "warn")
-    s.legend(412, [("focal", "validation and store"), ("step", "processing step"), ("opt", "scores only, never writes"), ("warn", "note")])
+    s = Svg("architecture", 1040, 600, "Owler architecture",
+            "Sources are stored by hash and chunked. S0 rule-based mappers read structured records; the S1 LLM extractor reads documents only. "
+            "Every candidate passes pre-checks, entity matching, the S2 gate and, for S1 facts, the support check before it reaches the fact store. "
+            "Refused candidates go to the proposals queue, where a person or agent reviews them. Three model roles serve the pipeline and never write.")
+    # proposals and review (top)
+    s.node(312, 40, 144, 64, "Review", ["person or agent;", "accept re-runs checks"], "step")
+    s.node(484, 40, 532, 64, "Proposals queue", ["refused candidates with their reason, plus schema and merge proposals"], "warn")
+    s.arrow("M484,72 H456")
+    # ingest
+    s.node(24, 184, 112, 72, "Sources", ["issue tracker JSON", "git log", "ADR markdown"], "ext")
+    s.node(160, 184, 128, 72, "Source store", ["raw bytes by SHA-256,", "split into chunks"], "store")
+    s.node(312, 112, 144, 72, "Rule-based mappers", ["Python, no model", "structured records"], "step", "S0")
+    s.node(312, 256, 144, 72, "LLM extractor", ["JSON schema, modality", "documents (ADRs) only"], "step", "S1")
+    s.arrow("M136,220 H160")
+    s.arrow(elbow_h_v_h(288, 208, 312, 152, 300))
+    s.arrow(elbow_h_v_h(288, 232, 312, 296, 300))
+    # write path
+    s.node(484, 184, 112, 72, "Pre-checks", ["schema, modality,", "self loop, quote"], "step")
+    s.node(616, 184, 104, 72, "Entity matching", ["key, alias,", "vector"], "step")
+    s.node(740, 184, 104, 72, "Gate", ["types, enums,", "SHACL, 1 hop"], "focal", "S2")
+    s.node(864, 184, 152, 72, "Support check", ["S1 facts only:", "P(yes) must be >= 0.5"], "step")
+    s.arrow(elbow_h_v_h(456, 152, 484, 208, 470))
+    s.arrow(elbow_h_v_h(456, 296, 484, 232, 470))
+    s.arrow("M596,220 H616")
+    s.arrow("M720,220 H740")
+    s.arrow("M844,220 H864")
+    # refusals and proposals
+    for x in (540, 792, 940):
+        s.arrow(f"M{x},184 V104", "warn", dash=True)
+    s.arrow("M668,184 V104", dash=True)
+    s.vlabel(540, 144, "REFUSED", "right")
+    s.vlabel(668, 144, "MERGE?", "right")
+    # store and reads
+    s.node(864, 352, 152, 72, "Fact store", ["DuckDB file: assertions,", "evidence, entities"], "focal")
+    s.node(864, 472, 152, 72, "Query tools", ["CLI --json, MCP (read-only)", "SPARQL view, Parquet"], "step")
+    s.arrow("M980,256 V352", "accent")
+    s.vlabel(980, 304, "COMMIT", "right")
+    s.arrow("M940,424 V472")
+    s.vlabel(940, 448, "READ", "right")
+    # model roles
+    s.zone(296, 344, 556, 120, "MODEL ROLES")
+    for i, t in enumerate(["bound in models.yaml;", "a role scores or", "proposes, never writes"]):
+        s.text(536, 400 + i * 12, t, 8, MUTED, 400, "middle", True)
+    s.node(312, 376, 144, 72, "s1_extractor", ["chat endpoint (oMLX)", "Nemotron-3.5-Bolt"], "opt")
+    s.node(616, 376, 104, 72, "embedder", ["oMLX endpoint", "embeddinggemma"], "opt")
+    s.node(740, 376, 104, 72, "categorizer", ["in process, GPU", "Decision-2.0 2B"], "opt")
+    s.arrow("M424,376 V328", dash=True)
+    s.arrow("M668,376 V256", dash=True)
+    s.arrow("M820,376 V300 Q820,292 828,292 H872 Q880,292 880,284 V256", dash=True)
+    s.text(296, 488, "The categorizer also labels S0 records (e.g. the kind of an issue); those labels pass the same checks.", 9, MUTED, 400, "start", False, True)
+    s.legend(568, [("ext", "input"), ("store", "raw sources"), ("step", "processing step"), ("focal", "gate and validated store"),
+                   ("opt", "model role"), ("warn", "refused, kept for review")])
     s.save()
 
 
 # ------------------------------------------------------------------------------------------------ 2. lifecycle
 def lifecycle():
-    s = Svg("lifecycle", 960, 400, "Life of one candidate fact",
-            "A candidate fact passes six checks in order. Failing any check sends it to the proposals queue with a reason; passing all creates an assertion with evidence.")
-    names = [
-        ("1 Schema", ["unknown_predicate", "unknown_class", "unkeyed_*", "bad_key:<Class>"]),
-        ("2 Modality", ["non_factual:<m>", "m = negated,", "hypothetical,", "counterfactual"]),
-        ("3 Self loop", ["self_reference"]),
-        ("4 Quote", ["quote_not_in_source", "quote_too_short"]),
-        ("5 Validation", ["gate: domain,", "range, enum, SHACL", "conflict: functional"]),
-        ("6 Evidence score", ["low_support", "classifier P(yes)", "below 0.5"]),
+    s = Svg("lifecycle", 1040, 500, "Life of one candidate fact",
+            "S0 rules or the S1 model read a chunk and propose a candidate fact. The candidate passes four checks, "
+            "entity matching, the gate and the support check, in that order. A failed check sends it to the proposals "
+            "queue with a reason. A candidate that passes everything becomes an assertion, or adds evidence to a known one.")
+    # --- where a candidate comes from
+    s.node(28, 24, 156, 84, "Source chunk", ["one slice of an ADR,", "issue or commit"], "ext")
+    s.node(216, 24, 176, 84, "S0 rules or S1 model", ["read the chunk and", "propose facts"], "step")
+    s.arrow("M184,66 H216")
+    s.arrow("M392,66 H424")
+    s.node(424, 24, 588, 84, "", [], "opt")
+    s.text(440, 42, "CANDIDATE = ONE PROPOSED FACT, NOT YET TRUE", 8, MUTED, 500, "start", True)
+    s.text(440, 66, "ADR-7 —supersedes→ ADR-3", 15, INK, 700, "start", True)
+    s.text(440, 88, 'quote "This decision supersedes ADR-3."   modality factual   origin S1   chunk adr-0007', 9, MUTED, 400, "start", True)
+    s.text(1004, 66, "example from software-gold50", 9, MUTED, 400, "end", False, True)
+    s.arrow("M460,108 V132 Q460,140 452,140 H90 Q82,140 82,148 V176")
+
+    # --- the checks, in code order (engine.commit + pipeline.Pipeline)
+    Y, H, W, GAP, X0 = 176, 136, 108, 16, 28
+    steps = [
+        ("1 Schema", ["Known relation", "and types?"], ["unknown_predicate", "unknown_class", "bad_key", "unkeyed_*"], None),
+        ("2 Modality", ["Stated as a fact?"], ["non_factual:", "negated,", "hypothetical,", "counterfactual"], None),
+        ("3 Self loop", ["Subject and", "object differ?"], ["self_reference"], None),
+        ("4 Quote", ["Is the quote in", "the chunk?"], ["quote_not_in_source", "quote_too_short"], None),
+        ("Match", ["Reuse known", "entities"], [], "key, alias, vector"),
+        ("5 Gate", ["Types fit? Only", "one value allowed?"], ["gate: types,", "enum, SHACL", "conflict: 2nd value"], None),
+        ("6 Support", ["Does the quote", "state this fact?"], ["low_support", "P(yes) < 0.5"], "S1 FACTS ONLY"),
     ]
-    x0, w, gap = 56, 112, 16
-    xs = [x0 + i * (w + gap) for i in range(6)]
-    for i, (n, subs) in enumerate(names):
-        s.node(xs[i], 84, w, 96, n, subs, "step")
-    # accepted box
-    s.node(824, 84, 112, 96, "Accepted", ["assertion", "+ evidence row", "(quote, anchor)"], "focal")
-    s.arrow("M24,132 H56")
-    s.text(24, 116, "CANDIDATE", 8, MUTED, 500, "start", True)
-    for i in range(5):
-        s.arrow(f"M{xs[i] + w},132 H{xs[i + 1]}")
-    s.arrow(f"M{xs[5] + w},132 H824", "accent")
-    # queue bar
-    s.node(56, 284, 880, 48, "Proposals queue", ["quarantine rows: reason, quote, chunk, rank; deduplicated; reviewed with `owler review`"], "warn")
-    for i in range(6):
-        cx = xs[i] + w / 2
-        s.arrow(f"M{cx},180 V284", "warn", dash=True)
-    s.vlabel(xs[0] + w / 2, 232, "REFUSED", "right")
-    s.legend(364, [("step", "check"), ("focal", "accepted"), ("warn", "refused, kept for review")])
-    s.text(824, 72, "ORDER MATTERS: CHEAP CHECKS FIRST", 8, MUTED, 500, "end", True)
+    xs = [X0 + i * (W + GAP) for i in range(len(steps))]
+    for x, (name, qs, codes, note) in zip(xs, steps):
+        is_match = name == "Match"
+        kind = "store" if is_match else "step"
+        s.node(x, Y, W, H, "", [], kind)
+        cx = x + W / 2
+        s.text(cx, Y + 22, escape(name if not is_match else "Match entities"), 12, INK, 700, "middle")
+        for i, q in enumerate(qs):
+            s.text(cx, Y + 42 + i * 13, escape(q), 10, INK, 400, "middle")
+        if is_match:
+            s.text(cx, Y + 88, "not a check:", 8, MUTED, 400, "middle", True)
+            s.text(cx, Y + 99, "never refuses", 8, MUTED, 400, "middle", True)
+            s.text(cx, Y + 118, escape(note), 8, MUTED, 400, "middle", True)
+            continue
+        s.extra.append(f'<line x1="{x + 10}" y1="{Y + 68}" x2="{x + W - 10}" y2="{Y + 68}" stroke="rgba(15,23,42,0.10)" stroke-width="0.8"/>')
+        s.text(cx, Y + 81, "IF NO, REASON:", 7, AMBER, 600, "middle", True)
+        for i, c in enumerate(codes):
+            s.text(x + 10, Y + 94 + i * 11, escape(c), 8, MUTED, 400, "start", True)
+        if note:
+            s.text(cx, Y - 6, note, 7, AMBER, 600, "middle", True)
+    for i in range(len(steps) - 1):
+        s.arrow(f"M{xs[i] + W},{Y + 30} H{xs[i + 1]}")
+    s.text(xs[1], Y - 6, "PASS → NEXT STEP", 7, MUTED, 600, "start", True)
+
+    # --- outcomes
+    OX = xs[-1] + W + GAP
+    OW = 1012 - OX
+    s.node(OX, Y, OW, 64, "Accepted", ["new assertion", "+ evidence row"], "focal")
+    s.node(OX, Y + 72, OW, 64, "Duplicate", ["fact already known:", "+ one evidence row"], "focal")
+    s.arrow(f"M{xs[-1] + W},{Y + 30} H{OX}", "accent")
+    s.arrow(f"M{xs[-1] + W},{Y + 30} H{OX - 8} Q{OX - 4},{Y + 30} {OX - 4},{Y + 38} V{Y + 96} Q{OX - 4},{Y + 104} {OX},{Y + 104}", "accent")
+
+    # --- refusals
+    QY = 368
+    qw = xs[-1] + W - X0
+    s.node(X0, QY, qw, 56, "Proposals queue", [
+        "the refused candidate is kept with its reason, quote and chunk; a person or agent reviews it with `owler review`",
+        "unknown relation or type: a schema proposal is filed too"], "warn")
+    for i, x in enumerate(xs):
+        if steps[i][0] == "Match":
+            continue
+        s.arrow(f"M{x + W / 2},{Y + H} V{QY}", "warn", dash=True)
+    s.vlabel(xs[0] + W / 2, (Y + H + QY) / 2, "FAIL", "right")
+    s.text(OX + OW / 2, QY + 24, "cheap checks first,", 9, MUTED, 400, "middle", False, True)
+    s.text(OX + OW / 2, QY + 37, "model score judged last", 9, MUTED, 400, "middle", False, True)
+
+    s.legend(460, [("ext", "input"), ("opt", "candidate"), ("step", "check"), ("store", "step that never refuses"),
+                   ("focal", "stored"), ("warn", "refused, kept for review")])
     s.save()
 
 
