@@ -215,6 +215,38 @@ def test_sparql_view_speaks_prov_and_dcterms(home):
     eng.close()
 
 
+def test_full_graph_check_finds_what_the_delta_gate_cannot(home, tmp_path):
+    """The gate sees one candidate and its 1-hop neighbours. Drift after ingest (merges joining two values,
+    retractions emptying a required predicate) needs the full pass. 20 planted violations, all found, nothing else."""
+    from owler.ids import new_id
+
+    eng = _open(home, read_only=True)
+    base = query.graph_check(eng)               # clean after ingest; an earlier test's retraction shows up here
+    eng.close()
+    assert set(base["by_kind"]) <= {"missing_required"}, base
+    copy = tmp_path / "store"
+    shutil.copytree(home, copy)
+    eng = _open(copy)
+    live = "status='accepted' AND retracted_at IS NULL"
+    titled = [r["subject"] for r in eng.conn.execute(
+        f"SELECT subject FROM assertion WHERE predicate='title' AND {live} ORDER BY subject LIMIT 10").fetchall()]
+    for sid in titled:                                          # a second value for a one-value predicate
+        eng.conn.execute("INSERT INTO assertion(id, namespace, subject, predicate, object, object_is_entity, kind, status,"
+                         " schema_ver, origin) VALUES(?,?,?,?,?,false,'fact','accepted','1','s0')",
+                         (new_id("A"), eng.cfg.namespace, sid, "title", "planted second title"))
+    stated = [r["id"] for r in eng.conn.execute(
+        f"SELECT id FROM assertion WHERE predicate='state' AND {live} ORDER BY subject DESC LIMIT 10").fetchall()]
+    eng.conn.execute("UPDATE assertion SET retracted_at=now() WHERE id IN (SELECT unnest(?::VARCHAR[]))", (stated,))
+    r = query.graph_check(eng)
+    eng.close()
+    assert not r["conforms"] and r["violations"] == base["violations"] + 20, (base["by_kind"], r["by_kind"])
+    assert r["by_kind"] == {"conflict": 10, "missing_required": 10 + base["violations"]}
+    assert {v["entity"]["id"] for v in r["results"] if v["kind"] == "conflict"} == set(titled)
+    assert all(v["predicate"] == "state" for v in r["results"] if v["kind"] == "missing_required")
+    out = CliRunner().invoke(app, ["--home", str(copy), "--domain", str(DOMAIN), "--json", "check-graph"])
+    assert out.exit_code == 2 and json.loads(out.stdout)["violations"] == base["violations"] + 20
+
+
 @pytest.mark.live
 @pytest.mark.skipif(not os.environ.get("OWLER_E2E_LIVE"), reason="live models: set OWLER_E2E_LIVE=1")
 def test_live_stack_doctor_and_full_run(tmp_path):

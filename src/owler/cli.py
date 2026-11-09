@@ -283,6 +283,13 @@ def verify():
     emit(r, EXIT_OK if r["provenance_completeness"] == 1.0 else EXIT_CHECK)
 
 
+@app.command("check-graph")
+def check_graph(limit: int = 200):
+    """Full-graph SHACL pass (gate shapes + required predicates). Exit 2 on any violation. Read-only."""
+    r = query.graph_check(reader(), limit)
+    emit(r, EXIT_OK if r["conforms"] else EXIT_CHECK)
+
+
 @app.command()
 def stats():
     emit(query.stats(reader()))

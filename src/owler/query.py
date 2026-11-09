@@ -394,6 +394,47 @@ def projection(eng: Engine, as_of: str | None = None) -> Graph:
     return g
 
 
+def graph_check(eng: Engine, limit: int = 200) -> dict:
+    """Full-graph SHACL pass: the gate shapes plus completeness (required predicates) over the whole live view.
+
+    The ingest gate checks each candidate with its 1-hop neighbours only, so a few rules can still break later:
+    an entity merge can join two values of a one-value predicate, a fact retracted on review can leave a required
+    predicate empty, and a shape tightened in schema.yaml applies only to new writes. Run this after merges,
+    reviews or schema edits, or on a schedule. It reads only; fixing is a review action.
+    """
+    from pyshacl import validate
+    from rdflib.namespace import SH
+
+    from .schema import schema_graph, to_shacl
+
+    g = projection(eng) + schema_graph(eng.schema)
+    shapes = to_shacl(eng.schema) + to_shacl(eng.schema, completeness=True)
+    extra = eng.cfg.domain / "shapes_extra.ttl"
+    if extra.exists():
+        shapes.parse(extra, format="turtle")
+    conforms, rg, _ = validate(g, shacl_graph=shapes, inference="none")
+    ent = {}
+    for e in eng.conn.execute("SELECT id, class, canonical_key, label FROM entity WHERE namespace=?", (eng.cfg.namespace,)):
+        ent[str(ent_iri(e["id"]))] = {"id": e["id"], "class": e["class"], "key": e["canonical_key"], "label": e["label"]}
+    out, seen = [], set()
+    for r in rg.subjects(RDF.type, SH.ValidationResult):
+        focus, path = str(rg.value(r, SH.focusNode)), rg.value(r, SH.resultPath)
+        comp = str(rg.value(r, SH.sourceConstraintComponent)).rsplit("#", 1)[-1].replace("ConstraintComponent", "")
+        pred = str(path).replace(str(O), "") if path is not None else None
+        key = (focus, pred, comp)
+        if key in seen:
+            continue
+        seen.add(key)
+        kind = {"MaxCount": "conflict", "MinCount": "missing_required"}.get(comp, "shape")
+        out.append({"kind": kind, "constraint": comp, "entity": ent.get(focus, {"iri": focus}), "predicate": pred,
+                    "message": str(rg.value(r, SH.resultMessage) or "")})
+    out.sort(key=lambda v: (v["kind"], v["predicate"] or "", str(v["entity"].get("key") or v["entity"].get("label"))))
+    by_kind = {}
+    for v in out:
+        by_kind[v["kind"]] = by_kind.get(v["kind"], 0) + 1
+    return {"conforms": bool(conforms) and not out, "violations": len(out), "by_kind": by_kind, "results": out[:limit]}
+
+
 def sparql(eng: Engine, query: str, as_of: str | None = None, limit: int = 200) -> dict:
     from rdflib.plugins.sparql import prepareQuery
     from rdflib.plugins.sparql.algebra import traverse

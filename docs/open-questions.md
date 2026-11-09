@@ -5,7 +5,7 @@ Only unresolved items. Anything decided lives in `decisions.md`. Last reviewed 2
 | Item | State | Next step |
 |---|---|---|
 | Typicality estimator for S1 (centroid vs k-NN vs SVDD) | Not built. The categorizer yes/no check replaced the need so far | Build only if real data shows off-topic items passing the support check |
-| Delta neighbourhood for the gate | 1-hop is implemented. Cross-entity rules (uniqueness, counts) are not checked globally | Add a scheduled full pass; test with 20 known violations |
+| Delta neighbourhood for the gate | **Partly closed (decision 39).** `owler check-graph` / `owler_check_graph` run the full SHACL pass; a test plants 20 violations and finds all 20. Nothing schedules it yet | Run it after merges, reviews and schema edits (cron, launchd or CI); SHACL-SPARQL rules for uniqueness across entities if a domain needs them |
 | Real memory use of the stack | Unmeasured. oMLX RSS undercounts MLX weights | Measure with Activity Monitor / `vm_stat` during `demo --live` |
 | Media (audio, images, PDFs) | Not built. oMLX serves `Qwen3-VL-4B`, `MarkItDown`, `OmniVoice` | Decide after the text path works on real data |
 | Search at scale | Brute-force cosine and keyword match | Try DuckDB `vss` (HNSW) and `fts` (BM25) when a store passes ~50k chunks |

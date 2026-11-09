@@ -57,6 +57,12 @@ def build_server(eng: Engine, allow_review: bool = False) -> FastMCP:
                       as_of: str | None = None) -> dict:
         return query.lineage(eng, ref, predicate, with_text, as_of)
 
+    @mcp.tool(name="owler_check_graph", description="Full-graph SHACL check of the accepted store: one-value "
+                                                    "predicates with two values (conflict), missing required predicates, "
+                                                    "domain/range breaks. Read-only; reports, never fixes.")
+    def owler_check_graph(limit: int = 100) -> dict:
+        return query.graph_check(eng, limit)
+
     @mcp.tool(name="owler_sparql", description="Read-only SPARQL over the accepted graph. Prefixes o:, rdf:, rdfs:, xsd:, prov:, "
                                                "dcterms:, schema: are bound. Entities have o:key (= dcterms:identifier) "
                                                "and rdfs:label. Each fact is also an rdf:Statement / prov:Entity that "
