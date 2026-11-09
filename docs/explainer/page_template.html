@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Owler: technical explainer</title>
+<title>Owler: ontology engine and harness, technical explainer</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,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">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fira+Code:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
   :root { --paper:#F8FAFC; --paper2:#F1F5F9; --ink:#0F172A; --muted:#64748B; --cyan:#06B6D4; --cyan-t:rgba(6,182,212,.10); --link:#0E7490; --amber:#F59E0B; --amber-t:rgba(245,158,11,.10); --rule:rgba(15,23,42,.12); }
@@ -18,7 +19,11 @@
   #progress { position:fixed; top:0; left:0; height:3px; width:0; background:var(--cyan); z-index:30; }
   header.top { position:sticky; top:0; z-index:20; background:rgba(248,250,252,.94); backdrop-filter:blur(6px); border-bottom:1px solid var(--rule); }
   .bar { max-width:1200px; margin:0 auto; padding:10px 20px; display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; }
-  .brand { font-weight:800; letter-spacing:-.01em; margin-right:8px; }
+  .brand { font-weight:800; letter-spacing:-.01em; margin-right:8px; display:inline-flex; align-items:center; gap:8px; }
+  .logo svg { width:28px; height:28px; display:block; }
+  .hero { display:flex; align-items:center; gap:20px; flex-wrap:wrap; margin:48px 0 10px; }
+  .hero h1 { margin:0; }
+  .hero .logo svg { width:84px; height:84px; }
   nav { display:flex; flex-wrap:wrap; gap:2px 14px; }
   nav a { font:500 .7rem/1.5 'Fira Code', monospace; text-transform:uppercase; letter-spacing:.1em; text-decoration:none; color:var(--muted); padding:2px 0; }
   nav a:hover, nav a.on { color:var(--ink); box-shadow:0 2px 0 var(--cyan); }
@@ -69,7 +74,7 @@
 <body>
 <div id="progress"></div>
 <header class="top"><div class="bar">
-  <span class="brand">Owler</span>
+  <span class="brand"><span class="logo"><!--LOGO--></span>Owler</span>
   <nav id="nav">
     <a href="#overview">Overview</a><a href="#architecture">Architecture</a><a href="#lifecycle">Lifecycle</a><a href="#surfaces">Surfaces</a>
     <a href="#gold">Golden dataset</a><a href="#tests">Tests</a><a href="#run">Run it</a><a href="#decisions">Decisions</a><a href="#glossary">Glossary</a>
@@ -77,8 +82,8 @@
 </div></header>
 
 <main>
-<h1>Owler</h1>
-<p class="lead">A local-first engine that turns issues, commits and decision records into <strong>facts that carry proof</strong>. A model proposes. A deterministic gate decides. Every accepted fact points at a verbatim quote that anyone can recheck.</p>
+<div class="hero"><span class="logo"><!--LOGO--></span><h1>Owler</h1></div>
+<p class="lead">An <strong>ontology engine and harness</strong> that pairs a coding agent with a deterministic engine to turn raw project artifacts into an evidence-grounded knowledge graph—without semantic drift. The agent drafts the schema and mappers; the engine ingests, validates, and stores the facts. Developers and AI agents query the graph via CLI or MCP, with every answer anchored to a verifiable, verbatim quote.</p>
 
 <section id="overview">
   <p class="eyebrow">Overview</p>
@@ -90,9 +95,15 @@
   </div>
   <div class="grid">
     <div class="card"><span class="big">3.1k <small>lines of Python 3.12</small></span></div>
-    <div class="card"><span class="big">20 <small>MCP tools</small></span></div>
+    <div class="card"><span class="big">21 <small>MCP tools</small></span></div>
     <div class="card"><span class="big">8 s <small>offline end-to-end suite</small></span></div>
     <div class="card"><span class="big">1 <small>DuckDB file + Parquet export</small></span></div>
+  </div>
+  <div class="grid">
+    <div class="card"><strong>Harness</strong><p>CLI (<code>--json</code>), MCP server, review loop, <code>doctor</code>, <code>models.yaml</code>.</p></div>
+    <div class="card"><strong>Engine</strong><p>S0 mappers, S1 extraction, filter chain, alignment, gate, DuckDB store.</p></div>
+    <div class="card"><strong>Domain</strong><p><code>schema.yaml</code> and <code>mappers.py</code>. The engine has no domain knowledge.</p></div>
+    <div class="card"><strong>Test assets</strong><p>The golden dataset, which measures the other three (see below).</p></div>
   </div>
   <p>The anchor domain is a software project: issues, pull requests, commits and architecture decision records (ADRs). The engine itself has no domain knowledge. A <em>domain</em> is a folder with <code>schema.yaml</code>, <code>mappers.py</code> and optional gold files.</p>
   <div class="note"><strong>Read the numbers with care.</strong> Every result on this page comes from small, fictional datasets. They show that the gate works and that each fact can be audited. They do not predict results on a real repository.</div>
@@ -106,15 +117,39 @@
   <table>
     <tr><th>Part</th><th>Job</th><th>File</th></tr>
     <tr><td>S0 mappers</td><td>Read structured records, emit candidates. No model.</td><td><code>&lt;domain&gt;/mappers.py</code></td></tr>
-    <tr><td>S1 extractor</td><td>Read ADR prose through a JSON schema. Label each fact with a modality.</td><td><code>s1.py</code>, <code>llm.py</code></td></tr>
-    <tr><td>Categorizer</td><td>Decision-2.0-Sol-2B. P(yes) that a quote supports a fact; triage labels.</td><td><code>categorizer.py</code></td></tr>
+    <tr><td>S1 extractor</td><td>An LLM behind a local, OpenAI-compatible endpoint. Reads prose through a JSON schema; labels each fact with a modality.</td><td><code>s1.py</code>, <code>llm.py</code></td></tr>
+    <tr><td>Categorizer</td><td>A classifier model: P(yes) that a quote supports a fact; triage labels.</td><td><code>categorizer.py</code></td></tr>
     <tr><td>Filter chain</td><td>Cheap checks, one reason each.</td><td><code>pipeline.py</code></td></tr>
     <tr><td>Alignment</td><td>Find the entity for a name: key, alias, then embedding.</td><td><code>align.py</code></td></tr>
     <tr><td>Gate (S2)</td><td>Domain, range, enum and SHACL on the 1-hop delta.</td><td><code>s2.py</code>, <code>schema.py</code></td></tr>
-    <tr><td>Store</td><td>DuckDB file; sources in a SHA-256 folder; Parquet export.</td><td><code>db.py</code>, <code>sources.py</code></td></tr>
+    <tr><td>Store</td><td>Embedded database file; sources in a SHA-256 folder; Parquet export.</td><td><code>db.py</code>, <code>sources.py</code></td></tr>
     <tr><td>Roles</td><td><code>models.yaml</code> binds extractor, embedder and categorizer to engines.</td><td><code>roles.py</code>, <code>config.py</code></td></tr>
   </table>
-  <p>Models run outside the engine. oMLX serves the extractor (Nemotron-3.5-Bolt-E4B) and the embedder (embeddinggemma-2) at <code>localhost:8999</code>. Sol runs in the process, on the Apple GPU: 0.1 s per call instead of 8 s on CPU, with identical probabilities.</p>
+  <details><summary>Names in the diagrams and in the text</summary>
+    <table>
+      <tr><th>In the diagrams</th><th>In the text</th></tr>
+      <tr><td>Rule-based mappers</td><td>S0 mappers</td></tr>
+      <tr><td>LLM extractor</td><td>S1 extractor</td></tr>
+      <tr><td>Evidence scorer</td><td>Categorizer</td></tr>
+      <tr><td>Pre-checks</td><td>Filter chain</td></tr>
+      <tr><td>Entity matching</td><td>Alignment</td></tr>
+      <tr><td>Validation gate</td><td>S2 gate</td></tr>
+      <tr><td>Fact store</td><td>Store</td></tr>
+      <tr><td>Query tools</td><td>Surfaces (CLI, MCP, SPARQL)</td></tr>
+      <tr><td>Held fact</td><td>Quarantined candidate</td></tr>
+      <tr><td>Rules-only run</td><td>S0-only run</td></tr>
+    </table>
+  </details>
+  <h3>Pluggable roles</h3>
+  <p>Each model-backed part is a <strong>role</strong>. <code>models.yaml</code> binds a role to an engine, so a new engine needs no code change when it meets the contract. The engine knows roles, not model names.</p>
+  <table>
+    <tr><th>Role</th><th>Contract</th><th>Default in this repository</th></tr>
+    <tr><td><code>s1_extractor</code></td><td>OpenAI-compatible chat endpoint that follows a JSON schema</td><td>Nemotron-3.5-Bolt-E4B via oMLX</td></tr>
+    <tr><td><code>embedder</code></td><td>OpenAI-compatible embeddings endpoint</td><td>embeddinggemma-2 (768 dimensions)</td></tr>
+    <tr><td><code>categorizer</code></td><td>Yes/no and choice answers with a probability per option</td><td>Decision-2.0-Sol-2B, in process, on the Apple GPU (0.1 s per call, 8 s on CPU)</td></tr>
+    <tr><td>Store</td><td>One file, ACID writes, vector columns</td><td>DuckDB with Parquet export</td></tr>
+  </table>
+  <p>Any other local server, or a remote endpoint, can serve a role. The model key is sent only to loopback hosts unless a flag allows more.</p>
 </section>
 
 <section id="lifecycle">
@@ -134,7 +169,7 @@
   <h2>How people and agents use it</h2>
   <ul>
     <li><strong>CLI.</strong> Every command has <code>--json</code>. Exit codes: 0 ok, 1 error, 2 check failed, 3 missing dependency.</li>
-    <li><strong>MCP.</strong> 20 tools over stdio: search, entity, evidence (with optional source context), SPARQL, competency questions, proposals, schema, stats, plus <code>find_&lt;class&gt;</code> and <code>get_&lt;class&gt;</code> made from <code>schema.yaml</code>. Read-only by default.</li>
+    <li><strong>MCP.</strong> 21 tools over stdio: search, entity, evidence (with optional source context), lineage (a whole replacement chain with quotes), SPARQL, competency questions, proposals, schema, stats, plus <code>find_&lt;class&gt;</code> and <code>get_&lt;class&gt;</code> made from <code>schema.yaml</code>. Read-only by default.</li>
     <li><strong>Review.</strong> <code>owler review list|show|accept|reject|reject-all</code>, and three MCP tools with <code>--allow-review</code>.</li>
   </ul>
   <figure><div class="frame" data-zoom><!--SVG:review--></div>
@@ -267,7 +302,7 @@ uv run python examples/software-gold50/check_gold.py    # gold checks, no model<
 <section id="decisions">
   <p class="eyebrow">Decisions</p>
   <h2>Choices that need defending</h2>
-  <p>Commercial topics are out of scope. The full log is <code>docs/decisions.md</code>; the reasoning is in <code>docs/explainer/02_decisions.md</code>.</p>
+  <p>The full log is <code>docs/decisions.md</code>; the reasoning is in <code>docs/explainer/02_decisions.md</code>.</p>
   <table>
     <tr><th>Concern</th><th>Chosen</th><th>Alternative</th></tr>
     <tr><td>Who writes facts</td><td>A deterministic gate; models propose</td><td>Let the LLM write, review later</td></tr>

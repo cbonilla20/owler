@@ -103,15 +103,15 @@ def elbow_h_v_h(x1, y1, x2, y2, mid):
 def architecture():
     s = Svg("architecture", 960, 440, "Owler architecture",
             "Sources feed deterministic S0 mappers and an S1 LLM extractor; candidates pass a filter chain, alignment and the S2 gate into one DuckDB store, read through CLI, MCP, SPARQL and Parquet.")
-    s.node(24, 172, 128, 72, "Sources", ["issues.json", "git log", "ADR markdown"], "ext")
-    s.node(212, 76, 144, 72, "S0 mappers", ["deterministic", "Python, no model"], "step", "S0")
-    s.node(212, 172, 144, 72, "S1 extractor", ["Nemotron-3.5 via oMLX", "JSON schema + modality"], "step", "S1")
-    s.node(212, 268, 144, 72, "Categorizer", ["Decision-2.0-Sol-2B", "in-process, GPU (mps)"], "opt")
-    s.node(412, 172, 136, 72, "Filter chain", ["modality, self-loop", "quote grounding"], "step")
-    s.node(588, 172, 120, 72, "Alignment", ["key, alias,", "embedding"], "step")
-    s.node(744, 172, 128, 72, "S2 gate", ["structural + SHACL", "on the 1-hop delta"], "focal")
-    s.node(744, 320, 160, 72, "Store", ["one DuckDB file", "sources by SHA-256"], "focal")
-    s.node(520, 320, 176, 72, "Read surfaces", ["CLI --json, MCP (RO)", "SPARQL view, Parquet"], "store")
+    s.node(24, 172, 128, 72, "Sources", ["tracker exports", "git history", "documents (ADRs)"], "ext")
+    s.node(212, 76, 144, 72, "Rule-based mappers", ["deterministic Python,", "no model"], "step", "S0")
+    s.node(212, 172, 144, 72, "LLM extractor", ["LLM, local inference", "JSON schema + modality"], "step", "S1")
+    s.node(212, 268, 144, 72, "Evidence scorer", ["classifier (categorizer)", "P(yes) per fact"], "opt")
+    s.node(412, 172, 136, 72, "Pre-checks", ["modality, self-loop", "quote grounding"], "step")
+    s.node(588, 172, 120, 72, "Entity matching", ["key, alias,", "embedder vectors"], "step")
+    s.node(744, 172, 128, 72, "Validation gate", ["types, ranges, SHACL", "on the 1-hop delta"], "focal", "S2")
+    s.node(744, 320, 160, 72, "Fact store", ["embedded database", "sources by SHA-256"], "focal")
+    s.node(520, 320, 176, 72, "Query tools", ["CLI --json, MCP (RO)", "SPARQL view, Parquet"], "store")
     # arrows
     s.arrow("M152,196 H176 Q184,196 184,188 V120 Q184,112 192,112 H212")  # Sources -> S0 (elbow up)
     s.arrow("M152,220 H212")
@@ -128,7 +128,7 @@ def architecture():
     s.vlabel(840, 282, "COMMIT", "right")
     s.label(720, 356, "READ")
     s.node(588, 56, 284, 72, "Refused is not lost", ["every rejected candidate becomes a proposal", "with a reason; a person or agent reviews it"], "warn")
-    s.legend(412, [("focal", "gate and store"), ("step", "processing step"), ("opt", "scores only, never writes"), ("warn", "note")])
+    s.legend(412, [("focal", "validation and store"), ("step", "processing step"), ("opt", "scores only, never writes"), ("warn", "note")])
     s.save()
 
 
@@ -141,8 +141,8 @@ def lifecycle():
         ("2 Modality", ["non_factual:<m>", "m = negated,", "hypothetical,", "counterfactual"]),
         ("3 Self loop", ["self_reference"]),
         ("4 Quote", ["quote_not_in_source", "quote_too_short"]),
-        ("5 Gate", ["gate: domain,", "range, enum, SHACL", "conflict: functional"]),
-        ("6 Support", ["low_support", "categorizer P(yes)", "below 0.5"]),
+        ("5 Validation", ["gate: domain,", "range, enum, SHACL", "conflict: functional"]),
+        ("6 Evidence score", ["low_support", "classifier P(yes)", "below 0.5"]),
     ]
     x0, w, gap = 56, 112, 16
     xs = [x0 + i * (w + gap) for i in range(6)]
@@ -176,7 +176,7 @@ def gold_anatomy():
     s.node(272, 256, 208, 80, "negatives.yaml", ["29 look-alikes that must", "NOT become facts"], "warn")
     s.node(272, 364, 208, 56, "cqs.yaml", ["25 competency questions (SPARQL)"], "step")
     s.node(560, 40, 160, 80, "evaluate.py", ["precision, recall, AUC", "triage, CQ, provenance"], "step")
-    s.node(560, 200, 160, 96, "check_gold.py", ["static + S0-only + oracle", "runs; live audit"], "step")
+    s.node(560, 200, 160, 96, "check_gold.py", ["static + rules-only + oracle", "runs; live audit"], "step")
     s.node(784, 148, 152, 80, "s1_cache.jsonl", ["recorded model answers", "offline replay"], "store")
     s.node(784, 320, 152, 80, "Engine", ["same code path as", "production ingest"], "step")
     # data -> gold files (fan from data right edge)
@@ -206,10 +206,10 @@ def verification():
             "Four layers, from static file checks to a live audit. The first three need no model and prove the gold is consistent; only the live run measures a model.")
     xs = [24, 262, 500, 738]
     w = 198
-    heads = [("1 Static", ["YAML parses, classes and", "predicates exist, quotes", "verbatim in ONE chunk"], "step"),
-             ("2 S0-only run", ["hash embedder, S1 off", "mappers only"], "step"),
-             ("3 Oracle run", ["S1 = the gold facts", "categorizer = gold triage"], "focal"),
-             ("4 Live audit", ["real models (Nemotron,", "Sol on mps), --home store"], "step")]
+    heads = [("1 Static checks", ["YAML parses, classes and", "predicates exist, quotes", "verbatim in ONE chunk"], "step"),
+             ("2 Rules-only run", ["no LLM, no embedder", "model; mappers only"], "step"),
+             ("3 Oracle run", ["LLM answers = gold facts", "scorer answers = gold triage"], "focal"),
+             ("4 Live audit", ["real LLM, embedder and", "categorizer; --home store"], "step")]
     proves = [("Proves", ["gold matches schema.yaml", "and the sources byte for byte", "s1_evidence == gold s1"]),
               ("Proves", ["S0 recall 324/324", "lists S0 negatives the", "mappers emit (known gaps)"]),
               ("Proves", ["gold passes gate + SHACL", "P = R = 1.0, CQ 25/25", "17 negatives routed away"]),
@@ -232,9 +232,9 @@ def verification():
 def review():
     s = Svg("review", 960, 500, "Proposal review loop",
             "The reviewer lists and inspects pending proposals, then accepts or rejects them. Accepted facts are re-committed through the full gate, merges join entities, schema proposals are only acknowledged. Every decision is recorded.")
-    s.node(24, 164, 160, 88, "Proposal queue", ["quarantine, merge,", "schema; pending"], "warn")
+    s.node(24, 164, 160, 88, "Proposal queue", ["held facts, merges,", "schema; pending"], "warn")
     s.node(256, 164, 168, 88, "Reviewer", ["CLI: owler review", "MCP: --allow-review"], "step")
-    s.node(520, 40, 200, 88, "Accept quarantine", ["re-commit through the gate;", "quote + shapes must pass"], "focal")
+    s.node(520, 40, 200, 88, "Accept held fact", ["re-commit through the gate;", "quote + shapes must pass"], "focal")
     s.node(520, 164, 200, 88, "Accept merge", ["join entities, move facts", "and aliases, retract dupes"], "step")
     s.node(520, 288, 200, 88, "Accept schema", ["acknowledge only;", "schema.yaml is NOT edited"], "step")
     s.node(256, 288, 168, 88, "Reject", ["dismiss, with a note;", "bulk needs a reason"], "step")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inline the diagram SVGs into page_template.html at <!--SVG:slug--> markers -> index.html.
+"""Inline the diagram SVGs into page_template.html at <!--SVG:slug--> markers -> owler.html.
 Rebuild:  python3 docs/explainer/diagrams/make_diagrams.py && python3 docs/explainer/build_page.py"""
 import re
 from pathlib import Path
@@ -14,6 +14,8 @@ def inline(m):
     return svg
 
 
+logo = (here.parent.parent / "assets" / "brand" / "owler-logo.svg").read_text().strip()
+html = html.replace("<!--LOGO-->", logo)
 out = re.sub(r"<!--SVG:([a-z0-9-]+)-->", inline, html)
-(here / "index.html").write_text(out)
-print(f"wrote index.html ({len(out) // 1024} KB)")
+(here / "owler.html").write_text(out)
+print(f"wrote owler.html ({len(out) // 1024} KB)")

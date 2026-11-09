@@ -1,6 +1,5 @@
 # Owler: design decisions and objections
 
-> Technical decisions only. Commercial and cost topics are out of scope, so this file has no cost section.
 > The full numbered log is `docs/decisions.md` (35 entries at the time of writing). This file explains the choices that need the most defence.
 
 ## 1. The decisions in one table

@@ -1,7 +1,7 @@
 # Owler: technical explanation
 
 > Style: about 80% of ASD-STE100 (short sentences, active voice, one term for one concept). Proper technical names stay as they are.
-> Scope: the engine, how to run it, and the golden dataset. Commercial and cost topics are out of scope.
+> Scope: the engine, how to run it, and the golden dataset.
 > Numbers are from runs on 2026-11-08 on one Apple M4 Max (36 GB). The datasets are small. Read each metric with that in mind.
 
 ## Terms used in this document
@@ -28,8 +28,18 @@
 
 ## 1. Purpose
 
-Owler turns project data into **facts that carry proof**. The data can be tables (issues, commits) or prose (decision records).
-Every fact stores a verbatim quote from its source. Anyone can check the quote again against the stored source bytes.
+Owler is an **ontology engine and harness**. It pairs a coding agent with a deterministic engine. Together they turn raw project artifacts into an evidence-grounded knowledge graph, without semantic drift.
+
+The work is shared. The agent drafts the schema and the mappers. The engine ingests the data, validates each fact and stores it. Developers and AI agents then query the graph through a CLI or an MCP server. Every answer is anchored to a verifiable, verbatim quote from the source.
+
+Owler has four layers:
+
+| Layer | What it is |
+|---|---|
+| **Harness** | CLI (`--json`), MCP server, review loop, `doctor`, `models.yaml`, tests |
+| **Engine** | S0 mappers, S1 extraction, filter chain, alignment, gate, DuckDB store |
+| **Domain** | A folder with `schema.yaml` and `mappers.py`. The engine has no domain knowledge |
+| **Test assets** | The golden dataset that measures the other layers (section 6) |
 
 Three rules shape the design:
 
@@ -46,17 +56,46 @@ The anchor domain is software projects: issues, pull requests, commits and archi
 | Part | Job | Where |
 |---|---|---|
 | S0 mappers | Read structured records and emit candidates. No model. | `<domain>/mappers.py` |
-| S1 extractor | Read ADR prose through a JSON schema and emit candidates with a `modality` label. | `s1.py`, `llm.py` |
-| Categorizer | Give P(yes) that a quote supports a fact. Give triage labels. | `categorizer.py` |
+| S1 extractor | An LLM behind a local, OpenAI-compatible endpoint. It reads prose through a JSON schema and emits candidates with a `modality` label. | `s1.py`, `llm.py` |
+| Categorizer | A classifier model. It gives P(yes) that a quote supports a fact, and triage labels. | `categorizer.py` |
 | Filter chain | Reject candidates cheaply, with one reason each. | `pipeline.py` |
 | Alignment | Find the existing entity for a name: key, alias, then embedding. | `align.py` |
 | Gate (S2) | Check classes, ranges, enums, and SHACL shapes on the delta. | `s2.py`, `schema.py` |
-| Store | One DuckDB file. Sources stay in a hash-named folder. Parquet is the export format. | `db.py`, `sources.py` |
+| Store | An embedded database file. Sources stay in a hash-named folder. Parquet is the export format. | `db.py`, `sources.py` |
 | Surfaces | CLI, MCP server (read-only by default), SPARQL view, review commands. | `cli.py`, `mcp_server.py`, `review.py` |
 | Roles | `models.yaml` binds roles (extractor, embedder, categorizer) to engines. | `roles.py`, `config.py` |
 
-The code is about 3,100 lines of Python 3.12. It uses `uv`, DuckDB, rdflib, pySHACL, Typer and the MCP SDK.
-Models run outside the engine: oMLX serves the extractor and the embedder on `localhost:8999`. Sol runs inside the process on the Apple GPU.
+The code is about 3,100 lines of Python 3.12.
+
+### Names in the diagrams
+
+The diagrams use plain names. The text uses the technical terms. Both mean the same part.
+
+| In the diagrams | In the text |
+|---|---|
+| Rule-based mappers | S0 mappers |
+| LLM extractor | S1 extractor |
+| Evidence scorer | Categorizer |
+| Pre-checks | Filter chain |
+| Entity matching | Alignment |
+| Validation gate | S2 gate |
+| Fact store | Store |
+| Query tools | Surfaces (CLI, MCP, SPARQL) |
+| Held fact | Quarantined candidate |
+| Rules-only run | S0-only run |
+
+### Pluggable roles
+
+Each model-backed part is a **role**. `models.yaml` binds a role to an engine. A new engine needs no code change when it meets the role's contract.
+
+| Role | Contract | Default in this repository |
+|---|---|---|
+| `s1_extractor` | OpenAI-compatible chat endpoint that follows a JSON schema | Nemotron-3.5-Bolt-E4B served by oMLX |
+| `embedder` | OpenAI-compatible embeddings endpoint | embeddinggemma-2 (768 dimensions) |
+| `categorizer` | Yes/no and choice answers with a probability for each option | Decision-2.0-Sol-2B, in process, on the Apple GPU |
+| Store | One file with ACID writes and vector columns | DuckDB, with Parquet export |
+
+The engine knows roles, not model names. Models run outside the engine except the categorizer. Another local server or a remote endpoint can serve a role; the key is sent only to loopback hosts unless a flag allows more.
 
 ## 3. The life of one candidate
 
@@ -89,7 +128,7 @@ Two examples show why the checks exist:
 ## 5. How people and agents use it
 
 - **CLI.** Every command has `--json`. Exit codes: 0 ok, 1 error, 2 check failed, 3 missing dependency.
-- **MCP.** 20 tools over stdio: search, entity, evidence (with optional source context), SPARQL, competency questions, proposals, schema, stats, and `find_<class>` / `get_<class>` made from `schema.yaml`. The server is read-only. `--allow-review` adds three review tools.
+- **MCP.** 21 tools over stdio: search, entity, evidence (with optional source context), lineage (a whole replacement chain with quotes), SPARQL, competency questions, proposals, schema, stats, and `find_<class>` / `get_<class>` made from `schema.yaml`. The server is read-only. `--allow-review` adds three review tools.
 - **Review.** `owler review list|show|accept|reject|reject-all`. A reviewer may override a judgement (low support, non-factual, low triage confidence). A reviewer may not override a hard rule (bad quote, bad domain, conflict). Accepting a schema proposal does not edit `schema.yaml`.
 
 ![review](diagrams/review.svg)
