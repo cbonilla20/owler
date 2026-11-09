@@ -316,7 +316,7 @@ class Engine:
             if spec.s1:
                 before = (self.s1.bad_outputs, self.s1.windows_extra, self.s1.truncated_chunks, self.s1.truncated_chars)
                 calls, hits = self.llm.calls, self.llm.hits
-                cands += self.s1.extract(ch["text"], doc_ref)
+                cands += self.s1.extract(ch["text"], doc_ref, spec.s1 if isinstance(spec.s1, list) else None)
                 stats.c["s1_chunks"] += 1
                 stats.c["s1_model_calls"] += self.llm.calls - calls       # live calls (cache hits counted apart)
                 stats.c["s1_cache_hits"] += self.llm.hits - hits

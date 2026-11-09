@@ -322,8 +322,12 @@ def test_review_correct_and_relabel_rerun_every_check(home, tmp_path):
     copy = tmp_path / "store"
     shutil.copytree(home, copy)
     eng = _open(copy)
-    pid = next(r["id"] for r in eng.conn.execute("SELECT id, payload FROM proposal WHERE kind='quarantine' AND "
-                                                 "status='pending'") if "ADR-14 answered it" in r["payload"])
+    q = "Issue #18 asked for per-team mappers, and ADR-14 answered it with the Mapper registry."
+    ch = next(r for r in eng.conn.execute("SELECT id, text FROM chunk") if q in r["text"])
+    bad = Candidate(Ref("Issue", key="#18"), "affects", Ref("Decision", key="ADR-14"), quote=q, origin="s1",
+                    chunk_id=ch["id"])                        # the framing an extractor produced in an earlier run
+    assert eng.commit(bad, "R-test", Stats()).reason.startswith("gate")
+    pid = eng.conn.execute("SELECT id FROM proposal WHERE run_id='R-test'").fetchone()["id"]
     n_props = eng.conn.execute("SELECT count(*) FROM proposal").fetchone()[0]
     with pytest.raises(review.ReviewError, match="refused"):        # still a Issue subject: the gate refuses it
         review.correct(eng, pid, "t", "wrong fix", predicate="supersedes")
@@ -336,13 +340,24 @@ def test_review_correct_and_relabel_rerun_every_check(home, tmp_path):
     r = review.correct(eng, pid, "t", "the decision, not the issue, affects the registry",
                        subject="Decision:ADR-14", predicate="affects", obj="Component:Mapper registry")
     assert r["status"] == "accepted" and r["was"]["reason"].startswith("gate")
-    a = eng.conn.execute("SELECT origin FROM assertion WHERE id=?", (r["assertion"],)).fetchone()
-    assert a["origin"] == "review"
     row = eng.conn.execute("SELECT status, decision_note FROM proposal WHERE id=?", (pid,)).fetchone()
     assert row["status"] == "accepted" and '"subject": "Decision:ADR-14"' in row["decision_note"]
+    if r["commit"] == "duplicate":                 # the extractor already found it: the correction adds evidence only
+        assert eng.conn.execute("SELECT count(*) FROM evidence WHERE assertion_id=? AND quote=?",
+                                (r["assertion"], q)).fetchone()[0] == 1
+
+    q2 = "The Search index lives inside the Storage layer"   # containment, which ADR extraction does not expose
+    ch2 = next(r for r in eng.conn.execute("SELECT id, text FROM chunk") if q2 in r["text"])
+    bad2 = Candidate(Ref("Component", label="Search index"), "affects", Ref("Component", label="Storage layer"),
+                     quote=q2, origin="s1", chunk_id=ch2["id"])
+    assert eng.commit(bad2, "R-test2", Stats()).reason.startswith("gate")
+    pid2 = eng.conn.execute("SELECT id FROM proposal WHERE run_id='R-test2'").fetchone()["id"]
+    r2 = review.correct(eng, pid2, "t", "containment, from the core schema", predicate="partOf")
+    assert r2["commit"] == "accepted"
+    assert eng.conn.execute("SELECT origin FROM assertion WHERE id=?", (r2["assertion"],)).fetchone()["origin"] == "review"
     rep = report.build(eng)
-    assert any("ADR-14 affects Component:Mapper registry" in x["fact"] for x in rep["accepted_by_review"])
-    assert not any(x["assertion_id"] == r["assertion"] for x in rep["accepted_s1"])
+    assert any("Search index partOf Component:Storage layer" in x["fact"] for x in rep["accepted_by_review"])
+    assert not any(x["assertion_id"] == r2["assertion"] for x in rep["accepted_s1"])
 
     rl = review.relabel(eng, "Component:Query engine", "Query service", "t", "readable name")
     assert rl["old"] == "Query engine" and query.find_entity(eng, "Query engine", "Component")["id"] == rl["entity"]
@@ -352,6 +367,29 @@ def test_review_correct_and_relabel_rerun_every_check(home, tmp_path):
     out = CliRunner().invoke(app, ["--home", str(copy), "--domain", str(DOMAIN), "--json", "review", "correct", "NOPE",
                                    "--subject", "Decision:ADR-1", "--note", "x"])
     assert out.exit_code == 1
+
+
+def test_core_schema_and_per_source_extraction_scope(tmp_path):
+    """A domain extends the shipped core; its own definitions win. A source that lists its predicates shows the
+    extractor only those and the classes they use; `s1: true` keeps the original prompt."""
+    from owler.s1 import output_schema, schema_card
+    from owler.schema import load_schema
+
+    s = load_schema(DOMAIN / "schema.yaml")
+    assert {"Concept", "partOf", "informs"} <= set(s.classes) | set(s.predicates)
+    assert "software system" in s.classes["Component"].description           # the domain's wording, not core's
+    adr = s.sources["adr"].s1
+    card = schema_card(s, adr)
+    assert "- Decision" in card and "- Person" not in card and "partOf" not in card
+    assert output_schema(s, adr)["properties"]["facts"]["items"]["properties"]["predicate"]["enum"] == adr
+    assert "- Person" in schema_card(s) and "partOf" in schema_card(s)        # None = every class and s1 predicate
+    (tmp_path / "schema.yaml").write_text("version: x\nextends: [nope]\nclasses: {}\npredicates: {}\n")
+    with pytest.raises(ValueError, match="not a shipped schema"):
+        load_schema(tmp_path / "schema.yaml")
+    (tmp_path / "schema.yaml").write_text("version: x\nextends: [core]\nclasses: {}\npredicates: {}\n"
+                                          "sources: {doc: {format: markdown, s1: [title]}}\n")
+    with pytest.raises(ValueError, match="s1 predicate title undefined"):
+        load_schema(tmp_path / "schema.yaml")
 
 
 @pytest.mark.live

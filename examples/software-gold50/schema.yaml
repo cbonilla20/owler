@@ -1,4 +1,5 @@
-version: "1"
+version: "2"
+extends: [core]                # Component, Concept, partOf, dependsOn, informs from Owler; own definitions below win
 classes:
   Person:
     same_as: [prov:Agent, schema:Person]
@@ -102,5 +103,5 @@ sources:
   adr:
     format: markdown
     mapper: adr
-    s1: true
+    s1: [supersedes, affects, dependsOn]   # what ADR prose states; keeps the extractor's prompt small
     doc_entity: adr_entity

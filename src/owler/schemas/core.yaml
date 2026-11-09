@@ -1,0 +1,30 @@
+# Owler core schema: classes and predicates that hold in any domain (decision 45).
+# A domain uses it with `extends: [core]` in its schema.yaml. The domain's own definition of a name wins,
+# so a domain can keep its wording (and its recorded model answers) for Component or dependsOn.
+version: "core-1"
+classes:
+  Component:
+    description: A named part of a system, such as a service, module, page, file, data store or tool.
+  Concept:
+    description: A principle, technique, method or way of working that shapes how something is built or used, for example a design principle or an investment rule.
+predicates:
+  partOf:
+    same_as: dcterms:isPartOf
+    description: The first component is a part of the second (a tab inside a page, a file in a folder, a store inside a storage layer, a page routed by an app).
+    verb: '{s} is part of {o}'
+    domain: Component
+    range: Component
+    s1: true
+  dependsOn:
+    same_as: dcterms:requires
+    description: The first component needs the second component to work (it calls, reads or runs on it).
+    verb: '{s} depends on {o}'
+    domain: Component
+    range: Component
+    s1: true
+  informs:
+    description: The concept shapes how the component works (the component implements or applies it).
+    verb: '{s} shapes how {o} works'
+    domain: Concept
+    range: Component
+    s1: true

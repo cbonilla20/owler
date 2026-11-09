@@ -214,10 +214,10 @@ Nemotron-3.5-Bolt-E4B as extractor, Decision-2.0-Sol-2B on the GPU, embeddinggem
 
 | Metric | Value |
 |---|---|
-| S1 precision / recall | 0.964 / 0.841 |
+| S1 precision / recall | 0.948 / 0.873 |
 | Recall by predicate (first run) | supersedes 5/5, affects 26/31, dependsOn 22/27 |
 | Negatives accepted (first run) | 0 of 20 |
-| Categorizer AUC | 0.906 (58 positives, 7 negatives) |
+| Categorizer AUC | 0.892 (61 positives, 14 negatives) |
 | Triage | 0.944 on the 36 of 54 issues it answered |
 | CQ coverage | 0.84 |
 | Provenance | 1.0 |

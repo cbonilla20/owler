@@ -92,9 +92,9 @@ offline replay (`s1_cache.jsonl`, hashing embeddings) reproduces the same number
 |---|---|---|
 | Provenance completeness | 1.00 | every accepted assertion re-verifies against its source |
 | S0 recall | 1.00 | 324 gold facts; 0/9 S0 negatives emitted |
-| S1 precision / recall | 0.964 / 0.841 | 53 of 63 gold facts; `supersedes` 5/5, `affects` 26/31, `dependsOn` 22/27 |
+| S1 precision / recall | 0.948 / 0.873 | 55 of 63 gold facts; `supersedes` 5/5, `affects` 27/31, `dependsOn` 23/27 (ADR prompt scoped to its 3 predicates, decision 46) |
 | S1 negatives accepted | 0 / 20 | negated, counterfactual, hypothetical and decoy statements |
-| Categorizer AUC (supported vs not) | 0.906 | 58 vs 7 judged candidates: few negatives, read with care |
+| Categorizer AUC (supported vs not) | 0.892 | 61 vs 14 judged candidates: few negatives, read with care |
 | Triage accuracy / coverage | 0.944 / 0.667 | 36 of 54 issues answered; the rest go to review as low confidence |
 | Competency questions | 21 / 25 | failed: cq18, cq20, cq24, cq25 (missing `dependsOn`/`affects` facts) |
 

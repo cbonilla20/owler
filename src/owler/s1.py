@@ -17,21 +17,34 @@ SYSTEM = (
 )
 
 
-def schema_card(schema: Schema) -> str:
+def _scope(schema: Schema, preds: list[str] | None) -> tuple[list[str], list[str]]:
+    """Classes and predicates the extractor sees. None = every class and every s1 predicate (the original prompt).
+    A list = those predicates and only the classes their domain and range use (with subclasses)."""
+    if preds is None:
+        return list(schema.classes), [p for p, d in schema.predicates.items() if d.s1]
+    used = {c for p in preds for c in schema.predicates[p].domains() + schema.predicates[p].ranges()}
+    classes = [c for c in schema.classes if any(a in used for a in schema.ancestors(c))]
+    return classes, [p for p in schema.predicates if p in preds]
+
+
+def schema_card(schema: Schema, preds: list[str] | None = None) -> str:
+    classes, plist = _scope(schema, preds)
     lines = ["Classes:"]
-    for c, d in schema.classes.items():
+    for c in classes:
+        d = schema.classes[c]
         kp = f" (id pattern {d.key_pattern})" if d.key_pattern else ""
         lines.append(f"- {c}{kp}: {d.description}")
     lines.append("Predicates:")
-    for p, d in schema.predicates.items():
+    for p in plist:
+        d = schema.predicates[p]
         if d.s1:
             lines.append(f"- {p}: {'|'.join(d.domains())} -> {'|'.join(d.ranges())}: {d.description}")
     return "\n".join(lines)
 
 
-def output_schema(schema: Schema) -> dict:
-    preds = [p for p, d in schema.predicates.items() if d.s1]
-    classes = list(schema.classes) + ["literal"]
+def output_schema(schema: Schema, preds_in: list[str] | None = None) -> dict:
+    cls, preds = _scope(schema, preds_in)
+    classes = cls + ["literal"]
     item = {
         "type": "object",
         "properties": {
@@ -77,12 +90,18 @@ class S1Extractor:
         self.windows_extra = 0          # extra model calls caused by windowing long chunks
         self.truncated_chunks = 0       # chunks cut by overflow="truncate"
         self.truncated_chars = 0        # characters the model never saw
-        self.card = schema_card(schema)
-        self.out_schema = output_schema(schema)
-        self.has_preds = bool(self.out_schema["properties"]["facts"]["items"]["properties"]["predicate"]["enum"])
+        self._scopes: dict = {}
 
-    def extract(self, text: str, doc_entity: Ref | None) -> list[Candidate]:
-        if not self.has_preds or not text.strip():
+    def _prompt(self, preds: list[str] | None) -> tuple[str, dict]:
+        key = None if preds is None else tuple(preds)
+        if key not in self._scopes:
+            self._scopes[key] = (schema_card(self.schema, preds), output_schema(self.schema, preds))
+        return self._scopes[key]
+
+    def extract(self, text: str, doc_entity: Ref | None, preds: list[str] | None = None) -> list[Candidate]:
+        """`preds`: the predicates this source may yield (None = every s1 predicate, the original prompt)."""
+        card, out_schema = self._prompt(preds)
+        if not out_schema["properties"]["facts"]["items"]["properties"]["predicate"]["enum"] or not text.strip():
             return []
         if len(text) <= self.max_chars:
             parts = [text]              # the common case: prompt identical to earlier versions, caches stay valid
@@ -95,18 +114,18 @@ class S1Extractor:
             self.windows_extra += len(parts) - 1
         cands, seen = [], set()
         for part in parts:
-            for c in self._extract_one(part, doc_entity):
+            for c in self._extract_one(part, doc_entity, card, out_schema):
                 k = (c.subject.cls, c.subject.key or c.subject.label, c.predicate, str(c.object), c.quote)
                 if k not in seen:       # overlapping windows can return the same fact twice
                     seen.add(k)
                     cands.append(c)
         return cands
 
-    def _extract_one(self, text: str, doc_entity: Ref | None) -> list[Candidate]:
+    def _extract_one(self, text: str, doc_entity: Ref | None, card: str, out_schema: dict) -> list[Candidate]:
         doc = f"This document is about {doc_entity.cls} {doc_entity.display}.\n" if doc_entity else ""
-        user = f"{self.card}\n\n{doc}Text:\n{text}"
+        user = f"{card}\n\n{doc}Text:\n{text}"
         try:
-            res = self.llm.chat_json(SYSTEM, user, self.out_schema, name="facts")
+            res = self.llm.chat_json(SYSTEM, user, out_schema, name="facts")
         except BadModelOutput:
             self.bad_outputs += 1       # counted by the engine; the chunk is skipped, the run continues
             return []

@@ -64,12 +64,15 @@ class PredicateDef(BaseModel):
 class SourceDef(BaseModel):
     format: str                         # json | markdown | text | gitlog
     mapper: str | None = None           # function name in mappers.py
-    s1: bool = False
+    # S1 on this source: false, true (every predicate with s1: true) or a list of predicates. A list keeps the
+    # extractor's prompt small: only those predicates and the classes they use (decision 46).
+    s1: bool | list[str] = False
     doc_entity: str | None = None       # function name returning the document's entity
 
 
 class Schema(BaseModel):
     version: str
+    extends: list[str] = Field(default_factory=list)   # "core" (shipped with Owler) or paths to other schema files
     classes: dict[str, ClassDef]
     predicates: dict[str, PredicateDef]
     sources: dict[str, SourceDef] = Field(default_factory=dict)
@@ -97,6 +100,13 @@ class Schema(BaseModel):
                     vocab_iri(v)
                 except ValueError as e:
                     errs.append(f"class {c}: {e}")
+        for k, s in self.sources.items():
+            if isinstance(s.s1, list):
+                for p in s.s1:
+                    if p not in self.predicates:
+                        errs.append(f"source {k}: s1 predicate {p} undefined")
+                    elif not self.predicates[p].s1:
+                        errs.append(f"source {k}: predicate {p} has s1: false and cannot be extracted")
         for p, d in self.predicates.items():
             for c in d.domains():
                 if c not in self.classes:
@@ -150,8 +160,29 @@ class Schema(BaseModel):
         return re.sub(r"\d+", lambda d: str(int(d.group())), t)
 
 
+CORE_DIR = Path(__file__).parent / "schemas"
+
+
+def _load_raw(path: Path, seen: tuple = ()) -> dict:
+    """Read a schema file and fold in what it extends. The extending file's own names win and keep their order;
+    inherited names are appended after them."""
+    path = path.resolve()
+    if path in seen:
+        raise ValueError(f"schema extends itself: {' -> '.join(map(str, seen + (path,)))}")
+    raw = yaml.safe_load(path.read_text()) or {}
+    for base in raw.get("extends") or []:
+        bp = CORE_DIR / f"{base}.yaml" if "/" not in base and not base.endswith(".yaml") else (path.parent / base)
+        if not bp.exists():
+            raise ValueError(f"{path.name}: extends {base!r}, which is not a shipped schema ({sorted(p.stem for p in CORE_DIR.glob('*.yaml'))}) or a file")
+        b = _load_raw(bp, seen + (path,))
+        for part in ("classes", "predicates"):
+            mine = raw.get(part) or {}
+            raw[part] = {**mine, **{k: v for k, v in (b.get(part) or {}).items() if k not in mine}}
+    return raw
+
+
 def load_schema(path: Path | str) -> Schema:
-    s = Schema.model_validate(yaml.safe_load(Path(path).read_text()))
+    s = Schema.model_validate(_load_raw(Path(path)))
     errs = s.validate_self()
     if errs:
         raise ValueError("invalid schema.yaml: " + "; ".join(errs))
