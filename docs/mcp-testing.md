@@ -29,7 +29,7 @@ For the review tools add `--allow-review` at the end (the store then opens read-
 
 ## 3. What you should see
 
-`/mcp` lists `owler` as connected with **22 tools**:
+`/mcp` lists `owler` as connected with **23 tools**:
 
 | Tool | Use |
 |---|---|
@@ -38,6 +38,7 @@ For the review tools add `--allow-review` at the end (the store then opens read-
 | `owler_evidence(assertion_id, context_chars?, scope?)` | one fact's quotes and anchors, re-verified against the stored source; `context_chars` (e.g. 600) adds the text around the quote, `scope="section"` its whole section, `scope="document"` every section of the source |
 | `owler_lineage(ref, predicate?, with_text?, as_of?)` | the whole `supersedes` chain (newest first) with each node's status, what replaced it and its verified document text, in one call |
 | `owler_sparql(query_text, as_of?, limit?)` | SPARQL over the accepted graph (`o:`, `rdf:`, `rdfs:`, `xsd:`, `prov:`, `dcterms:`, `schema:` prefixes; facts are also `prov:Entity` linked to their quote and source); `SERVICE` is refused |
+| `owler_report(source?, examples?)` | ingestion report: accepted S1 facts with quote and file, refused candidates by reason with examples, hints (schema fit, paraphrased quotes, invented identifiers, low yield) |
 | `owler_check_graph(limit?)` | full-graph SHACL check: conflicts on one-value predicates, missing required predicates, shape breaks. Read-only |
 | `owler_competency()` | runs the domain's competency questions |
 | `owler_proposals(kind?, limit?)` | pending quarantine / merge / schema items |

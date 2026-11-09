@@ -40,7 +40,8 @@ Only `OWLER_*` keys are read from any `.env`, so running Owler inside another pr
 ```bash
 cd ~/some-project
 owler init --domain ~/domains/software     # store in ./.owler, domain saved as an absolute path
-owler ingest docs --kind doc --glob '*.md'
+owler ingest docs --kind doc --glob '*.md' --report report.md   # what was accepted, refused and why
+owler report --source ARCHITECTURE        # the same report later, for the whole store or some files
 ```
 
 ## Test it

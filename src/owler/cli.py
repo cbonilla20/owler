@@ -203,7 +203,8 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
            live: bool = typer.Option(False, help="Bypass the S1 cache"),
            replay_only: bool = typer.Option(False, help="Fail on cache miss; never call a model"),
            no_decision: bool = typer.Option(False, help="Do not load the categorizer"),
-           force: bool = False):
+           force: bool = False,
+           report_to: Path = typer.Option(None, "--report", help="Write an ingestion report (markdown) for these files")):
     """Ingest a file or directory under a frozen schema. Unknowns go to proposals, never to the schema."""
     eng = engine(live, replay_only, decision=not no_decision)
     files = sorted(p for p in path.glob(glob) if p.is_file()) if path.is_dir() else [path]
@@ -214,12 +215,14 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
     except Exception as e:
         fail(f"{type(e).__name__}: {e}")
     warn_limits(results, eng.cfg)
+    _ingest_report(eng, results, report_to)
     emit({"ingested": results, "llm_calls": eng.llm.calls, "llm_cache_hits": eng.llm.hits})
 
 
 @app.command("ingest-git")
 def ingest_git(repo: Path, kind: str = "git_log", live: bool = False, replay_only: bool = False,
-               no_decision: bool = False, force: bool = False):
+               no_decision: bool = False, force: bool = False,
+               report_to: Path = typer.Option(None, "--report", help="Write an ingestion report (markdown) for this log")):
     """Ingest a git repository's commit log."""
     eng = engine(live, replay_only, decision=not no_decision)
     try:
@@ -227,6 +230,7 @@ def ingest_git(repo: Path, kind: str = "git_log", live: bool = False, replay_onl
     except Exception as e:
         fail(f"{type(e).__name__}: {e}")
     warn_limits([result], eng.cfg)
+    _ingest_report(eng, [result], report_to)
     emit(result)
 
 
@@ -274,6 +278,32 @@ def verify():
     """Re-read every source and re-check every evidence quote. Exit 2 if provenance is incomplete."""
     r = query.verify(reader())
     emit(r, EXIT_OK if r["provenance_completeness"] == 1.0 else EXIT_CHECK)
+
+
+@app.command()
+def report(source: list[str] = typer.Option(None, "--source", help="Only sources whose URI contains this (repeatable)"),
+           out: Path = typer.Option(None, "--out", help="Also write the markdown report to this file"),
+           examples: int = typer.Option(5, help="Examples shown per refusal reason")):
+    """What the store accepted and refused, and why: S1 facts with quotes, refusals by reason, hints. Read-only."""
+    from . import report as rep
+    r = rep.build(reader(), examples, source or None)
+    md = rep.to_markdown(r)
+    if out:
+        out.write_text(md)
+        r["written"] = str(out)
+    if State.json:
+        emit(r)
+    close_all()
+    print(md)
+
+
+def _ingest_report(eng: Engine, results: list[dict], path: Path | None) -> None:
+    if path is None:
+        return
+    from . import report as rep
+    ids = [r["source_id"] for r in results if r.get("source_id")]
+    path.write_text(rep.to_markdown(rep.build(eng, source_ids=ids)))
+    print(f"report: {path}", file=sys.stderr)
 
 
 @app.command("check-graph")

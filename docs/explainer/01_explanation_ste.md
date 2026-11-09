@@ -140,7 +140,7 @@ Two examples show why the checks exist:
 ## 5. How people and agents use it
 
 - **CLI.** Every command has `--json`. Exit codes: 0 ok, 1 error, 2 check failed, 3 missing dependency.
-- **MCP.** 22 tools over stdio: search, entity, evidence (with optional source context), lineage (a whole replacement chain with quotes), SPARQL, competency questions, proposals, schema, stats, and `find_<class>` / `get_<class>` made from `schema.yaml`. The server is read-only. `--allow-review` adds three review tools.
+- **MCP.** 23 tools over stdio: search, entity, evidence (with optional source context), lineage (a whole replacement chain with quotes), SPARQL, competency questions, proposals, schema, stats, and `find_<class>` / `get_<class>` made from `schema.yaml`. The server is read-only. `--allow-review` adds three review tools.
 - **Review.** `owler review list|show|accept|reject|reject-all`. A reviewer may override a judgement (low support, non-factual, low triage confidence). A reviewer may not override a hard rule (bad quote, bad domain, conflict). Accepting a schema proposal does not edit `schema.yaml`.
 
 ![review](diagrams/review.svg)

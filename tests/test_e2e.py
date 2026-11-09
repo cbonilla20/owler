@@ -289,6 +289,31 @@ def test_cli_works_from_any_folder(tmp_path, monkeypatch):
     assert not (other / ".owler").exists()
 
 
+def test_ingestion_report_accounts_for_every_candidate(home, tmp_path):
+    """The report a new domain gets after ingest: every accepted S1 fact with its quote and file, every refused
+    candidate under one reason, and the counts agree with the store."""
+    from owler import report
+
+    eng = _open(home, read_only=True)
+    r = report.build(eng, examples=2)
+    n_s1 = eng.conn.execute("SELECT count(*) FROM assertion WHERE origin='s1' AND kind='fact' AND status='accepted' "
+                            "AND retracted_at IS NULL").fetchone()[0]
+    n_obs = eng.conn.execute("SELECT count(*) FROM assertion WHERE origin='s1' AND kind!='fact' AND status='accepted' "
+                             "AND retracted_at IS NULL").fetchone()[0]
+    n_q = eng.conn.execute("SELECT count(*) FROM proposal WHERE kind='quarantine'").fetchone()[0]
+    eng.close()
+    assert len(r["accepted_s1"]) == n_s1 + n_obs and r["totals"]["refused"] == n_q
+    assert sum(g["count"] for g in r["refused_by_reason"]) == n_q
+    assert all(a["quote"] and a["source"] for a in r["accepted_s1"])
+    assert any(g["reason"] == "non_factual" for g in r["refused_by_reason"])          # the gold set routes 15+
+    adr = report.build(_open(home, read_only=True), sources=["adr-0010"])
+    assert adr["scope"]["sources"] == 1 and all(a["source"].startswith("adr-0010") for a in adr["accepted_s1"])
+    out = tmp_path / "report.md"
+    res = CliRunner().invoke(app, ["--home", str(home), "--domain", str(DOMAIN), "report", "--out", str(out)])
+    assert res.exit_code == 0 and out.read_text().startswith("# Owler ingestion report")
+    assert "## Refused, by reason" in out.read_text()
+
+
 @pytest.mark.live
 @pytest.mark.skipif(not os.environ.get("OWLER_E2E_LIVE"), reason="live models: set OWLER_E2E_LIVE=1")
 def test_live_stack_doctor_and_full_run(tmp_path):

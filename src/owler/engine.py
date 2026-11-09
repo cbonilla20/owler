@@ -315,7 +315,11 @@ class Engine:
             cands: list[Candidate] = list(mapper(rec)) if mapper else []
             if spec.s1:
                 before = (self.s1.bad_outputs, self.s1.windows_extra, self.s1.truncated_chunks, self.s1.truncated_chars)
+                calls, hits = self.llm.calls, self.llm.hits
                 cands += self.s1.extract(ch["text"], doc_ref)
+                stats.c["s1_chunks"] += 1
+                stats.c["s1_model_calls"] += self.llm.calls - calls       # live calls (cache hits counted apart)
+                stats.c["s1_cache_hits"] += self.llm.hits - hits
                 after = (self.s1.bad_outputs, self.s1.windows_extra, self.s1.truncated_chunks, self.s1.truncated_chars)
                 for name, b, a in zip(("s1_bad_output", "s1_windows_extra", "s1_truncated_chunks", "s1_truncated_chars"),
                                       before, after):

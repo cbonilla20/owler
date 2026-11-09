@@ -57,6 +57,14 @@ def build_server(eng: Engine, allow_review: bool = False) -> FastMCP:
                       as_of: str | None = None) -> dict:
         return query.lineage(eng, ref, predicate, with_text, as_of)
 
+    @mcp.tool(name="owler_report", description="Ingestion report: model-extracted (S1) facts that were accepted, with "
+                                                "quote and file; refused candidates grouped by reason with examples; "
+                                                "hints on schema fit, paraphrased quotes, invented identifiers, low yield. "
+                                                "`source` filters by URI substring. Read-only.")
+    def owler_report(source: list[str] | None = None, examples: int = 5) -> dict:
+        from . import report as rep
+        return rep.build(eng, examples, source or None)
+
     @mcp.tool(name="owler_check_graph", description="Full-graph SHACL check of the accepted store: one-value "
                                                     "predicates with two values (conflict), missing required predicates, "
                                                     "domain/range breaks. Read-only; reports, never fixes.")
