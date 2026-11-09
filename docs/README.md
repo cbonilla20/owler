@@ -7,7 +7,7 @@
 | `adjudication.md` | rationale | Why the ontology design looks the way it does (council judgement). Sections 1, 2, 4-6 still hold |
 | `mcp-testing.md` | current | How to register the MCP server in Claude Code and what to expect |
 | `design-patterns-review.md` | current | Verdicts on the design-pattern ideas; adopted ones are decisions 22-24 |
-| `explainer/` | current | Technical explainer: page (`index.html`), STE text, decisions and objections, diagram sources. Rebuild: `python3 docs/explainer/diagrams/make_diagrams.py && python3 docs/explainer/build_page.py` |
+| `explainer/` | current | Technical explainer: page (`owler.html`), STE text, decisions and objections, diagram sources. Rebuild: `python3 docs/explainer/diagrams/make_diagrams.py && python3 docs/explainer/build_page.py` |
 | `references.md` | reading list | Papers and systems tied to decisions. Unverified |
 | `reviews/` | current | Code reviews; status of each finding is tracked inside the file |
 | `archive/` | **not current** | Superseded discussions and raw council output. History only |

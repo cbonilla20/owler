@@ -1,7 +1,7 @@
 # owler
 
 ## Purpose
-Local-first, evidence-grounded ontology engine. Structured data (issues, commits) and prose (ADRs) become **assertions with provenance**: every fact points at a verbatim quote in a content-addressed source. A coding agent drafts the schema and mappers; the engine ingests under a frozen schema, and unknowns go to a proposal queue instead of changing the schema. Humans and agents share one surface: CLI (`--json`) and MCP.
+An ontology engine and harness that pairs a coding agent with a deterministic engine to turn raw project artifacts into an evidence-grounded knowledge graph—without semantic drift. The agent drafts the schema and mappers; the engine ingests, validates, and stores the facts. Developers and AI agents query the graph via CLI or MCP, with every answer anchored to a verifiable, verbatim quote.
 
 ## Architecture
 Three extraction stages feed one gate and one store:

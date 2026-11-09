@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="owler-logo-title owler-logo-desc">
+<title id="owler-logo-title">Owler logo</title>
+<desc id="owler-logo-desc">A symmetric owl head built from interconnected knowledge-graph nodes and thin edges, with two concentric amber eyes.</desc>
+<rect width="512" height="512" rx="96" fill="#0F172A"/>
+<g fill="none">
+<line x1="204" y1="140" x2="186" y2="248" stroke="#06B6D4" stroke-width="2" stroke-linecap="round"/>
+<line x1="88" y1="236" x2="186" y2="248" stroke="#06B6D4" stroke-width="2" stroke-linecap="round"/>
+<line x1="148" y1="388" x2="256" y2="292" stroke="#06B6D4" stroke-width="2" stroke-linecap="round"/>
+<line x1="186" y1="248" x2="256" y2="292" stroke="#06B6D4" stroke-width="2" stroke-linecap="round"/>
+<line x1="308" y1="140" x2="326" y2="248" stroke="#06B6D4" stroke-width="2" stroke-linecap="round"/>
+<line x1="424" y1="236" x2="326" y2="248" stroke="#06B6D4" stroke-width="2" stroke-linecap="round"/>
+<line x1="364" y1="388" x2="256" y2="292" stroke="#06B6D4" stroke-width="2" stroke-linecap="round"/>
+<line x1="326" y1="248" x2="256" y2="292" stroke="#06B6D4" stroke-width="2" stroke-linecap="round"/>
+<line x1="186" y1="248" x2="326" y2="248" stroke="#06B6D4" stroke-width="2" stroke-linecap="round"/>
+<line x1="256" y1="292" x2="256" y2="344" stroke="#06B6D4" stroke-width="2" stroke-linecap="round"/>
+<line x1="256" y1="344" x2="256" y2="452" stroke="#06B6D4" stroke-width="2" stroke-linecap="round"/>
+<line x1="136" y1="84" x2="204" y2="140" stroke="#06B6D4" stroke-width="5" stroke-linecap="round"/>
+<line x1="204" y1="140" x2="256" y2="128" stroke="#06B6D4" stroke-width="5" stroke-linecap="round"/>
+<line x1="136" y1="84" x2="88" y2="236" stroke="#06B6D4" stroke-width="5" stroke-linecap="round"/>
+<line x1="88" y1="236" x2="148" y2="388" stroke="#06B6D4" stroke-width="5" stroke-linecap="round"/>
+<line x1="148" y1="388" x2="256" y2="452" stroke="#06B6D4" stroke-width="5" stroke-linecap="round"/>
+<line x1="376" y1="84" x2="308" y2="140" stroke="#06B6D4" stroke-width="5" stroke-linecap="round"/>
+<line x1="308" y1="140" x2="256" y2="128" stroke="#06B6D4" stroke-width="5" stroke-linecap="round"/>
+<line x1="376" y1="84" x2="424" y2="236" stroke="#06B6D4" stroke-width="5" stroke-linecap="round"/>
+<line x1="424" y1="236" x2="364" y2="388" stroke="#06B6D4" stroke-width="5" stroke-linecap="round"/>
+<line x1="364" y1="388" x2="256" y2="452" stroke="#06B6D4" stroke-width="5" stroke-linecap="round"/>
+<circle cx="186" cy="248" r="54" fill="#0F172A" stroke="#F59E0B" stroke-width="5"/>
+<circle cx="186" cy="248" r="36" stroke="#F59E0B" stroke-width="3"/>
+<circle cx="186" cy="248" r="19" stroke="#F59E0B" stroke-width="2.5"/>
+<circle cx="186" cy="248" r="7" fill="#F59E0B" stroke="none"/>
+<circle cx="326" cy="248" r="54" fill="#0F172A" stroke="#F59E0B" stroke-width="5"/>
+<circle cx="326" cy="248" r="36" stroke="#F59E0B" stroke-width="3"/>
+<circle cx="326" cy="248" r="19" stroke="#F59E0B" stroke-width="2.5"/>
+<circle cx="326" cy="248" r="7" fill="#F59E0B" stroke="none"/>
+<circle cx="136" cy="84" r="9" fill="#0F172A" stroke="#06B6D4" stroke-width="3.5"/>
+<circle cx="204" cy="140" r="9" fill="#0F172A" stroke="#06B6D4" stroke-width="3.5"/>
+<circle cx="88" cy="236" r="9" fill="#0F172A" stroke="#06B6D4" stroke-width="3.5"/>
+<circle cx="148" cy="388" r="9" fill="#0F172A" stroke="#06B6D4" stroke-width="3.5"/>
+<circle cx="376" cy="84" r="9" fill="#0F172A" stroke="#06B6D4" stroke-width="3.5"/>
+<circle cx="308" cy="140" r="9" fill="#0F172A" stroke="#06B6D4" stroke-width="3.5"/>
+<circle cx="424" cy="236" r="9" fill="#0F172A" stroke="#06B6D4" stroke-width="3.5"/>
+<circle cx="364" cy="388" r="9" fill="#0F172A" stroke="#06B6D4" stroke-width="3.5"/>
+<circle cx="256" cy="128" r="9" fill="#0F172A" stroke="#06B6D4" stroke-width="3.5"/>
+<circle cx="256" cy="452" r="9" fill="#0F172A" stroke="#06B6D4" stroke-width="3.5"/>
+<circle cx="256" cy="344" r="9" fill="#0F172A" stroke="#06B6D4" stroke-width="3.5"/>
+<circle cx="256" cy="292" r="14" fill="#06B6D4" stroke="#0F172A" stroke-width="3"/>
+<circle cx="256" cy="292" r="5" fill="#0F172A"/>
+</g></svg>

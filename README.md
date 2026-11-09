@@ -1,9 +1,10 @@
+<p align="center"><img src="assets/brand/owler-logo.svg" width="140" alt="Owler logo: an owl head made of graph nodes"></p>
+
 # Owler
 
-Local-first, evidence-grounded ontology engine. Structured data (issues, commits) and prose (ADRs) both become
-**assertions with provenance**; every fact points at a verbatim quote in a content-addressed source. A coding agent
-(Claude Code) drafts the schema and mappers; the engine ingests under a frozen schema, and unknowns go to a
-proposal queue instead of changing the schema. Humans and agents use the same surface: **CLI (`--json`) and MCP**.
+An ontology engine and harness that pairs a coding agent with a deterministic engine to turn raw project artifacts into an evidence-grounded knowledge graph—without semantic drift. The agent drafts the schema and mappers; the engine ingests, validates, and stores the facts. Developers and AI agents query the graph via CLI or MCP, with every answer anchored to a verifiable, verbatim quote.
+
+It is built from four layers: the **harness** (CLI, MCP, review loop, `doctor`, `models.yaml`), the **engine** (S0 mappers, S1 extraction, filter chain, gate, DuckDB store), a **domain** (`schema.yaml` + `mappers.py`), and **test assets** (`examples/software-gold50`, the golden dataset used to measure all of it).
 
 ```
 S0 mappers (deterministic) ─┐
