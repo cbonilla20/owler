@@ -33,6 +33,10 @@ class Config:
     decision_trust_remote_code: bool = False   # the Sol model ships its own modeling code; opt-in per engine
     decision_device: str = "auto"         # auto = mps when available, else cpu
     thresholds: Thresholds = field(default_factory=Thresholds)
+    # Input limits. Text past a limit is never dropped silently: it is windowed or counted and reported per run.
+    s1_max_chars: int = 3500              # characters of one chunk sent to the S1 extractor per call
+    s1_overflow: str = "window"           # "window" = overlapping windows, nothing lost | "truncate" = head only
+    triage_max_chars: int = 2000          # characters of an issue sent to the triage classifier (head only)
     roles: dict = field(default_factory=dict)   # role -> engine name, filled from models.yaml (informational)
     overrides: dict = field(default_factory=dict)   # explicit `owler init --flag` values; they beat models.yaml
 
@@ -83,6 +87,10 @@ class Config:
             setattr(self, k, v)
         if self.llm_json not in ("schema", "free"):
             raise ValueError(f"llm_json must be 'schema' or 'free', got {self.llm_json!r}")
+        if self.s1_overflow not in ("window", "truncate"):
+            raise ValueError(f"s1_overflow must be 'window' or 'truncate', got {self.s1_overflow!r}")
+        if self.s1_max_chars < 500 or self.triage_max_chars < 200:
+            raise ValueError("s1_max_chars must be >= 500 and triage_max_chars >= 200")
 
     @property
     def llm_key(self) -> str | None:

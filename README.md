@@ -79,6 +79,9 @@ offline replay (`s1_cache.jsonl`, hashing embeddings) reproduces the same number
 One annotator, one run per model. Floors in `gold.yaml` are regression guards, not quality claims.
 
 ## Known limitations
+- Input limits (`config.json` or `owler init` flags): `s1_max_chars` (3500) per S1 call, `s1_overflow` = `window`
+  (default: long chunks go in overlapping windows, nothing dropped) or `truncate`; `triage_max_chars` (2000, head only).
+  Every cut is counted in the ingest stats (`s1_truncated_*`, `s1_windows_extra`, `triage_truncated*`) and warned on stderr.
 - S1 recall is low with a 2B generator; the gate protects precision, not recall.
 - The quote chosen by S1 can be a nearby sentence that does not itself state the fact; the categorizer checks the
   fact against the whole chunk plus document title. Evidence-sentence selection is not verified.

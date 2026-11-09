@@ -73,7 +73,7 @@ class Engine:
         self.resolver = Resolver(self.conn, cfg, self.schema, self.embedder)
         self.gate = Gate(self.schema, self.conn, cfg.domain)
         self.llm = LLM(cfg, self.conn, live=live, replay_only=replay_only)
-        self.s1 = S1Extractor(self.llm, self.schema)
+        self.s1 = S1Extractor(self.llm, self.schema, max_chars=cfg.s1_max_chars, overflow=cfg.s1_overflow)
         # decision=False means "no categorizer at all", also in replay mode (where the cache would otherwise stand in)
         inner = categorizer if (decision and categorizer and categorizer.available) else None
         self.categorizer: Categorizer = (CachingCategorizer(inner, self.conn, live=live, replay_only=replay_only)
@@ -267,7 +267,11 @@ class Engine:
             if t:
                 stats.c["triage_skipped"] += 1
             return
-        ans = self.categorizer.decide(text[:2000], {"t": {"type": "choice", "instructions": t["question"],
+        limit = self.cfg.triage_max_chars
+        if len(text) > limit:
+            stats.c["triage_truncated"] += 1
+            stats.c["triage_truncated_chars"] += len(text) - limit
+        ans = self.categorizer.decide(text[:limit], {"t": {"type": "choice", "instructions": t["question"],
                                                          "criteria": t["options"]}})["t"]
         label, p = ans["choice"], float(ans["probabilities"][ans["choice"]])
         cand = Candidate(ref, t["predicate"], label, quote=text[:300], origin="s1", kind="observation",
@@ -305,9 +309,13 @@ class Engine:
                          data=json.loads(ch["text"]) if spec.format in ("json", "csv") else None)
             cands: list[Candidate] = list(mapper(rec)) if mapper else []
             if spec.s1:
-                bad0 = self.s1.bad_outputs
+                before = (self.s1.bad_outputs, self.s1.windows_extra, self.s1.truncated_chunks, self.s1.truncated_chars)
                 cands += self.s1.extract(ch["text"], doc_ref)
-                stats.c["s1_bad_output"] += self.s1.bad_outputs - bad0
+                after = (self.s1.bad_outputs, self.s1.windows_extra, self.s1.truncated_chunks, self.s1.truncated_chars)
+                for name, b, a in zip(("s1_bad_output", "s1_windows_extra", "s1_truncated_chunks", "s1_truncated_chars"),
+                                      before, after):
+                    if a > b:
+                        stats.c[name] += a - b
             subjects = {}
             self.support_batch(ch["text"], cands)
             for c in cands:

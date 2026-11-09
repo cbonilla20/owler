@@ -50,10 +50,33 @@ def output_schema(schema: Schema) -> dict:
             "required": ["facts"], "additionalProperties": False}
 
 
+def windows(text: str, size: int) -> list[str]:
+    """Split text longer than `size` into overlapping windows, cutting at a line or sentence end when one is near.
+    The overlap (a fifth of the window, at most 500 chars) keeps a fact that straddles a cut inside one window."""
+    if len(text) <= size:
+        return [text]
+    overlap = min(500, size // 5)
+    out, start = [], 0
+    while start < len(text):
+        end = min(len(text), start + size)
+        if end < len(text):
+            cut = max(text.rfind("\n", start + size // 2, end), text.rfind(". ", start + size // 2, end))
+            end = cut + 1 if cut > 0 else end
+        out.append(text[start:end])
+        if end >= len(text):
+            break
+        start = max(end - overlap, start + 1)
+    return out
+
+
 class S1Extractor:
-    def __init__(self, llm: LLM, schema: Schema):
+    def __init__(self, llm: LLM, schema: Schema, max_chars: int = 3500, overflow: str = "window"):
         self.llm, self.schema = llm, schema
+        self.max_chars, self.overflow = max_chars, overflow
         self.bad_outputs = 0
+        self.windows_extra = 0          # extra model calls caused by windowing long chunks
+        self.truncated_chunks = 0       # chunks cut by overflow="truncate"
+        self.truncated_chars = 0        # characters the model never saw
         self.card = schema_card(schema)
         self.out_schema = output_schema(schema)
         self.has_preds = bool(self.out_schema["properties"]["facts"]["items"]["properties"]["predicate"]["enum"])
@@ -61,8 +84,27 @@ class S1Extractor:
     def extract(self, text: str, doc_entity: Ref | None) -> list[Candidate]:
         if not self.has_preds or not text.strip():
             return []
+        if len(text) <= self.max_chars:
+            parts = [text]              # the common case: prompt identical to earlier versions, caches stay valid
+        elif self.overflow == "truncate":
+            parts = [text[:self.max_chars]]
+            self.truncated_chunks += 1
+            self.truncated_chars += len(text) - self.max_chars
+        else:
+            parts = windows(text, self.max_chars)
+            self.windows_extra += len(parts) - 1
+        cands, seen = [], set()
+        for part in parts:
+            for c in self._extract_one(part, doc_entity):
+                k = (c.subject.cls, c.subject.key or c.subject.label, c.predicate, str(c.object), c.quote)
+                if k not in seen:       # overlapping windows can return the same fact twice
+                    seen.add(k)
+                    cands.append(c)
+        return cands
+
+    def _extract_one(self, text: str, doc_entity: Ref | None) -> list[Candidate]:
         doc = f"This document is about {doc_entity.cls} {doc_entity.display}.\n" if doc_entity else ""
-        user = f"{self.card}\n\n{doc}Text:\n{text[:3500]}"
+        user = f"{self.card}\n\n{doc}Text:\n{text}"
         try:
             res = self.llm.chat_json(SYSTEM, user, self.out_schema, name="facts")
         except BadModelOutput:

@@ -92,6 +92,23 @@ def default_domain() -> Path:
     return State.domain or (Path(os.environ["OWLER_DOMAIN"]) if os.environ.get("OWLER_DOMAIN") else DEFAULT_DOMAIN)
 
 
+def warn_limits(results: list[dict], cfg: Config) -> None:
+    """Text the models did not see is reported on stderr (JSON output keeps the counters per file)."""
+    tot = {k: sum(r.get(k, 0) for r in results) for k in
+           ("s1_truncated_chunks", "s1_truncated_chars", "s1_windows_extra", "triage_truncated", "triage_truncated_chars")}
+    if tot["s1_truncated_chunks"]:
+        print(f"warning: {tot['s1_truncated_chunks']} chunk(s) longer than s1_max_chars={cfg.s1_max_chars} were cut "
+              f"(s1_overflow=truncate); the extractor never saw {tot['s1_truncated_chars']} chars. "
+              "Use `owler init --s1-overflow window` or raise --s1-max-chars.", file=sys.stderr)
+    if tot["s1_windows_extra"]:
+        print(f"note: long chunks were split into windows of {cfg.s1_max_chars} chars "
+              f"({tot['s1_windows_extra']} extra model calls); nothing was dropped.", file=sys.stderr)
+    if tot["triage_truncated"]:
+        print(f"warning: triage read only the first triage_max_chars={cfg.triage_max_chars} chars of "
+              f"{tot['triage_truncated']} record(s) ({tot['triage_truncated_chars']} chars unseen). "
+              "Raise it with `owler init --triage-max-chars N`.", file=sys.stderr)
+
+
 def load_cfg() -> Config:
     saved = (State.home / "config.json").exists()
     # precedence: --domain flag > domain saved by `owler init` > OWLER_DOMAIN > default
@@ -124,7 +141,10 @@ def init(domain: Path = typer.Option(..., "--domain"),
          embed_model: str = typer.Option(None), embed_dim: int = typer.Option(None),
          llm_model: str = typer.Option(None, help="Override the s1_extractor model from models.yaml"),
          llm_base_url: str = typer.Option(None),
-         decision_model: str = typer.Option("", help="Path to Decision-2.0-Sol-2B, or 'none'")):
+         decision_model: str = typer.Option("", help="Path to Decision-2.0-Sol-2B, or 'none'"),
+         s1_max_chars: int = typer.Option(None, help="Chars of a chunk per S1 call (default 3500)"),
+         s1_overflow: str = typer.Option(None, help="Longer chunks: window (default, nothing lost) | truncate"),
+         triage_max_chars: int = typer.Option(None, help="Chars of a record the triage classifier reads (default 2000)")):
     """Create the state dir and config. Models come from models.yaml; flags here are explicit overrides.
     The LLM key comes from OWLER_LLM_KEY, never from disk."""
     cfg = Config.load(State.home, domain)
@@ -137,6 +157,13 @@ def init(domain: Path = typer.Option(..., "--domain"),
         if v is not None or k == "decision_model":
             cfg.overrides[k] = v
             setattr(cfg, k, v)
+    for k, v in {"s1_max_chars": s1_max_chars, "s1_overflow": s1_overflow, "triage_max_chars": triage_max_chars}.items():
+        if v is not None:
+            setattr(cfg, k, v)          # plain config fields: saved in config.json, not derived from models.yaml
+    try:
+        cfg.apply_models()              # validates the limits
+    except ValueError as e:
+        fail(str(e))
     cfg.save()
     eng = Engine(cfg)
     _OPEN.append(eng)
@@ -193,6 +220,7 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
             results.append({"file": str(f), **eng.ingest_file(f, kind, force)})
     except Exception as e:
         fail(f"{type(e).__name__}: {e}")
+    warn_limits(results, eng.cfg)
     emit({"ingested": results, "llm_calls": eng.llm.calls, "llm_cache_hits": eng.llm.hits})
 
 
@@ -205,6 +233,7 @@ def ingest_git(repo: Path, kind: str = "git_log", live: bool = False, replay_onl
         result = eng.ingest_git(repo, kind, force)
     except Exception as e:
         fail(f"{type(e).__name__}: {e}")
+    warn_limits([result], eng.cfg)
     emit(result)
 
 
@@ -468,7 +497,8 @@ def demo(offline: bool = typer.Option(False, help="Hash embeddings + recorded mo
                 [("adr", p) for p in sorted((data / "adr").glob("*.md"))]:
             r = eng.ingest_file(f, kind)
             runs.append({"file": f.name, "accepted": r.get("accepted", 0), "quarantined": r.get("quarantined", 0),
-                         "seconds": r.get("seconds")})
+                         "seconds": r.get("seconds"), **{k: v for k, v in r.items() if "truncated" in k or "windows" in k}})
+        warn_limits(runs, cfg)
         res = run_eval(eng, domain / "gold.yaml")
         adr7 = query.entity_view(eng, "ADR-7", "Decision")
         out = {"home": str(home), "runs": runs, "stats": query.stats(eng), "eval": res,
