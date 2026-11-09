@@ -1,40 +1,46 @@
-# Owler: references to follow up
+# Owler: references
 
-> Reading list, not part of the running system. Nothing here has been opened or verified.
+> Reading list tied to decisions. **Checked on 2026-11-08** against the live page (ACL Anthology, arXiv, Crossref, GitHub, ACM via search) and, for code use, against `src/`.
+> "Checked" means the item exists and its page or abstract says what the row claims. It does not mean the full paper was read.
 
-Only items tied to a decision in `adjudication.md`. The four "top 10 papers/repos" lists from the first council round are intentionally not carried over.
+Only items tied to a decision in `decisions.md` or `adjudication.md`. D1 (S1 typicality: Gärdenfors' Conceptual Spaces, k-NN density, SVDD) is still an open question in `open-questions.md`, so those items are left out until it is decided.
 
-**Verification status.** Every item below was cited by a council answer. I have not opened any of them. Read each before relying on it. Descriptions are the council's, not mine.
+## 1. Standards the code uses
 
-| Decision it informs | Item | Source in council files | What to check |
+| Item | Decision | Status | How Owler uses it |
 |---|---|---|---|
-| D2/D6: deterministic mapping first; relational-to-ontology evaluation | BURR, benchmark for ontology learning from relational databases (54 scenarios, mapping-based metric) | meta answers (B, Qwen) | Does the mapping-based metric suit our tabular-artifact mapping? |
-| Metric: CQ coverage; CQ regression for schema proposals | CQ4OE benchmark, competency-question-based ontology evaluation: https://oeg-upm.github.io/cq4oe-benchmark/ | meta answer (B) | How CQs are formalised (SPARQL/SHACL) and scored |
-| Metric: CQ coverage | Bench4KE, automated competency-question generation benchmark | meta answer (Gemini) | Whether to generate CQs automatically for our 25 |
-| Gate after extraction (S2 checks S1 output) | EMNLP paper on correcting ontology violations after extraction: https://aclanthology.org/2026.emnlp-main.595/ | fup-1 answer (B) | Confirm it exists and says this; B's date and wording are unverified |
-| Schema-constrained extraction; post-extraction correction | https://aclanthology.org/2026.aacl-long.252/ | meta answers | Identify the paper; relevance unknown |
-| Structural/pitfall metrics (optional, secondary) | OOPS! (pitfall scanner), OntoQA, OQuaRE; Burton-Jones et al. semiotic metrics suite; quality dimensions survey https://link.springer.com/chapter/10.1007/978-3-030-86970-0_23 | meta answers (Gemini, Grok) | Which, if any, are cheap to run on a ~15-class schema |
-| Metric: reuse of existing vocabularies (D6 seed schema) | WiseOWL: https://arxiv.org/html/2604.12025v1 | meta answer (Grok) | Whether its descriptiveness metrics apply to our seed schema |
-| D1: S1 as soft class regions | Gärdenfors, Conceptual Spaces; the dual-process ontology work D drew on | fup-1 answer (D) | D gave no citation. Find the actual paper before deciding on any prototype model |
-| D4/typicality estimator | k-NN density / SVDD for novelty detection (general ML literature) | critique, not council | Pick one standard reference if D-4 favours it |
-| Provenance primitive | W3C PROV-O, the PROV Primer | fup-1 answer (B) | Standard; used as vocabulary only |
-| Constraint gate | W3C SHACL Recommendation | all answers | Standard; check the SHACL-SPARQL part if cross-entity constraints are needed |
-| Tabular mapping | W3C R2RML / Direct Mapping | cost answers (F) | Whether a hand-written mapper is simpler than R2RML for our sources |
+| W3C SHACL Recommendation | 6, 8 (delta gate, shapes compiled from `schema.yaml`) | **Used** | `pyshacl` validates each candidate and its 1-hop neighbourhood (`src/owler/s2.py`), and the evaluator reuses it (`evaluate.py`). |
+| RDF / RDFS via `rdflib` | 5, adjudication D3 (no OWL-DL) | **Used** | Graph projection for SPARQL; `rdfs:subClassOf` triples go into every delta so `sh:class` honours the hierarchy (`schema.py`). |
+| W3C PROV-O, schema.org, Dublin Core | adjudication D6 (seed schema should reuse them) | **Not used** | The schema uses its own namespace `https://owler.dev/o/` and defines every class itself. Provenance is in the `evidence` table (quote, anchor, `context_hash`), not in PROV terms. The D6 refinement is not implemented. |
+| W3C R2RML / Direct Mapping | 7 (mappers are Python functions) | **Not used, by decision** | S0 mappers are plain Python (`<domain>/mappers.py`). R2RML is the alternative that was not chosen. |
+
+## 2. Papers
+
+| Decision it informs | Item | Status | What it actually says |
+|---|---|---|---|
+| D2 (deterministic S0 before S1), 7 | **Burr: A Benchmark for Ontology Learning from Relational Databases.** Laskowski, Hladik, Portisch, Panse, Naumann. Proc. ACM Manag. Data 3(6), art. 305, Dec 2025 (SIGMOD 2026). https://dl.acm.org/doi/10.1145/3769770 | **Checked** (abstract and a secondary summary) | 54 scenarios, mapping-based F1 for classes, relations, attributes. Compares rule-based systems, an LLM system and three LLMs with four prompting strategies. The RIGOR paper (arXiv 2506.01232) summarises the result: LLM methods are below rule-based ones on mapping precision and recall. **Supports** decision D2: rules for structured data, the model only for prose. |
+| 6 (gate after extraction), 18 (support check) | **Ontology-Guided Knowledge Graph Construction from Structured Metadata and Climate Science Publications.** Acharya, Zhang, Dragut, Latecki. AACL-IJCNLP 2026, pp. 5615–5642. https://aclanthology.org/2026.aacl-long.252/ | **Checked** (abstract) | The closest published analogue to Owler's pipeline: an LLM extracts triples **with textual evidence**, then multistage agents check ontology conformance and entity linking. 98.96% of 23,327 validated triples were judged correct; LLM-vs-human κ 0.64–0.70. Differences: they use an LLM as the verifier; Owler's gate is deterministic (SHACL) and only the support check uses a model. |
+| 6 (gate after extraction) | ~~EMNLP paper on correcting ontology violations after extraction~~ https://aclanthology.org/2026.emnlp-main.595/ | **Wrong citation** | That ID is *OntologyBench: Can Dense Retrieval Satisfy Structured Biomedical Constraints?* (Zhang, Wasserman, Zhu), a biomedical retrieval benchmark. It says nothing about correcting extraction output. Do not cite it for the gate. Use the AACL paper above instead. |
+| Metric: competency-question coverage (gold `cqs.yaml`), D4 regression | **CQ4OE**, benchmark for LLM-assisted ontology generation from CQs. Ontology Engineering Group, UPM. https://oeg-upm.github.io/cq4oe-benchmark/ (Zenodo 10.5281/zenodo.20080309) | **Checked** | Tasks CQ2Term and CQ2Onto; CQs are natural language annotated with explicit/implicit/derived terms; one score dimension is `CQCoverage`. **Differs from Owler:** they score a generated *ontology*; Owler formalises each CQ as a SPARQL query and checks that the *store* answers it. Same idea, different object. |
+| Metric: CQ coverage (automatic CQ generation) | **Bench4KE: Benchmarking Automated Competency Question Generation.** Ciancarini, Lippolis, Nuzzolese, Presutti, Ragagni. ESWC 2026 (LNCS). https://arxiv.org/abs/2505.24554, code https://github.com/fossr-project/ontogenia-cini | **Checked** | Gold CQs from 17 ontology projects, similarity metrics, 6 LLM CQ generators compared. Relevant only if Owler generates CQs automatically; today the 25 CQs are hand-written. |
+| D6 (seed schema reuse) | **WiseOWL: A Methodology for Evaluating Ontological Descriptiveness and Semantic Correctness for Ontology Reuse and Ontology Recommendations.** Dalal, Baloch, Lin, Masci, Jagodnik, Kucuk McGinty. arXiv 2604.12025, Apr 2026 | **Checked, claim corrected** | It does **not** measure vocabulary reuse. It scores one ontology on documentation coverage, label-definition alignment (embeddings), interconnectedness and hierarchy balance, to help choose an ontology to reuse. Weak link to D6. |
+| Structural metrics (optional, not adopted) | **Analysis of Ontology Quality Dimensions, Criteria and Metrics.** Wilson, Goonetillake, Indika, Ginige. ICCSA 2021, LNCS. DOI 10.1007/978-3-030-86970-0_23 | **Checked** (Crossref metadata) | A survey of quality dimensions. OOPS!, OntoQA, OQuaRE and Burton-Jones' semiotic suite were cited with it; they are well known but **not checked** here, because no decision uses structural metrics. |
+
+## 3. Reference systems
+
+| Decision it informs | Item | Status | What it shows |
+|---|---|---|---|
+| 9 (entity-matching thresholds), D4 (propose-only) | **AWS Context Ontology Accelerator**, Apache-2.0. https://github.com/aws/context-ontology-accelerator (read `external-docs/content/ontologies.md`) | **Checked** in the repo docs | Strategies `table_to_ontology` (OWL + R2RML) and `unstructured_lexical_graph` (OWL + SKOS). Grounding `STANDARD`: exact name, then embedding score — `exact` ≥ 0.95, `high_confidence` ≥ 0.80 (configurable), `ambiguous` ≥ 0.50, else novel. `ENHANCED` (default) adds an LLM reranker that rejects same-name-different-meaning matches. Every induction is a **pending proposal** a person accepts. Our decision 9 uses the same 0.95 / 0.80 cut points. |
+| Differentiator claim | Same repo, `bridge_to_tables` strategy | **Checked — corrects our earlier note** | AWS **does** link documents and tables: the bridge copies meaning found in documents onto table and column definitions, as a pending proposal. Our earlier note ("neither links both") was wrong. What still differs: the AWS bridge works on the schema (class and column definitions); Owler stores individual facts, each with a verbatim quote, anchor and time columns. No per-assertion provenance was seen in the AWS docs. |
+| 10 (MCP tools), CQ metric | **NVIDIA Auto Ontology**, Apache-2.0. https://github.com/NVIDIA/auto-ontology | **Checked** (README) | Ontology drafted from SQL metadata and sampled values; people certify names, descriptions and SQL attributes. Read-only MCP tools including `check_answerable`. PostgreSQL 17 + pgvector. Four model roles (`REASONING`, `NON_REASONING`, `EMBED`, `RERANK`). No results on the page; evaluation lives in a separate BIRD text-to-SQL repo. Tabular only: no document extraction. |
+
+## 4. What changed after checking
+
+1. The gate citation was wrong (EMNLP 595). The AACL 252 paper is the real, and closer, related work.
+2. Decision D6 says the seed schema reuses PROV-O, schema.org and Dublin Core terms. The code does not. Either implement it (map classes and `evidence` to `prov:` / `dcterms:` in the SPARQL projection) or record a decision that drops it.
+3. "Owler links documents and tables; AWS does not" is false. The defensible claim is narrower: per-fact evidence (quote + anchor + time) from both sources in one store.
+4. WiseOWL is about choosing an ontology, not measuring reuse.
 
 ## Not to chase (quarantined in `adjudication.md`)
 
 EvoOntology, Large Ontology Models, ontology-as-kernel, Neo4j Ontology Graph Spec, the "178-paper neuro-symbolic survey", BIKG/Skywise as production evidence. Chase one only if a decision starts to depend on it.
-
----
-
-## Added 2026-11-08: reference systems missing from the council research
-
-The user pointed out that neither of these appeared in any council answer. Both are Apache-2.0 enterprise systems and are the closest public analogues to what Owler should grow into. Read the AWS docs directly (`external-docs/content/` in its repo). The NVIDIA description comes from a fetch-tool summary of its README and still needs a direct read.
-
-| Decision it informs | Item | What it shows / what to check |
-|---|---|---|
-| D2, D6: alignment, propose-only | AWS Context Ontology Accelerator: https://github.com/aws/context-ontology-accelerator (docs site https://aws.github.io/context-ontology-accelerator/; the `#/ontologies` page is client-rendered, so read `external-docs/content/ontologies.md`) | Two induction strategies: `table_to_ontology` (OWL + R2RML) and `unstructured_lexical_graph` (OWL + SKOS, flat classes, no mappings). Proposals are reviewed and accepted by a human. Grounding modes `NONE`/`STANDARD`/`ENHANCED`: exact name match, then embedding score (>= 0.95 exact, >= 0.80 high confidence, >= 0.50 ambiguous), then an LLM reranker that rejects same-name-different-meaning matches (example: Dublin Core "Policy" vs insurance "policy"). Close to our alignment flow (exact key, top-k embeddings, LLM tie-break); its thresholds are a starting point to compare against ours. |
-| D-11 distribution | Same repo | Namespaces with role-based access, Cedar policies, Smithy API contracts, Neptune graph, Ontop virtual knowledge graph, HermiT/ELK reasoners, MCP server, Java 17+ required. Note: it uses DL reasoners, which our D3 verdict excludes for the MVP. Revisit at scale. Check: whether it keeps assertion-level provenance (not seen). |
-| D2, metrics, agent access | NVIDIA Auto Ontology: https://github.com/NVIDIA/auto-ontology | Ontology induced from SQL metadata and sample values only (tabular); humans certify terms; read-only MCP tools (FastMCP); `check_answerable` tells the agent when the ontology cannot answer; Postgres + pgvector; four model roles (reasoning, non-reasoning, embedding, rerank) through OpenAI-compatible endpoints; evaluation points to a separate text-to-SQL benchmark repo (ontology-sql-eval, BIRD) with no numbers on the page. Maps to our CQ coverage metric and to a possible "unanswerable" signal. Check against the repo directly. |
-
-Observation: both build from tabular metadata or from documents separately; neither page showed a unified assertion-with-evidence model across both, which is what Owler's bridge is for. Confirm before claiming this as a differentiator.
