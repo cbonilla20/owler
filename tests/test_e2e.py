@@ -497,6 +497,13 @@ def test_diagram_and_tree_blocks_are_parsed_not_guessed(tmp_path):
     assert got == want, got ^ want
     assert not any(p == "dependsOn" and "search" in s for s, p, o in got)        # no sibling "dependencies"
     assert r["block_facts"] == len(want) and query.verify(eng)["provenance_completeness"] == 1.0
+    eng.ingest_bytes(DIAGRAM_DOC.replace("\n", "\r\n").encode(), "file:arch-crlf.md", "doc")   # Windows line endings
+    assert len(eng.conn.execute("SELECT DISTINCT a.subject, a.predicate, a.object FROM assertion a "
+                                "WHERE a.origin='s0'").fetchall()) == len(want)    # same facts, found again
+    from owler.sources import chunk_blob
+    long_doc = "# T\n\n```mermaid\nflowchart LR\n" + "".join(f"    n{i} --> n{i + 1}\n\n# note {i}\n" for i in range(200)) + "```\n"
+    chunks = chunk_blob("markdown", long_doc)                  # long, with blank lines and '#' lines inside
+    assert all(c.count("```") % 2 == 0 for c, _ in chunks) and sum("```mermaid" in c for c, _ in chunks) == 1
     (tmp_path / "bad.yaml").write_text("version: x\nclasses: {}\npredicates: {}\nsources: {d: {format: markdown, blocks: true}}\n")
     from owler.schema import load_schema
     with pytest.raises(ValueError, match="blocks: true needs"):

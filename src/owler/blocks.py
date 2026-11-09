@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-FENCE = re.compile(r"^(?P<fence>```|~~~)[ \t]*(?P<lang>[\w-]*)[^\n]*\n(?P<body>.*?)^(?P=fence)[ \t]*$", re.M | re.S)
+FENCE = re.compile(r"^(?P<fence>```|~~~)[ \t]*(?P<lang>[\w-]*)[^\n]*\n(?P<body>.*?)^(?P=fence)[ \t]*\r?$", re.M | re.S)
 _TREE = re.compile(r"[├└]──")
 _ARROW = re.compile(r"\s*(?:-->|==>|-\.->|-\.\s*\"[^\"]*\"\s*\.->|-->\|[^|]*\||==>\|[^|]*\||-\.->\|[^|]*\|)\s*")
 _NODE = re.compile(r"""^\s*([A-Za-z_][\w-]*)\s*(\[\[|\[\(|\[/|\[\\|\(\(|\(\[|\[|\(|\{\{|\{|>)(.*)$""")

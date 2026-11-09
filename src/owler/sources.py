@@ -43,11 +43,26 @@ def _json_items(text: str) -> list:
     return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
-def _group_paragraphs(text: str, start: int, end: int, limit: int) -> list[tuple[int, int]]:
-    """Split text[start:end] on blank lines into spans no longer than `limit` (best effort)."""
+_FENCED = re.compile(r"^(```|~~~)[^\n]*\n.*?^\1[ \t]*\r?$", re.M | re.S)
+
+
+def fenced_spans(text: str) -> list[tuple[int, int]]:
+    """(start, end) of every fenced code block; chunk boundaries never fall inside one (decision 49)."""
+    return [(m.start(), m.end()) for m in _FENCED.finditer(text)]
+
+
+def _inside(pos: int, spans: list[tuple[int, int]]) -> bool:
+    return any(a < pos < b for a, b in spans)
+
+
+def _group_paragraphs(text: str, start: int, end: int, limit: int,
+                      fences: list[tuple[int, int]] | None = None) -> list[tuple[int, int]]:
+    """Split text[start:end] on blank lines into spans no longer than `limit` (best effort), never inside a fence."""
     spans, cur_s = [], start
     for m in re.finditer(r"\n\s*\n", text[start:end]):
         cut = start + m.end()
+        if fences and _inside(cut, fences):
+            continue
         if cut - cur_s >= limit:
             spans.append((cur_s, cut))
             cur_s = cut
@@ -72,14 +87,15 @@ def chunk_blob(fmt: str, text: str) -> list[tuple[str, dict]]:
         for i, row in enumerate(_csv_rows(text)):
             out.append((Record.canon_json(row), {"type": "json_index", "index": i, "csv": True}))
     elif fmt == "markdown":
-        heads = [m.start() for m in re.finditer(r"^#{1,6} ", text, flags=re.MULTILINE)]
+        fences = fenced_spans(text)
+        heads = [m.start() for m in re.finditer(r"^#{1,6} ", text, flags=re.MULTILINE) if not _inside(m.start(), fences)]
         bounds = sorted(set([0] + heads + [len(text)]))
         for s, e in zip(bounds, bounds[1:]):
             if not text[s:e].strip():
                 continue
             first = text[s:e].splitlines()[0].lstrip("# ").strip()
             slug = re.sub(r"[^a-z0-9]+", "-", first.lower()).strip("-")
-            for a, b in _group_paragraphs(text, s, e, 1500):
+            for a, b in _group_paragraphs(text, s, e, 1500, fences):
                 if text[a:b].strip():
                     out.append((text[a:b], {"type": "span", "start": a, "end": b, "slug": slug}))
     elif fmt == "text":
