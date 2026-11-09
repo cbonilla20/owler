@@ -272,7 +272,29 @@ To use the MCP server in Claude Code, read `docs/mcp-testing.md`.
 
 The full list is in `docs/open-questions.md`. Every decision is in `docs/decisions.md`.
 
-## 10. References
+## 10. Ideas the design rests on
+
+Each row is a technique the code uses, the decision that chose it, and the file that holds it.
+
+| Idea | What it means in Owler | Decision | Where |
+|---|---|---|---|
+| **A model proposes, a rule decides** | Models only emit candidates. A deterministic gate is the only writer. A wrong model answer becomes a proposal, not a fact. | rule 1, 6 | engine.py `commit` |
+| **Rules before models** | Structured records go through plain Python mappers (S0). The LLM (S1) reads only prose documents. | D2, 7, 33 | `mappers.py`, `s1.py` |
+| **Closed-world checks, not reasoning** | SHACL shapes check what must be present or allowed. No OWL-DL reasoner; only subclass triples are added. | D3, 8 | `schema.py`, `s2.py` |
+| **Delta validation** | Each candidate is checked with its 1-hop neighbours only, not the whole graph, so one insert costs the same at any store size. | 6 | `s2.py` |
+| **Evidence per fact** | Every assertion keeps a verbatim quote, its anchor in the source and a hash of the text around it. `owler verify` rereads the source. | 6, rule 3 | `evidence` table, `sources.py` |
+| **Two time axes** | `valid_from` says when a fact was true; `recorded_at` and `retracted_at` say when the store believed it. `as_of` replays the past. Nothing is overwritten. | data model | `db.py`, `query.py` |
+| **Modality** | The extractor labels each fact factual, negated, hypothetical or counterfactual. Only factual facts continue. | 23 | `pipeline.py` |
+| **Support as a yes/no question** | A classifier answers "does this text state that X?". Its P(yes) is used as a rank with a floor, never as a calibrated probability. | 15, 16, 18 | `categorizer.py` |
+| **Entity-resolution cascade** | Exact key, then normalised alias, then embedding similarity: auto-merge at 0.95 or more when the alias words also overlap, a merge proposal from 0.80, a new entity below. | 9 | `align.py` |
+| **Quarantine, never delete** | Each refused candidate keeps one reason and its quote. A reviewer can override a judgement but not a hard rule. | 24, 29 | `pipeline.py`, `review.py` |
+| **Propose-only schema** | Unknown predicates and classes become schema proposals. A person edits `schema.yaml`. The competency questions measure whether the store still answers what it must; they are not re-run automatically when a proposal is accepted. | D4, 11 | `cqs.yaml`, `evaluate.py` |
+| **Content addressing and idempotence** | Sources are stored by SHA-256. The same input, extractor and prompt give the same result; an interrupted ingest resumes. | 4, 12 | `sources.py`, `engine.py` |
+| **Roles, not models** | Code asks for a role (extractor, embedder, categorizer). `models.yaml` binds it to an engine from a fixed list. | 22 | `roles.py` |
+| **Record and replay** | Model answers are cached by a hash of model, prompt, schema and input. Tests replay them offline and stay deterministic. | 13, 25 | `llm_cache`, `s1_cache.jsonl` |
+| **Gold with negatives** | The gold set lists facts that must exist and look-alikes that must not. An oracle run proves the gold itself passes the gate. | gold | `examples/software-gold50` |
+
+## 11. References
 
 Each item below is tied to a decision. All were checked on 2026-11-08: the page or abstract exists and says what the row claims. "Checked" does not mean that the full paper was read. The full list, with notes, is in `docs/references.md`.
 
