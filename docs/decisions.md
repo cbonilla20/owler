@@ -134,3 +134,10 @@ Side fix: `owler init` used to reset the model to `LFM3-Omni-2B` through a stale
 |---|---|---|
 | 33 | **S1 never runs on issue text; issues stay S0-only.** S1 reads authoritative documents (ADRs, docs) only (`s1: true` only on those source kinds). S0 already takes the hard facts from issues: title, state, author, labels, dates, `fixes #n` links. Revisit only if a competency question needs discussions that never became an ADR | ADRs record intentional design; issue threads mix proposals, workarounds and abandoned ideas, so extracting "facts" from them blurs decisions and debates. Also avoids ~54 extra model calls per ingest, new gold labels and a new baseline |
 | 34 | **S0/S1 key policy is per class (`key_policy` in `schema.yaml`).** `strict` (default; machine IDs `#n`, `PR#n`, `ADR-n`, SHAs): a key that fails `key_pattern` is quarantined as `bad_key:<Class>`. `loose` (human handles, `Person`): the key is NFC-normalised and case-folded, then checked against a Unicode-aware pattern (`@[\w.\-]+`), so `@josé-núñez` is valid; only text that is not a handle at all is quarantined. Evaluation also NFC-normalises | A malformed machine ID means a parser bug or corrupt input and breaks joins; rejecting international names is a false failure that only creates review work |
+
+## First real MCP session (2026-11-08)
+
+| # | Decision | Reason |
+|---|---|---|
+| 35 | **`owler_evidence` takes `context_chars`** and returns the verified source text around each quote. Found in the first Claude Code session over MCP: the question "why did we choose it?" was answered correctly, but the agent had to read the ADR file from disk because the graph stores facts, not rationale, and no tool exposed the surrounding text | Keeps rationale answers inside the verified, cited path instead of the file system |
+

@@ -130,13 +130,21 @@ def entity_view(eng: Engine, ref: str, cls: str | None = None, as_of: str | None
             "incoming": [fmt(a, False) for a in rows("a.object=$e AND a.object_is_entity")]}
 
 
-def evidence(eng: Engine, assertion_id: str) -> dict:
+def evidence(eng: Engine, assertion_id: str, context_chars: int = 0) -> dict:
+    """Evidence rows, re-verified. With context_chars > 0 each verified row also carries the surrounding source text
+    (the rationale usually sits next to the fact), capped at 2000 characters on each side."""
     a = eng.conn.execute("SELECT * FROM assertion WHERE id=?", (assertion_id,)).fetchone()
     if not a:
         return {"error": f"assertion not found: {assertion_id}"}
     ev = _ev_for(eng, assertion_id, limit=50)
+    n = max(0, min(int(context_chars), 2000))
     for v in ev:
         v["verified"] = _verify_evidence(eng, v["evidence_id"])
+        if n and v["verified"]:
+            row = eng.conn.execute("SELECT v.quote, c.text FROM evidence v JOIN chunk c ON c.id=v.chunk_id WHERE v.id=?",
+                                   (v["evidence_id"],)).fetchone()
+            i = row["text"].find(row["quote"])
+            v["context"] = row["text"][max(0, i - n): i + len(row["quote"]) + n] if i >= 0 else row["text"][: 2 * n]
     return {"assertion": {k: a[k] for k in ("id", "subject", "predicate", "object", "kind", "status", "origin", "s1_rank")},
             "evidence": ev}
 

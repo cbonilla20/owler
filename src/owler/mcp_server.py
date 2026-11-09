@@ -41,9 +41,11 @@ def build_server(eng: Engine, allow_review: bool = False) -> FastMCP:
     def owler_entity(ref: str, cls: str | None = None, as_of: str | None = None) -> dict:
         return query.entity_view(eng, ref, cls, as_of)
 
-    @mcp.tool(name="owler_evidence", description="Evidence for one assertion, re-verified against the stored source.")
-    def owler_evidence(assertion_id: str) -> dict:
-        return query.evidence(eng, assertion_id)
+    @mcp.tool(name="owler_evidence", description="Evidence for one assertion, re-verified against the stored source. "
+              "Set context_chars (for example 600) to also get the surrounding source text of each verified quote, "
+              "which is where the rationale for a fact usually is.")
+    def owler_evidence(assertion_id: str, context_chars: int = 0) -> dict:
+        return query.evidence(eng, assertion_id, context_chars)
 
     @mcp.tool(name="owler_sparql", description="Read-only SPARQL over the accepted graph. Prefix o: is bound; "
                                                "entities have o:key and rdfs:label.")

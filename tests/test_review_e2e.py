@@ -100,6 +100,7 @@ def test_mcp_review_tools_exist_only_when_enabled(tmp_path):
     eng.commit(Candidate(Ref("Issue", key="#1"), "label", "x", quote="Login fails", chunk_id=ch["id"], modality="negated"),
                "R", Stats())
     pid = query.proposals(eng, "pending")[0]["id"]
+    eng_assertion_id = eng.conn.execute("SELECT id FROM assertion WHERE predicate='title' LIMIT 1").fetchone()["id"]
     eng.close()
 
     async def go(extra, call=None):
@@ -114,6 +115,10 @@ def test_mcp_review_tools_exist_only_when_enabled(tmp_path):
 
     tools, _ = asyncio.run(asyncio.wait_for(go([]), 60))
     assert not [t for t in tools if t.startswith("owler_review")]                     # default: read-only
+    aid = eng_assertion_id
+    _, res = asyncio.run(asyncio.wait_for(go([], ("owler_evidence", {"assertion_id": aid, "context_chars": 80})), 60))
+    ev = json.loads(res.content[0].text)["evidence"][0]
+    assert ev["verified"] and "Login fails" in ev["context"] and len(ev["context"]) > len(ev["quote"])
     tools, res = asyncio.run(asyncio.wait_for(
         go(["--allow-review"], ("owler_review_reject", {"proposal_id": pid, "note": "agent says no"})), 60))
     assert {"owler_review_show", "owler_review_accept", "owler_review_reject"} <= tools
