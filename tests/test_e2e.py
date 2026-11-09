@@ -504,6 +504,21 @@ def test_diagram_and_tree_blocks_are_parsed_not_guessed(tmp_path):
     eng.close()
 
 
+def test_quote_matching_ignores_markdown_emphasis_but_stores_source_text(tmp_path):
+    """A model that drops *italics* or `code` marks from a quote still quotes the source; the evidence keeps the
+    source's exact span (markup included), so verify still compares byte for byte. Text that is not there fails."""
+    from owler.engine import locate_quote
+
+    src = 'Rules:\n- *"Buy what rises."* — momentum evidence → `Momentum Screener`\n- `trade_quality` scores trades\n'
+    for q, want in [('"Buy what rises." — momentum evidence → Momentum Screener',
+                     '"Buy what rises."* — momentum evidence → `Momentum Screener'),   # ends on text, not markup
+                    ("trade_quality scores trades", "trade_quality` scores trades"),
+                    ("Buy what   rises.", "Buy what rises.")]:
+        s = locate_quote(src, q)
+        assert s and src[s[0]:s[1]] == want, (q, s and src[s[0]:s[1]])
+    assert locate_quote(src, "Buy what falls.") is None and locate_quote(src, "***") is None
+
+
 @pytest.mark.live
 @pytest.mark.skipif(not os.environ.get("OWLER_E2E_LIVE"), reason="live models: set OWLER_E2E_LIVE=1")
 def test_live_stack_doctor_and_full_run(tmp_path):

@@ -47,7 +47,24 @@ def locate_quote(chunk_text: str, quote: str) -> tuple[int, int] | None:
     if not toks:
         return None
     m = re.search(r"\s+".join(re.escape(t) for t in toks), chunk_text)
-    return (m.start(), m.end()) if m else None
+    if m:
+        return m.start(), m.end()
+    # Markdown emphasis is not text: a model quoting *"x"* as "x", or `name` as name, still quotes the source.
+    # The span returned is the source's own text, markup included, so the stored quote stays verbatim.
+    mk = "[*_`]*"
+    toks = [t for t in (re.sub(r"[*_`]", "", t) for t in toks) if t]
+    if not toks:
+        return None
+    pat = r"\s+".join(mk + "".join(re.escape(ch) + mk for ch in t) for t in toks)
+    m = re.search(pat, chunk_text)
+    if not m:
+        return None
+    a, b = m.start(), m.end()
+    while a < b and chunk_text[a] in "*_`" and quote.lstrip()[:1] not in "*_`":
+        a += 1                          # do not start or end the evidence on stray markup
+    while b > a and chunk_text[b - 1] in "*_`" and quote.rstrip()[-1:] not in "*_`":
+        b -= 1
+    return a, b
 
 
 @dataclass
