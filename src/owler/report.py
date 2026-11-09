@@ -23,6 +23,40 @@ def _ref(d) -> str:
     return f"{d.get('cls')}:{d.get('key') or d.get('label')}"
 
 
+_AUX = re.compile(r"^(?:is|are|was|were|has|have|had|be|been)\s+")
+
+
+def _norm_rel(s: str) -> str:
+    s = re.sub(r"\s+", " ", (s or "").strip().lower().strip(".,;:"))
+    return _AUX.sub("", s) or "?"
+
+
+def _norm_kind(s: str) -> str:
+    return re.sub(r"\s+", " ", (s or "").strip().lower()) or "?"
+
+
+def suggestions(refused, examples: int = 3) -> dict:
+    """Group discovery-mode refusals (reason schema_gap) into candidate predicates and classes, with evidence."""
+    rel, kinds = defaultdict(list), defaultdict(list)
+    for head, d, item in refused:
+        if head != "schema_gap":
+            continue
+        g = d.get("gap") or {}
+        if d["predicate"] == "other":
+            rel[_norm_rel(g.get("relation"))].append((d, item))
+        for side in ("subject", "object"):
+            ref = d[side]
+            if isinstance(ref, dict) and ref.get("cls") == "Other":
+                kinds[_norm_kind(g.get(f"{side}_kind"))].append((ref.get("label"), item))
+    preds = [{"relation": r, "count": len(v),
+              "between": dict(Counter(f"{(d['gap'] or {}).get('subject_kind')} -> {(d['gap'] or {}).get('object_kind')}"
+                                      for d, _ in v).most_common(3)),
+              "examples": [i for _, i in v[:examples]]} for r, v in sorted(rel.items(), key=lambda kv: -len(kv[1]))]
+    classes = [{"kind": k, "count": len(v), "names": list(dict.fromkeys(n for n, _ in v if n))[:8],
+                "examples": [i for _, i in v[:examples]]} for k, v in sorted(kinds.items(), key=lambda kv: -len(kv[1]))]
+    return {"predicates": preds, "classes": classes}
+
+
 def _a(word: str) -> str:
     return ("an " if word[:1].lower() in "aeiou" else "a ") + word
 
@@ -106,6 +140,13 @@ def build(eng: Engine, examples: int = 5, sources: list[str] | None = None, sour
                         "examples": items[:examples]})
 
     hints = _hints(eng, kinds, accepted, refused)
+    sugg = suggestions(refused, examples)
+    n_gap = sum(1 for h, _, _ in refused if h == "schema_gap")
+    if n_gap:
+        top = ", ".join(f"'{p['relation']}' ({p['count']})" for p in sugg["predicates"][:3])
+        topk = ", ".join(f"'{c['kind']}' ({c['count']})" for c in sugg["classes"][:3])
+        hints.insert(0, f"Discovery: {n_gap} candidates had no fitting predicate or class. Most frequent relations: "
+                        f"{top or 'none'}; kinds of thing: {topk or 'none'}. See 'Possible schema additions'.")
     s1 = sum((k for k in kinds.values()), Counter())
     counted = s1["runs_with_call_counts"] == s1["sources"]
     return {
@@ -118,6 +159,7 @@ def build(eng: Engine, examples: int = 5, sources: list[str] | None = None, sour
         "accepted_by_review": reviewed,
         "refused_by_reason": reasons,
         "hints": hints,
+        "schema_suggestions": sugg,
     }
 
 
@@ -188,6 +230,23 @@ def to_markdown(r: dict) -> str:
                  f"{v.get('quarantined', 0)} | {round(v.get('seconds', 0))} |")
     L.append("\n## What to look at\n")
     L += [f"- {h}" for h in r["hints"]] or ["- Nothing unusual in the counts."]
+    sg = r.get("schema_suggestions") or {}
+    if sg.get("predicates") or sg.get("classes"):
+        L.append("\n## Possible schema additions (discovery)\n")
+        L.append("Relations and kinds of thing the extractor found but the schema cannot hold. Each count is a refused "
+                 "candidate with a verbatim quote; add the useful ones to schema.yaml, then `owler review correct` or re-ingest.\n")
+        if sg["predicates"]:
+            L.append("| Relation | Candidates | Between | Example |")
+            L.append("|---|---|---|---|")
+            for p in sg["predicates"][:15]:
+                ex = p["examples"][0] if p["examples"] else {}
+                q = (ex.get("quote") or "").replace("|", "\\|").replace("\n", " ")[:80]
+                L.append(f"| {p['relation']} | {p['count']} | {', '.join(p['between'])} | `{ex.get('candidate', '')}`: {q} |")
+        if sg["classes"]:
+            L.append("\n| Kind of thing | Mentions | Names |")
+            L.append("|---|---|---|")
+            for c in sg["classes"][:15]:
+                L.append(f"| {c['kind']} | {c['count']} | {', '.join(c['names'])} |")
     L.append(f"\n## Accepted S1 facts ({len(r['accepted_s1'])})\n")
     if r["accepted_s1"]:
         L.append("| Fact | P(yes) | Quote | File |")

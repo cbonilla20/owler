@@ -31,6 +31,7 @@ class Candidate:
     source_id: str | None = None
     note: str | None = None
     modality: str = "factual"   # factual | hypothetical | counterfactual | negated (set by the extractor)
+    gap: dict | None = None     # discovery mode: {relation, subject_kind, object_kind} when nothing in the schema fits
 
 
 @dataclass

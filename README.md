@@ -44,6 +44,17 @@ owler ingest docs --kind doc --glob '*.md' --report report.md   # what was accep
 owler report --source ARCHITECTURE        # the same report later, for the whole store or some files
 ```
 
+### New material: discover, review, then extract strictly
+
+1. `owler ingest docs --kind doc --discover --report report.md` on a scratch store. The extractor may answer
+   `other` (with a relation) or class `Other` (with a kind) when nothing in the schema fits. Those candidates are
+   checked (quote in the text, factual) and always go to review as `schema_gap`; nothing new enters the store.
+2. Read **Possible schema additions** in the report: relations and kinds grouped by frequency, each with quotes.
+3. Add what is worth keeping to `schema.yaml`. Start from the shipped core with `extends: [core]` (`Component`,
+   `Concept`, `partOf`, `dependsOn`, `informs`) and list per source the predicates its prose can state
+   (`sources.<kind>.s1: [partOf, dependsOn]`), so the extractor's prompt stays small.
+4. Re-ingest without `--discover`, or keep the refused candidates with `owler review correct`.
+
 ## Test it
 
 ```bash

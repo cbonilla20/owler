@@ -204,14 +204,17 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
            replay_only: bool = typer.Option(False, help="Fail on cache miss; never call a model"),
            no_decision: bool = typer.Option(False, help="Do not load the categorizer"),
            force: bool = False,
-           report_to: Path = typer.Option(None, "--report", help="Write an ingestion report (markdown) for these files")):
+           report_to: Path = typer.Option(None, "--report", help="Write an ingestion report (markdown) for these files"),
+           discover: bool = typer.Option(False, help="First run on new material: let the extractor name relations and "
+                                                     "kinds the schema lacks; they go to review as schema_gap and the "
+                                                     "report groups them into suggested schema additions")):
     """Ingest a file or directory under a frozen schema. Unknowns go to proposals, never to the schema."""
     eng = engine(live, replay_only, decision=not no_decision)
     files = sorted(p for p in path.glob(glob) if p.is_file()) if path.is_dir() else [path]
     results = []
     try:
         for f in files:
-            results.append({"file": str(f), **eng.ingest_file(f, kind, force)})
+            results.append({"file": str(f), **eng.ingest_file(f, kind, force, discover)})
     except Exception as e:
         fail(f"{type(e).__name__}: {e}")
     warn_limits(results, eng.cfg)

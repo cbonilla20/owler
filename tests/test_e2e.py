@@ -6,6 +6,7 @@ Pass/fail floors come from <domain>/gold.yaml, so they follow the dataset instea
 """
 
 import asyncio
+from collections import Counter
 import json
 import os
 import shutil
@@ -390,6 +391,57 @@ def test_core_schema_and_per_source_extraction_scope(tmp_path):
                                           "sources: {doc: {format: markdown, s1: [title]}}\n")
     with pytest.raises(ValueError, match="s1 predicate title undefined"):
         load_schema(tmp_path / "schema.yaml")
+
+
+def test_discovery_mode_turns_misfits_into_schema_suggestions(home, tmp_path):
+    """--discover gives the extractor an exit ('other' relation, 'Other' class). Those candidates are still checked
+    (quote, modality) and always go to review as schema_gap; the report groups them into suggested additions."""
+    from owler import report
+    from owler.s1 import DISCOVER
+
+    copy = tmp_path / "store"
+    shutil.copytree(home, copy)
+    eng = _open(copy)
+    doc = ("# ADR-99: Try discovery\n\nStatus: Accepted\n\n## Decision\nThe Search index is part of the Storage "
+           "layer. The Gate is part of the Ingestion service. The patience principle shapes the Query engine.\n")
+    seen = {}
+
+    def fake(system, user, schema, name="out"):
+        seen["system"], seen["schema"] = system, schema
+        if "Search index" not in user:                     # the heading chunk states nothing
+            return {"facts": []}
+        f = lambda sc, s, p, oc, o, q, rel="", sk="", ok="", m="factual": dict(
+            subject_class=sc, subject=s, predicate=p, object_class=oc, object=o, quote=q, modality=m,
+            relation=rel, subject_kind=sk, object_kind=ok)
+        return {"facts": [
+            f("Component", "Search index", "other", "Component", "Storage layer",
+              "The Search index is part of the Storage layer", rel="is part of"),
+            f("Component", "Gate", "other", "Component", "Ingestion service",
+              "The Gate is part of the Ingestion service", rel="part of"),
+            f("Other", "patience principle", "other", "Component", "Query engine",
+              "The patience principle shapes the Query engine", rel="shapes", sk="principle"),
+            f("Component", "Gate", "other", "Component", "Query engine", "The Gate feeds the Query engine", rel="feeds"),
+            f("Component", "Gate", "other", "Component", "Storage layer", "The Gate is part of the Storage layer",
+              rel="is part of", m="hypothetical"),
+        ]}
+    eng.llm.chat_json = fake
+    before = eng.conn.execute("SELECT count(*) FROM assertion").fetchone()[0]
+    eng.ingest_bytes(doc.encode(), "file:adr-0099-try.md", "adr", discover=True)
+    assert DISCOVER in seen["system"]
+    item = seen["schema"]["properties"]["facts"]["items"]
+    assert "other" in item["properties"]["predicate"]["enum"] and "relation" in item["required"]
+    reasons = Counter(json.loads(r["payload"])["reason"] for r in eng.conn.execute(
+        "SELECT payload FROM proposal WHERE run_id IN (SELECT id FROM run WHERE params LIKE '%adr-0099%')"))
+    assert reasons == {"schema_gap": 3, "quote_not_in_source": 1, "non_factual:hypothetical": 1}, reasons
+    assert eng.conn.execute("SELECT count(*) FROM assertion WHERE predicate='other'").fetchone()[0] == 0
+    assert eng.conn.execute("SELECT count(*) FROM assertion").fetchone()[0] >= before   # S0 title/status may land
+    r = report.build(eng, sources=["adr-0099"])
+    sp = {p["relation"]: p for p in r["schema_suggestions"]["predicates"]}
+    assert sp["part of"]["count"] == 2 and sp["shapes"]["count"] == 1 and "feeds" not in sp
+    assert r["schema_suggestions"]["classes"][0]["kind"] == "principle"
+    assert r["hints"][0].startswith("Discovery: 3 candidates")
+    assert "## Possible schema additions (discovery)" in report.to_markdown(r)
+    eng.close()
 
 
 @pytest.mark.live

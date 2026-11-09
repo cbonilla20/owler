@@ -131,6 +131,12 @@ class Engine:
     def commit(self, cand: Candidate, run_id: str, stats: Stats) -> Outcome:
         sc = self.schema
         stats.c[f"candidates_{cand.origin}"] += 1
+        if cand.gap is not None:
+            # Discovery mode: the schema cannot hold this fact. It still has to be factual, not a self loop and
+            # quoted from the chunk; then it goes to review as evidence for a schema addition, never to the store.
+            chunk = self.conn.execute("SELECT text FROM chunk WHERE id=?", (cand.chunk_id,)).fetchone()
+            reason = self.pipeline.reject_reason(cand, chunk["text"]) if chunk else "no_chunk"
+            return self._quarantine(cand, reason or "schema_gap", run_id, stats, {"gap": cand.gap})
         if cand.predicate not in sc.predicates:
             self.propose("schema", {"what": "predicate", "name": cand.predicate}, run_id)
             return self._quarantine(cand, "unknown_predicate", run_id, stats)
@@ -287,7 +293,7 @@ class Engine:
             self.commit(cand, run_id, stats)
 
     # ---- ingestion -----------------------------------------------------------------------------
-    def ingest_bytes(self, data: bytes, uri: str, kind: str, force: bool = False) -> dict:
+    def ingest_bytes(self, data: bytes, uri: str, kind: str, force: bool = False, discover: bool = False) -> dict:
         spec = self.schema.sources.get(kind)
         if not spec:
             raise ValueError(f"source kind {kind!r} not in schema.yaml sources: {list(self.schema.sources)}")
@@ -302,7 +308,8 @@ class Engine:
         resumed = not created and not force
         run_id = new_id("R")
         self.conn.execute("INSERT INTO run(id, kind, params) VALUES(?,?,?)",
-                          (run_id, "ingest", json.dumps({"uri": uri, "kind": kind, "source_id": source_id})))
+                          (run_id, "ingest", json.dumps({"uri": uri, "kind": kind, "source_id": source_id,
+                                                         **({"discover": True} if discover else {})})))
         chunks = self.conn.execute("SELECT * FROM chunk WHERE source_id=? ORDER BY ord", (source_id,)).fetchall()
         doc_ref = doc_fn(uri, chunks[0]["text"]) if (doc_fn and chunks) else None
         # coreference context for the categorizer: "This decision ..." only makes sense with the document title
@@ -316,7 +323,7 @@ class Engine:
             if spec.s1:
                 before = (self.s1.bad_outputs, self.s1.windows_extra, self.s1.truncated_chunks, self.s1.truncated_chars)
                 calls, hits = self.llm.calls, self.llm.hits
-                cands += self.s1.extract(ch["text"], doc_ref, spec.s1 if isinstance(spec.s1, list) else None)
+                cands += self.s1.extract(ch["text"], doc_ref, spec.s1 if isinstance(spec.s1, list) else None, discover)
                 stats.c["s1_chunks"] += 1
                 stats.c["s1_model_calls"] += self.llm.calls - calls       # live calls (cache hits counted apart)
                 stats.c["s1_cache_hits"] += self.llm.hits - hits
@@ -348,8 +355,8 @@ class Engine:
             " AND json_extract_string(params, '$.uri') = ? AND json_extract_string(params, '$.kind') = ?)) LIMIT 1",
             (source_id, uri, kind)).fetchone() is not None
 
-    def ingest_file(self, path: Path, kind: str, force: bool = False) -> dict:
-        return self.ingest_bytes(Path(path).read_bytes(), f"file:{Path(path).name}", kind, force)
+    def ingest_file(self, path: Path, kind: str, force: bool = False, discover: bool = False) -> dict:
+        return self.ingest_bytes(Path(path).read_bytes(), f"file:{Path(path).name}", kind, force, discover)
 
     def ingest_git(self, repo: Path, kind: str = "git_log", force: bool = False) -> dict:
         repo = Path(repo)

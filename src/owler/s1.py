@@ -16,6 +16,16 @@ SYSTEM = (
     "If nothing applies, return an empty list."
 )
 
+# Discovery mode (decision 47): an exit for facts the schema cannot hold, so new categories come from evidence.
+DISCOVER = (
+    " Discovery mode: if the text states a clear relation that no allowed predicate expresses, use predicate "
+    "'other' and write the relation as a short verb phrase in 'relation' (for example 'is part of', 'implements'). "
+    "If no allowed class fits an entity, use class 'Other' and write what kind of thing it is in 'subject_kind' or "
+    "'object_kind' (for example 'principle', 'release'). Prefer an allowed predicate or class whenever one fits. "
+    "Leave 'relation', 'subject_kind' and 'object_kind' empty otherwise."
+)
+OTHER_P, OTHER_C = "other", "Other"
+
 
 def _scope(schema: Schema, preds: list[str] | None) -> tuple[list[str], list[str]]:
     """Classes and predicates the extractor sees. None = every class and every s1 predicate (the original prompt).
@@ -42,9 +52,11 @@ def schema_card(schema: Schema, preds: list[str] | None = None) -> str:
     return "\n".join(lines)
 
 
-def output_schema(schema: Schema, preds_in: list[str] | None = None) -> dict:
+def output_schema(schema: Schema, preds_in: list[str] | None = None, discover: bool = False) -> dict:
     cls, preds = _scope(schema, preds_in)
-    classes = cls + ["literal"]
+    classes = cls + ["literal"] + ([OTHER_C] if discover else [])
+    if discover:
+        preds = preds + [OTHER_P]
     item = {
         "type": "object",
         "properties": {
@@ -59,6 +71,10 @@ def output_schema(schema: Schema, preds_in: list[str] | None = None) -> dict:
         "required": ["subject_class", "subject", "predicate", "object_class", "object", "modality", "quote"],
         "additionalProperties": False,
     }
+    if discover:
+        for k in ("relation", "subject_kind", "object_kind"):
+            item["properties"][k] = {"type": "string"}
+            item["required"].append(k)
     return {"type": "object", "properties": {"facts": {"type": "array", "items": item}},
             "required": ["facts"], "additionalProperties": False}
 
@@ -92,15 +108,17 @@ class S1Extractor:
         self.truncated_chars = 0        # characters the model never saw
         self._scopes: dict = {}
 
-    def _prompt(self, preds: list[str] | None) -> tuple[str, dict]:
-        key = None if preds is None else tuple(preds)
+    def _prompt(self, preds: list[str] | None, discover: bool = False) -> tuple[str, dict]:
+        key = (None if preds is None else tuple(preds), discover)
         if key not in self._scopes:
-            self._scopes[key] = (schema_card(self.schema, preds), output_schema(self.schema, preds))
+            self._scopes[key] = (schema_card(self.schema, preds), output_schema(self.schema, preds, discover))
         return self._scopes[key]
 
-    def extract(self, text: str, doc_entity: Ref | None, preds: list[str] | None = None) -> list[Candidate]:
-        """`preds`: the predicates this source may yield (None = every s1 predicate, the original prompt)."""
-        card, out_schema = self._prompt(preds)
+    def extract(self, text: str, doc_entity: Ref | None, preds: list[str] | None = None,
+                discover: bool = False) -> list[Candidate]:
+        """`preds`: the predicates this source may yield (None = every s1 predicate, the original prompt).
+        `discover`: allow 'other' / 'Other' answers for facts the schema cannot hold (they always go to review)."""
+        card, out_schema = self._prompt(preds, discover)
         if not out_schema["properties"]["facts"]["items"]["properties"]["predicate"]["enum"] or not text.strip():
             return []
         if len(text) <= self.max_chars:
@@ -114,18 +132,19 @@ class S1Extractor:
             self.windows_extra += len(parts) - 1
         cands, seen = [], set()
         for part in parts:
-            for c in self._extract_one(part, doc_entity, card, out_schema):
+            for c in self._extract_one(part, doc_entity, card, out_schema, discover):
                 k = (c.subject.cls, c.subject.key or c.subject.label, c.predicate, str(c.object), c.quote)
                 if k not in seen:       # overlapping windows can return the same fact twice
                     seen.add(k)
                     cands.append(c)
         return cands
 
-    def _extract_one(self, text: str, doc_entity: Ref | None, card: str, out_schema: dict) -> list[Candidate]:
+    def _extract_one(self, text: str, doc_entity: Ref | None, card: str, out_schema: dict,
+                     discover: bool = False) -> list[Candidate]:
         doc = f"This document is about {doc_entity.cls} {doc_entity.display}.\n" if doc_entity else ""
         user = f"{card}\n\n{doc}Text:\n{text}"
         try:
-            res = self.llm.chat_json(SYSTEM, user, out_schema, name="facts")
+            res = self.llm.chat_json(SYSTEM + (DISCOVER if discover else ""), user, out_schema, name="facts")
         except BadModelOutput:
             self.bad_outputs += 1       # counted by the engine; the chunk is skipped, the run continues
             return []
@@ -133,13 +152,18 @@ class S1Extractor:
         for f in res.get("facts", []):
             if not (f["subject"].strip() and f["object"].strip() and f["quote"].strip()):
                 continue
-            sref = Ref(f["subject_class"], key=self.schema.extract_key(f["subject_class"], f["subject"]),
-                       label=f["subject"].strip())
+            key = lambda cls, s: self.schema.extract_key(cls, s) if cls in self.schema.classes else None
+            sref = Ref(f["subject_class"], key=key(f["subject_class"], f["subject"]), label=f["subject"].strip())
             if f["object_class"] == "literal":
                 obj: Ref | str = f["object"].strip()
             else:
-                obj = Ref(f["object_class"], key=self.schema.extract_key(f["object_class"], f["object"]),
-                          label=f["object"].strip())
+                obj = Ref(f["object_class"], key=key(f["object_class"], f["object"]), label=f["object"].strip())
+            gap = None
+            if discover and (f["predicate"] == OTHER_P or OTHER_C in (f["subject_class"], f["object_class"])):
+                gap = {"relation": (f.get("relation") or "").strip() if f["predicate"] == OTHER_P else f["predicate"],
+                       "subject_kind": (f.get("subject_kind") or "").strip() if f["subject_class"] == OTHER_C else f["subject_class"],
+                       "object_kind": (f.get("object_kind") or "").strip() if f["object_class"] == OTHER_C
+                       else ("literal" if f["object_class"] == "literal" else f["object_class"])}
             cands.append(Candidate(sref, f["predicate"], obj, quote=f["quote"].strip(), origin="s1",
-                              modality=f.get("modality", "unknown")))
+                                   modality=f.get("modality", "unknown"), gap=gap))
         return cands
