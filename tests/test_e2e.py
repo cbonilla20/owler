@@ -314,6 +314,46 @@ def test_ingestion_report_accounts_for_every_candidate(home, tmp_path):
     assert "## Refused, by reason" in out.read_text()
 
 
+def test_review_correct_and_relabel_rerun_every_check(home, tmp_path):
+    """A refused candidate that is right in substance but wrong in form is corrected, not overridden: the corrected
+    fact passes the whole commit again and is stored as origin `review`, never as model output."""
+    from owler import report, review
+
+    copy = tmp_path / "store"
+    shutil.copytree(home, copy)
+    eng = _open(copy)
+    pid = next(r["id"] for r in eng.conn.execute("SELECT id, payload FROM proposal WHERE kind='quarantine' AND "
+                                                 "status='pending'") if "ADR-14 answered it" in r["payload"])
+    n_props = eng.conn.execute("SELECT count(*) FROM proposal").fetchone()[0]
+    with pytest.raises(review.ReviewError, match="refused"):        # still a Issue subject: the gate refuses it
+        review.correct(eng, pid, "t", "wrong fix", predicate="supersedes")
+    with pytest.raises(review.ReviewError, match="quote_not_in_source"):
+        review.correct(eng, pid, "t", "bad quote", subject="Decision:ADR-14", obj="Component:Mapper registry",
+                       quote="ADR-14 replaced every mapper")
+    with pytest.raises(review.ReviewError, match="note"):
+        review.correct(eng, pid, "t", None, subject="Decision:ADR-14")
+    assert eng.conn.execute("SELECT count(*) FROM proposal").fetchone()[0] == n_props    # failed tries leave no trace
+    r = review.correct(eng, pid, "t", "the decision, not the issue, affects the registry",
+                       subject="Decision:ADR-14", predicate="affects", obj="Component:Mapper registry")
+    assert r["status"] == "accepted" and r["was"]["reason"].startswith("gate")
+    a = eng.conn.execute("SELECT origin FROM assertion WHERE id=?", (r["assertion"],)).fetchone()
+    assert a["origin"] == "review"
+    row = eng.conn.execute("SELECT status, decision_note FROM proposal WHERE id=?", (pid,)).fetchone()
+    assert row["status"] == "accepted" and '"subject": "Decision:ADR-14"' in row["decision_note"]
+    rep = report.build(eng)
+    assert any("ADR-14 affects Component:Mapper registry" in x["fact"] for x in rep["accepted_by_review"])
+    assert not any(x["assertion_id"] == r["assertion"] for x in rep["accepted_s1"])
+
+    rl = review.relabel(eng, "Component:Query engine", "Query service", "t", "readable name")
+    assert rl["old"] == "Query engine" and query.find_entity(eng, "Query engine", "Component")["id"] == rl["entity"]
+    with pytest.raises(review.ReviewError, match="merge them"):
+        review.relabel(eng, "Component:Query service", "Storage layer", "t")
+    eng.close()
+    out = CliRunner().invoke(app, ["--home", str(copy), "--domain", str(DOMAIN), "--json", "review", "correct", "NOPE",
+                                   "--subject", "Decision:ADR-1", "--note", "x"])
+    assert out.exit_code == 1
+
+
 @pytest.mark.live
 @pytest.mark.skipif(not os.environ.get("OWLER_E2E_LIVE"), reason="live models: set OWLER_E2E_LIVE=1")
 def test_live_stack_doctor_and_full_run(tmp_path):

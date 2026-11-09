@@ -57,7 +57,7 @@ def build(eng: Engine, examples: int = 5, sources: list[str] | None = None, sour
         k["seconds"] += s.get("seconds", 0)
 
     # ---- accepted facts (live), with one quote and its file
-    accepted, by_origin = [], Counter()
+    accepted, reviewed, by_origin = [], [], Counter()
     for a in c.execute(
             "SELECT a.id, a.origin, a.predicate, a.s1_rank, s.class sc, coalesce(s.canonical_key, s.label) sk, "
             "a.object_is_entity, o.class oc, coalesce(o.canonical_key, o.label) ok, a.object lit, "
@@ -68,21 +68,23 @@ def build(eng: Engine, examples: int = 5, sources: list[str] | None = None, sour
         if a["sid"] not in src:
             continue
         by_origin[a["origin"]] += 1
-        if a["origin"] == "s1":
+        if a["origin"] in ("s1", "review"):
             obj = f"{a['oc']}:{a['ok']}" if a["object_is_entity"] else repr(a["lit"])
-            accepted.append({"fact": f"{a['sc']}:{a['sk']} {a['predicate']} {obj}", "names": [a["sk"], a["ok"]], "rank": round(a["s1_rank"], 2)
+            (accepted if a["origin"] == "s1" else reviewed).append({"fact": f"{a['sc']}:{a['sk']} {a['predicate']} {obj}", "names": [a["sk"], a["ok"]], "rank": round(a["s1_rank"], 2)
                              if a["s1_rank"] is not None else None, "quote": a["quote"],
                              "source": _src_name(src[a["sid"]]["uri"]), "assertion_id": a["id"]})
     accepted.sort(key=lambda x: (x["source"], x["fact"]))
+    reviewed.sort(key=lambda x: (x["source"], x["fact"]))
 
     # ---- refused candidates, grouped by reason
     refused, groups = [], defaultdict(list)
-    other = Counter()
+    other, decided = Counter(), Counter()
     for r in c.execute("SELECT kind, payload, status FROM proposal WHERE namespace=?", (ns,)):
         d = json.loads(r["payload"])
         if r["kind"] != "quarantine":
             other[f"{r['kind']} ({r['status']})"] += 1
             continue
+        decided[r["status"]] += 1
         sid = chunk_src.get(d.get("chunk_id"))
         if sid not in src:
             continue
@@ -111,8 +113,9 @@ def build(eng: Engine, examples: int = 5, sources: list[str] | None = None, sour
         "by_source_kind": {k: dict(v) for k, v in sorted(kinds.items())},
         "totals": {"accepted_live": dict(by_origin), "accepted_s1": len(accepted), "refused": len(refused),
                    "s1_model_calls": s1["s1_model_calls"] if counted else None, "s1_candidates": s1["candidates_s1"],
-                   "other_proposals": dict(other)},
+                   "other_proposals": dict(other), "refused_review_status": dict(decided)},
         "accepted_s1": accepted,
+        "accepted_by_review": reviewed,
         "refused_by_reason": reasons,
         "hints": hints,
     }
@@ -192,7 +195,15 @@ def to_markdown(r: dict) -> str:
         for a in r["accepted_s1"]:
             q = (a["quote"] or "").replace("|", "\\|").replace("\n", " ")[:100]
             L.append(f"| `{a['fact']}` | {a['rank']} | {q} | {a['source']} |")
-    L.append("\n## Refused, by reason\n")
+    if r.get("accepted_by_review"):
+        L.append(f"\n## Accepted after review ({len(r['accepted_by_review'])})\n")
+        L.append("Refused candidates a reviewer corrected (class, predicate, name or quote); every check ran again.\n")
+        L.append("| Fact | Quote | File |")
+        L.append("|---|---|---|")
+        for a in r["accepted_by_review"]:
+            q = (a["quote"] or "").replace("|", "\\|").replace("\n", " ")[:100]
+            L.append(f"| `{a['fact']}` | {q} | {a['source']} |")
+    L.append(f"\n## Refused, by reason (review status: {r['totals'].get('refused_review_status') or 'none'})\n")
     for g in r["refused_by_reason"]:
         L.append(f"### {g['reason']} ({g['count']})\n")
         L.append("By predicate: " + ", ".join(f"{k} {v}" for k, v in g["by_predicate"].items()) + ".")

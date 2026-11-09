@@ -6,12 +6,17 @@ Rules:
   non-factual modality, low triage confidence). Hard-rule rejections cannot be accepted: fix the data or the schema.
 - Accepting a schema proposal does NOT edit schema.yaml (it is the single source of truth, changed by a person or a
   coding agent, then re-ingested). The result says so.
+- A refused candidate whose content is right but whose form is wrong (class, predicate, name, quote) can be
+  *corrected*: the corrected fact goes through the full commit again (quote in the chunk, schema, gate) and is stored
+  with origin `review`, so it never counts as model output. Hard rules still hold; only the candidate changes.
+- An entity named by an identifier (a diagram node ID) can be *relabelled*; the old name stays as an alias.
 - Every decision records who, when and why.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from contextlib import contextmanager
 
 from .align import norm_alias
@@ -193,3 +198,67 @@ def reject_where(eng: Engine, kind: str, reason_prefix: str | None, actor: str, 
             reject(eng, p["id"], actor, note)
             n += 1
     return {"rejected": n}
+
+
+def parse_ref(eng: Engine, spec: str) -> Ref | str:
+    """"Class:ref" -> an entity reference (key for keyed classes, label otherwise); anything else is a literal."""
+    m = re.match(r"^([A-Z][A-Za-z]+):(.+)$", spec.strip())
+    if m and m.group(1) in eng.schema.classes:
+        cls, ref = m.group(1), m.group(2).strip()
+        return Ref(cls, key=ref) if eng.schema.classes[cls].key_pattern else Ref(cls, label=ref)
+    return spec
+
+
+def correct(eng: Engine, pid: str, actor: str = "cli", note: str | None = None, subject: str | None = None,
+            predicate: str | None = None, obj: str | None = None, quote: str | None = None) -> dict:
+    """Accept a refused candidate in corrected form. The original payload is kept on the proposal."""
+    row, p = _load(eng, pid)
+    if row["kind"] != "quarantine":
+        raise ReviewError("only refused candidates (kind quarantine) can be corrected")
+    if row["status"] != "pending":
+        raise ReviewError(f"proposal {pid} is already {row['status']}")
+    if not allow(actor, "correct", row):
+        raise ReviewError(f"{actor!r} may not correct proposals")
+    if not (subject or predicate or obj or quote):
+        raise ReviewError("nothing to correct: give --subject, --predicate, --object or --quote")
+    if not note:
+        raise ReviewError("a correction needs a note saying why")
+    subj = parse_ref(eng, subject) if subject else Ref(**p["subject"])
+    if not isinstance(subj, Ref):
+        raise ReviewError(f"subject {subject!r} must be Class:ref with a class from schema.yaml")
+    cand = Candidate(subject=subj, predicate=predicate or p["predicate"],
+                     object=parse_ref(eng, obj) if obj else _ref(p["object"]), quote=quote or p.get("quote"),
+                     origin="review", chunk_id=p.get("chunk_id"), kind="fact", modality="factual")
+    run_id = f"review:{pid}"
+    out = eng.commit(cand, run_id, Stats())
+    if out.status not in ("accepted", "duplicate"):
+        _drop_new_proposals(eng, run_id)
+        raise ReviewError(f"the corrected fact was refused: {out.reason}. The proposal stays pending.")
+    changed = {k: v for k, v in (("subject", subject), ("predicate", predicate), ("object", obj), ("quote", quote)) if v}
+    _decide(eng, pid, "accepted", actor, f"corrected {json.dumps(changed, ensure_ascii=False)}: {note}", out.assertion_id)
+    return {"id": pid, "status": "accepted", "corrected": changed, "assertion": out.assertion_id, "commit": out.status,
+            "was": {"reason": p.get("reason"), "fact": [p["subject"], p["predicate"], p["object"]]}}
+
+
+def relabel(eng: Engine, ref: str, label: str, actor: str = "cli", note: str | None = None) -> dict:
+    """Give an entity a readable name. The old name stays as an alias, so search and matching still find it."""
+    r = parse_ref(eng, ref)
+    if not isinstance(r, Ref):
+        raise ReviewError(f"{ref!r} must be Class:ref")
+    c = eng.conn
+    rows = c.execute("SELECT DISTINCT e.* FROM entity e LEFT JOIN alias a ON a.entity_id=e.id WHERE e.namespace=? AND "
+                     "e.class=? AND (e.canonical_key=? OR e.label=? OR a.norm=?)",
+                     (eng.cfg.namespace, r.cls, r.key, r.key or r.label, norm_alias(r.key or r.label or ""))).fetchall()
+    if len(rows) != 1:
+        raise ReviewError(f"{ref!r} matches {len(rows)} entities; give the exact current name")
+    e = rows[0]
+    taken = c.execute("SELECT e.id FROM entity e JOIN alias a ON a.entity_id=e.id WHERE e.namespace=? AND e.class=? "
+                      "AND a.norm=? AND e.id<>?", (eng.cfg.namespace, r.cls, norm_alias(label), e["id"])).fetchall()
+    if taken:
+        raise ReviewError(f"another {r.cls} is already called {label!r} ({taken[0]['id']}); merge them instead")
+    pid = eng.propose("relabel", {"entity": e["id"], "class": r.cls, "old": e["label"], "new": label}, None)
+    c.execute("UPDATE entity SET label=? WHERE id=?", (label, e["id"]))
+    c.execute("INSERT OR IGNORE INTO alias(entity_id, norm, raw) VALUES(?,?,?)", (e["id"], norm_alias(label), label))
+    c.execute("INSERT OR IGNORE INTO alias(entity_id, norm, raw) VALUES(?,?,?)", (e["id"], norm_alias(e["label"]), e["label"]))
+    _decide(eng, pid, "accepted", actor, note, e["id"])
+    return {"entity": e["id"], "class": r.cls, "old": e["label"], "new": label, "proposal": pid}

@@ -57,3 +57,25 @@ def reject_all(kind: str = typer.Option(..., help="quarantine | merge | schema")
     from . import cli
     eng = cli.engine(decision=False)
     _run(lambda: review.reject_where(eng, kind, reason, _actor(by), note))
+
+
+@review_app.command("correct")
+def correct(proposal_id: str,
+            subject: str = typer.Option(None, help='Corrected subject, "Class:ref"'),
+            predicate: str = typer.Option(None, help="Corrected predicate"),
+            obj: str = typer.Option(None, "--object", help='Corrected object, "Class:ref" or a literal'),
+            quote: str = typer.Option(None, help="Verbatim text from the same chunk that states the corrected fact"),
+            note: str = typer.Option(..., help="Why (required)"),
+            by: str = typer.Option(None, help="Reviewer name")):
+    """Accept a refused candidate in corrected form; every check runs again on the corrected fact."""
+    from . import cli
+    eng = cli.engine(decision=False)
+    _run(lambda: review.correct(eng, proposal_id, _actor(by), note, subject, predicate, obj, quote))
+
+
+@review_app.command("relabel")
+def relabel(ref: str, label: str, note: str = typer.Option(None, help="Why"), by: str = typer.Option(None)):
+    """Rename an entity (e.g. a diagram node ID) to a readable name; the old name stays as an alias."""
+    from . import cli
+    eng = cli.engine(decision=False)
+    _run(lambda: review.relabel(eng, ref, label, _actor(by), note))
