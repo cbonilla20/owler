@@ -192,3 +192,30 @@ def test_triage_truncation_is_counted(tmp_path):
         assert (st.c["triage_truncated"], st.c["triage_truncated_chars"]) == (1, 300)
     finally:
         eng.close()
+
+
+def test_key_policy_strict_for_machine_ids_loose_for_handles(tmp_path):
+    """Decision 34: malformed machine IDs are quarantined; human handles are NFC-normalised, never rejected for
+    non-ASCII letters."""
+    import unicodedata
+
+    from owler.engine import Stats
+    from owler.models import Candidate, Ref
+
+    eng = _engine(tmp_path / "h")
+    try:
+        eng.ingest_file(DOMAIN / "data" / "git_log.txt", "git_log")
+        ch = eng.conn.execute("SELECT id, text FROM chunk LIMIT 1").fetchone()
+        q = ch["text"][:20]
+        for bad in (Ref("Issue", key="##12"), Ref("Commit", key="xyz123"), Ref("Decision", key="ADR-x")):
+            out = eng.commit(Candidate(bad, "title", "t", quote=q, chunk_id=ch["id"]), "R-k", Stats())
+            assert out.status == "quarantined" and out.reason == f"bad_key:{bad.cls}", (bad, out)
+
+        nfd = unicodedata.normalize("NFD", "@José-Núñez")
+        assert nfd != "@josé-núñez"
+        assert eng.schema.check_key("Person", nfd) == "@josé-núñez"          # NFC + lower
+        assert eng.schema.check_key("Person", "@bad handle!") is None        # still a pattern, just Unicode-aware
+        n = eng.conn.execute("SELECT count(*) FROM entity WHERE canonical_key='@josé-núñez'").fetchone()[0]
+        assert n == 1, "the git log author with a non-ASCII handle should be one Person entity"
+    finally:
+        eng.close()

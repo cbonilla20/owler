@@ -63,16 +63,17 @@ profiles data for an agent drafting these. Mapper code is executed without a san
 
 ## Measured on software-gold50 (live models, 2026-11-08)
 
-Nemotron-3.5-Bolt-E4B (S1) + embeddinggemma-2 + Decision-2.0-Sol-2B on MPS; 4 min 41 s for the whole dataset. The
+Nemotron-3.5-Bolt-E4B (S1) + embeddinggemma-2 + Decision-2.0-Sol-2B on MPS; about 5 min for the whole dataset.
+Re-recorded after the key-policy schema change (decision 34). The
 offline replay (`s1_cache.jsonl`, hashing embeddings) reproduces the same numbers.
 
 | Metric | Value | Note |
 |---|---|---|
 | Provenance completeness | 1.00 | every accepted assertion re-verifies against its source |
 | S0 recall | 1.00 | 324 gold facts; 0/9 S0 negatives emitted |
-| S1 precision / recall | 0.946 / 0.841 | 53 of 63 gold facts; `supersedes` 5/5, `affects` 26/31, `dependsOn` 22/27 |
+| S1 precision / recall | 0.964 / 0.841 | 53 of 63 gold facts; `supersedes` 5/5, `affects` 26/31, `dependsOn` 22/27 |
 | S1 negatives accepted | 0 / 20 | negated, counterfactual, hypothetical and decoy statements |
-| Categorizer AUC (supported vs not) | 0.915 | 59 vs 13 judged candidates |
+| Categorizer AUC (supported vs not) | 0.906 | 58 vs 7 judged candidates: few negatives, read with care |
 | Triage accuracy / coverage | 0.944 / 0.667 | 36 of 54 issues answered; the rest go to review as low confidence |
 | Competency questions | 21 / 25 | failed: cq18, cq20, cq24, cq25 (missing `dependsOn`/`affects` facts) |
 

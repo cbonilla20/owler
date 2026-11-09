@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import typing
+import unicodedata
 from pathlib import Path
 
 import yaml
@@ -24,6 +26,9 @@ class ClassDef(BaseModel):
     parent: str | None = None
     key_pattern: str | None = None      # regex for S0/S1 keys, e.g. "ADR-\\d+"
     key_case: str = "upper"             # upper | lower | keep
+    # strict: machine IDs (#12, ADR-7, SHAs); a key that fails key_pattern is quarantined as bad_key:<Class>.
+    # loose: human handles; the key is NFC-normalised (and case-folded per key_case) before the pattern check.
+    key_policy: typing.Literal["strict", "loose"] = "strict"   # rdflib.Literal shadows the bare name
     required: list[str] = Field(default_factory=list)
     triage: dict | None = None          # {predicate, question, options{name: description}}
 
@@ -84,11 +89,28 @@ class Schema(BaseModel):
                     errs.append(f"predicate {p}: unknown range {r}")
         return errs
 
+    def _prep(self, cls: str, text: str) -> str:
+        return unicodedata.normalize("NFC", text) if self.classes[cls].key_policy == "loose" else text
+
+    def check_key(self, cls: str, key: str) -> str | None:
+        """The key to store for an S0/S1 key of `cls`, or None if it does not match key_pattern.
+        Strict classes keep the key as given; loose classes get NFC and key_case applied."""
+        d = self.classes[cls]
+        if not d.key_pattern:
+            return key
+        k = self._prep(cls, key.strip())
+        if not re.fullmatch(d.key_pattern, k, flags=re.IGNORECASE):
+            return None
+        if d.key_policy == "loose":
+            k = k.lower() if d.key_case == "lower" else k.upper() if d.key_case == "upper" else k
+        return k
+
     def extract_key(self, cls: str, text: str) -> str | None:
         """Find a key of `cls` anywhere in `text` (e.g. 'ADR-3: Use PostgreSQL' -> 'ADR-3')."""
         pat = self.classes[cls].key_pattern
         if not pat:
             return None
+        text = self._prep(cls, text)
         m = re.search(r"(?<![\w])(?:" + pat + r")(?![\w])", text, flags=re.IGNORECASE)
         return self.normalize_key(cls, m.group()) if m else None
 
@@ -97,6 +119,7 @@ class Schema(BaseModel):
         pat = self.classes[cls].key_pattern
         if not pat:
             return None
+        text = self._prep(cls, text)
         m = re.fullmatch(pat, text.strip(), flags=re.IGNORECASE)
         if not m:
             return None

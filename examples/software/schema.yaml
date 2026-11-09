@@ -2,8 +2,9 @@ version: "1"
 classes:
   Person:
     description: A developer or user, identified by a handle such as @alice.
-    key_pattern: '@[A-Za-z0-9_\-]+'
+    key_pattern: '@[\w.\-]+'          # Unicode-aware: @josé-núñez is a valid handle
     key_case: lower
+    key_policy: loose                  # human handle: NFC-normalised, never quarantined for non-ASCII letters
   Issue:
     description: A tracked issue (bug, feature request or question), numbered like #12.
     key_pattern: '#\d+'

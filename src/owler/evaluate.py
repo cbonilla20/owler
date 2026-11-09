@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 import yaml
@@ -16,7 +17,7 @@ from .schema import O, to_shacl
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", " ", str(s).strip().lower())
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", str(s)).strip().lower())
 
 
 def _ref_str(eng: Engine, cls: str, key: str | None, label: str | None) -> str:

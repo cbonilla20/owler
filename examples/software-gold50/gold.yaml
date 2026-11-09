@@ -234,8 +234,8 @@ s0:
   - ["Commit:fc5d50412d2a49714a225b0ac374c873a9b21a4a", fixes, "Issue:#38"]
   - ["Commit:fc5d50412d2a49714a225b0ac374c873a9b21a4a", fixes, "Issue:#59"]
   - ["Commit:6d0de5baa99c3e01ffa84d6d5f2e898d563176bb", fixes, "Issue:#67"]
-  # --- commits: authoredBy and title (git log fields). '@josé-núñez' does not match the Person key_pattern
-  #     ([A-Za-z0-9_-]); S0 keys are not checked against it today, so it is stored as is (see README) ---
+  # --- commits: authoredBy and title (git log fields). '@josé-núñez' is a valid Person key: Person uses
+  #     key_policy: loose (NFC + Unicode-aware pattern); machine IDs are strict (decision 34) ---
   - ["Commit:a1b2c3d4e5f60718293a4b5c6d7e8f9012345601", authoredBy, "Person:@alice"]
   - ["Commit:a1b2c3d4e5f60718293a4b5c6d7e8f9012345601", title, "Fix crash on empty file"]
   - ["Commit:b2c3d4e5f60718293a4b5c6d7e8f9012345602aa", authoredBy, "Person:@bob"]
@@ -463,7 +463,7 @@ thresholds:
   required_fields_complete: 1.0
   s0_recall: 1.0
   # Model-dependent regression floors. Measured 2026-11-08, Nemotron-3.5-Bolt-E4B + Decision-2.0-Sol-2B (MPS),
-  # live and replayed identically: precision 0.946, recall 0.841, AUC 0.915 (59 vs 13), triage 0.944 on 36/54
+  # live and replayed identically: precision 0.964, recall 0.841, AUC 0.906 (58 vs 7), triage 0.944 on 36/54
   # answered, CQ 0.84. Floors sit a little below so a re-recorded cache can move without failing; not quality claims.
   s1_precision: 0.90
   s1_recall: 0.80
@@ -471,4 +471,4 @@ thresholds:
   triage_accuracy: 0.90
   triage_coverage: 0.60
   cq_coverage: 0.80
-  quarantined: {max: 90}      # 75 measured; a jump means the gate or the extractor regressed
+  quarantined: {max: 90}      # 66 measured (75 before decision 34); a jump means the gate or the extractor regressed

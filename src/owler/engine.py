@@ -141,6 +141,11 @@ class Engine:
                 return self._quarantine(cand, "unknown_class", run_id, stats)
             if sc.classes[r.cls].key_pattern and not (r.key or sc.normalize_key(r.cls, r.label or "")):
                 return self._quarantine(cand, f"unkeyed_for_keyed_class:{r.cls}", run_id, stats)
+            if r.key:                   # key policy (decision 34): strict IDs must match; loose handles are normalised
+                k = sc.check_key(r.cls, r.key)
+                if k is None:
+                    return self._quarantine(cand, f"bad_key:{r.cls}", run_id, stats)
+                r.key = k
 
         chunk = self.conn.execute("SELECT * FROM chunk WHERE id=?", (cand.chunk_id,)).fetchone()
         reason = self.pipeline.reject_reason(cand, chunk["text"])
