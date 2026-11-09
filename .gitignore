@@ -17,12 +17,15 @@ htmlcov/
 .env.*
 !.env.example
 
-# Owler runtime state (DuckDB stores, demo home, snapshots, logs)
+# Owler runtime state (DuckDB stores, demo home, snapshots, logs, default `owler export` outputs)
 .owler/
 *.duckdb
 *.duckdb.wal
 *.log
 /snapshots/
+/export-parquet/
+/export.nq
+*.nq
 /bench/out/
 
 # Model weights / caches never belong in the repo
@@ -31,7 +34,8 @@ htmlcov/
 *.bin
 .cache/
 
-# Obsidian: keep vault config, drop per-user UI state
+# Obsidian: pasted attachments and per-user UI state stay out; vault config is kept
+Pasted image *
 .obsidian/workspace*.json
 .obsidian/cache
 .trash/
