@@ -19,10 +19,29 @@ Decisions: `docs/decisions.md`. Open items: `docs/open-questions.md`. Doc index:
 
 ```bash
 uv sync                      # includes torch + transformers for the Decision-2.0-Sol-2B categorizer
-cat .env                     # OWLER_LLM_KEY, OWLER_DOMAIN, OWLER_HOME are read from ./.env (gitignored; see .env.example)
+uv tool install --editable . # optional: a global `owler` command that works from any folder
 ```
 
 oMLX must serve `NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e` (the S1 generator; set `OWLER_LLM_MODEL` to use another, e.g. `LFM3-Omni-2B`) and `embeddinggemma-2` at `http://localhost:8999/v1`. No flags are needed from the repo root.
+
+### Using `owler` from any folder
+
+The CLI does not depend on this checkout or on the folder you run it in (decision 42). `owler --json doctor` prints which files it used.
+
+| Setting | Comes from (first match wins) |
+|---|---|
+| Store (`--home`) | `--home`, `OWLER_HOME` in the environment or in `./.env` of the folder you are in, else `./.owler` |
+| Domain (`--domain`) | `--domain`, the domain saved by `owler init` (absolute path), `OWLER_DOMAIN` (environment or `./.env`), else this checkout's `examples/software-gold50` |
+| Model key, model settings | the environment, `./.env`, `~/.config/owler/.env`, this checkout's `.env` |
+| `models.yaml` | `OWLER_MODELS`, `~/.config/owler/models.yaml`, this checkout's `models.yaml` (never the current folder) |
+
+Only `OWLER_*` keys are read from any `.env`, so running Owler inside another project never loads that project's secrets. `OWLER_HOME` and `OWLER_DOMAIN` are taken only from the current folder's `.env`, never from the user or checkout one. `OWLER_CONFIG_DIR` (or `$XDG_CONFIG_HOME/owler`) moves the user config folder.
+
+```bash
+cd ~/some-project
+owler init --domain ~/domains/software     # store in ./.owler, domain saved as an absolute path
+owler ingest docs --kind doc --glob '*.md'
+```
 
 ## Test it
 

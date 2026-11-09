@@ -111,8 +111,8 @@ class Config:
     def save(self) -> None:
         self.home.mkdir(parents=True, exist_ok=True)
         d = asdict(self)
-        d["home"] = str(self.home)
-        d["domain"] = str(self.domain)
+        d["home"] = str(self.home.resolve())
+        d["domain"] = str(Path(self.domain).resolve())     # absolute: the store opens the same way from any folder
         (self.home / "config.json").write_text(json.dumps(d, indent=2))
 
     @classmethod
@@ -123,7 +123,8 @@ class Config:
         if f.exists():
             d = json.loads(f.read_text())
             t = Thresholds(**d.pop("thresholds", {}))
-            d["home"], d["domain"] = Path(d["home"]), Path(d["domain"])
+            from .paths import resolve_saved_domain
+            d["home"], d["domain"] = Path(d["home"]), resolve_saved_domain(Path(d["domain"]))
             for k in ("llm_base_url", "llm_model", "llm_json", "embed_base_url", "embed_provider", "embed_model",
                       "embed_dim", "decision_model", "decision_device", "decision_trust_remote_code", "roles"):
                 d.pop(k, None)              # derived from models.yaml (+ overrides) on every load, never stale

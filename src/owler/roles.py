@@ -71,7 +71,8 @@ def find_models_file() -> Path | None:
         if not p.exists():
             raise FileNotFoundError(f"OWLER_MODELS points to {p}, which does not exist")
         return p
-    for p in (Path(__file__).resolve().parents[2] / "models.yaml", Path("models.yaml")):   # repo copy first: the cwd is not trusted
+    from .paths import models_candidates
+    for p in models_candidates():          # ~/.config/owler, then a source checkout; the current folder is not trusted
         if p.exists():
             return p
     return None

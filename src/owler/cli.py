@@ -19,19 +19,9 @@ from .engine import Engine
 from .evaluate import evaluate as run_eval
 
 
-def _load_dotenv() -> None:
-    """Load KEY=VALUE lines from ./.env into the environment (existing variables win)."""
-    import os
-    f = Path(".env")
-    if f.exists():
-        for line in f.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+from . import paths  # noqa: E402
 
-
-_load_dotenv()
+ENV_FILES = paths.load_env()       # OWLER_* keys only; see paths.py for the search order
 
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Owler: evidence-grounded local ontology engine")
 cache_app = typer.Typer(help="S1 record/replay cache")
@@ -40,7 +30,6 @@ from .review_cli import review_app  # noqa: E402  (review commands live in revie
 app.add_typer(review_app, name="review")
 
 EXIT_OK, EXIT_ERR, EXIT_CHECK, EXIT_DEP = 0, 1, 2, 3
-DEFAULT_DOMAIN = Path("examples/software-gold50")     # reference dataset for demo, smoke and tests
 
 
 _OPEN: list = []
@@ -87,9 +76,13 @@ def fail(msg: str, code: int = EXIT_ERR):
 
 
 def default_domain() -> Path:
-    """Domain when none is saved in the home: --domain, then OWLER_DOMAIN, then the reference test dataset."""
+    """Domain when none is saved in the home: --domain, then OWLER_DOMAIN, then the reference dataset of a source
+    checkout. Works from any folder; fails with a hint when nothing applies."""
     import os
-    return State.domain or (Path(os.environ["OWLER_DOMAIN"]) if os.environ.get("OWLER_DOMAIN") else DEFAULT_DOMAIN)
+    d = State.domain or (Path(os.environ["OWLER_DOMAIN"]) if os.environ.get("OWLER_DOMAIN") else paths.reference_domain())
+    if d is None:
+        fail("no domain: pass --domain DIR (a folder with schema.yaml and mappers.py) or set OWLER_DOMAIN")
+    return d
 
 
 def warn_limits(results: list[dict], cfg: Config) -> None:
@@ -405,8 +398,17 @@ def doctor():
         except Exception as e:
             checks.append({"check": name, "ok": False, "detail": f"{type(e).__name__}: {e}", "required": required})
 
+    import os
+
+    from .roles import find_models_file
     from .schema import load_schema
-    cfg = Config.load(State.home, State.domain)
+    saved = (State.home / "config.json").exists()
+    dom = State.domain or (None if saved else (Path(os.environ["OWLER_DOMAIN"]) if os.environ.get("OWLER_DOMAIN")
+                                               else paths.reference_domain()))
+    cfg = Config.load(State.home, dom)
+    chk("config_files", lambda: (f"home={cfg.home.resolve()} domain={cfg.domain.resolve()}; user config dir "
+                                 f"{paths.config_dir()}; .env read: {ENV_FILES or 'none'}; "
+                                 f"models.yaml: {find_models_file() or 'built-in defaults'}"), required=False)
     chk("domain_schema", lambda: f"{len(load_schema(cfg.domain / 'schema.yaml').classes)} classes in {cfg.domain}/schema.yaml")
     chk("duckdb", lambda: __import__("duckdb").__version__)
 
@@ -423,7 +425,7 @@ def doctor():
 
     chk("model_roles", roles, required=False)
     chk("llm_key", lambda: "set" if cfg.llm_key else (_ for _ in ()).throw(
-        RuntimeError("OWLER_LLM_KEY not set: put it in ./.env (see .env.example) or export it")))
+        RuntimeError(f"OWLER_LLM_KEY not set: put it in {paths.config_dir() / '.env'} (see .env.example) or export it")))
     h = {"Authorization": f"Bearer {cfg.llm_key}"} if cfg.llm_key else {}
 
     def models():
@@ -555,10 +557,12 @@ def cache_import(file: Path):
 
 
 @app.command()
-def smoke(domain: Path = typer.Option(DEFAULT_DOMAIN, "--domain"),
+def smoke(domain: Path = typer.Option(None, "--domain", help="Default: --domain before the command, OWLER_DOMAIN, "
+                                                      "or the reference dataset of a source checkout"),
           record: bool = typer.Option(False, help="Run live (models required) and rewrite the cache file"),
           keep: bool = False):
     """Hermetic end-to-end check: fixtures -> ingest (recorded S1) -> verify -> CQs -> eval. Offline."""
+    domain = domain or default_domain()
     tmp = Path(tempfile.mkdtemp(prefix="owler-smoke-"))
     cfg = Config(home=tmp, domain=domain, embed_provider="hash", embed_dim=256)
     cache_file = domain / "s1_cache.jsonl"

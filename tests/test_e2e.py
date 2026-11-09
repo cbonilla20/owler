@@ -247,6 +247,48 @@ def test_full_graph_check_finds_what_the_delta_gate_cannot(home, tmp_path):
     assert out.exit_code == 2 and json.loads(out.stdout)["violations"] == base["violations"] + 20
 
 
+def test_cli_works_from_any_folder(tmp_path, monkeypatch):
+    """The CLI does not depend on the Owler checkout or the current folder: the project you are in decides WHERE
+    (store, domain), the user config decides HOW (key, models). Only OWLER_* keys are read from any .env."""
+    from owler import paths
+
+    proj, user, other = tmp_path / "some-project", tmp_path / "cfg", tmp_path / "elsewhere"
+    for d in (proj, user, other):
+        d.mkdir()
+    (proj / ".env").write_text("OWLER_HOME=.owler-here\nUNRELATED_SECRET=leak\nexport OWLER_LLM_JSON=free\n")
+    (proj / "models.yaml").write_text("roles: {s1_extractor: nope}\nengines: {}\n")   # untrusted: must be ignored
+    (user / ".env").write_text("OWLER_LLM_KEY=from-user-config\nOWLER_HOME=/must/not/win\n")
+    for k in ("OWLER_HOME", "OWLER_DOMAIN", "OWLER_LLM_KEY", "OWLER_LLM_JSON", "OWLER_MODELS", "UNRELATED_SECRET"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("OWLER_CONFIG_DIR", str(user))
+    monkeypatch.chdir(proj)
+    before = dict(os.environ)
+    try:                                       # load_env writes os.environ directly: restore it for later tests
+        paths.load_env()
+        loaded = dict(os.environ)
+    finally:
+        os.environ.clear()
+        os.environ.update(before)
+    assert loaded["OWLER_HOME"] == ".owler-here" and loaded["OWLER_LLM_KEY"] == "from-user-config"
+    assert loaded["OWLER_LLM_JSON"] == "free" and "UNRELATED_SECRET" not in loaded
+    assert proj / "models.yaml" not in paths.models_candidates()
+
+    env = {k: v for k, v in os.environ.items() if k not in ("OWLER_HOME", "OWLER_DOMAIN", "UNRELATED_SECRET")}
+    run = lambda cwd, *a: subprocess.run([sys.executable, "-m", "owler.cli", "--json", *a], cwd=cwd, env=env,
+                                         capture_output=True, text=True, timeout=120)
+    r = run(proj, "init", "--domain", str(DOMAIN), "--embed-provider", "hash", "--embed-dim", "256",
+            "--decision-model", "none")
+    assert r.returncode == 0, r.stderr
+    store = proj / ".owler-here"                                   # from ./.env, not from the user config
+    saved = json.loads((store / "config.json").read_text())
+    assert saved["domain"] == str(DOMAIN.resolve()) and Path(saved["home"]).is_absolute()
+    r = run(proj, "ingest", str(DOMAIN / "data" / "issues.json"), "--kind", "github_issues", "--no-decision")
+    assert r.returncode == 0, r.stderr
+    r = run(other, "--home", str(store), "stats")                 # another folder, no --domain: still the same store
+    assert r.returncode == 0 and json.loads(r.stdout)["assertions"] > 0, r.stderr
+    assert not (other / ".owler").exists()
+
+
 @pytest.mark.live
 @pytest.mark.skipif(not os.environ.get("OWLER_E2E_LIVE"), reason="live models: set OWLER_E2E_LIVE=1")
 def test_live_stack_doctor_and_full_run(tmp_path):
