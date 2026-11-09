@@ -29,13 +29,14 @@ For the review tools add `--allow-review` at the end (the store then opens read-
 
 ## 3. What you should see
 
-`/mcp` lists `owler` as connected with **20 tools**:
+`/mcp` lists `owler` as connected with **21 tools**:
 
 | Tool | Use |
 |---|---|
 | `owler_search(text, cls?, k?)` | alias + vector + text search; each hit says how it matched (`via`) |
 | `owler_entity(ref, cls?, as_of?)` | an entity with every fact and its verbatim evidence |
-| `owler_evidence(assertion_id, context_chars?)` | one fact's quotes and anchors, re-verified against the stored source; with `context_chars` (e.g. 600) also the surrounding source text, where the rationale usually is |
+| `owler_evidence(assertion_id, context_chars?, scope?)` | one fact's quotes and anchors, re-verified against the stored source; `context_chars` (e.g. 600) adds the text around the quote, `scope="section"` its whole section, `scope="document"` every section of the source |
+| `owler_lineage(ref, predicate?, with_text?, as_of?)` | the whole `supersedes` chain (newest first) with each node's status, what replaced it and its verified document text, in one call |
 | `owler_sparql(query_text, as_of?, limit?)` | SPARQL over the accepted graph (`o:`, `rdfs:`, `rdf:` prefixes); `SERVICE` is refused |
 | `owler_competency()` | runs the domain's competency questions |
 | `owler_proposals(kind?, limit?)` | pending quarantine / merge / schema items |
@@ -47,10 +48,10 @@ For the review tools add `--allow-review` at the end (the store then opens read-
 
 | Ask Claude | Expect |
 |---|---|
-| "Which storage layer did we choose, and why? Cite the source." | Uses `owler_search` / `get_decision`; names ADR-10 (DuckDB) superseding ADR-7 (SQLite) superseding ADR-3 (PostgreSQL); every claim has a quote |
+| "Which storage layer did we choose, and why? Cite the source." | Ideally one `owler_lineage` call; names ADR-10 (DuckDB) superseding ADR-7 (SQLite) superseding ADR-3 (PostgreSQL); every claim has a quote; the "why" covers each step (offline work for ADR-3 → ADR-7; columnar scans, vectors, portable files for ADR-7 → ADR-10) and the rejected alternatives (Postgres + pgvector, LanceDB) |
 | "What does ADR-7 supersede?" | `ADR-3`, with the quote "This decision supersedes ADR-3." |
 | "Which issues has no pull request or commit fixing them?" | One `owler_sparql` call with `FILTER NOT EXISTS`; a list of issue keys |
-| "Why did we pick it?" | `owler_evidence` with `context_chars` on the ADR's facts; the reasons are quoted from the verified source text, not read from the file system |
+| "Why did we pick it?" | `owler_lineage`, or `owler_evidence` with `scope="document"`; the reasons are quoted from the verified source text, not read from the file system |
 | "Show me how sure you are about the fact that X depends on Y." | `owler_evidence`: quote, anchor, `verified: true` |
 | "What did we believe about issue #1 before 2026-03-01?" | `as_of` time travel on `owler_entity` |
 | "Are there facts waiting for review?" | `owler_proposals`; counts by kind |

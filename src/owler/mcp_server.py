@@ -43,9 +43,19 @@ def build_server(eng: Engine, allow_review: bool = False) -> FastMCP:
 
     @mcp.tool(name="owler_evidence", description="Evidence for one assertion, re-verified against the stored source. "
               "Set context_chars (for example 600) to also get the surrounding source text of each verified quote, "
-              "which is where the rationale for a fact usually is.")
-    def owler_evidence(assertion_id: str, context_chars: int = 0) -> dict:
-        return query.evidence(eng, assertion_id, context_chars)
+              "which is where the rationale for a fact usually is. scope='section' returns the whole markdown section "
+              "of each quote; scope='document' returns every section of the source (alternatives, consequences), "
+              "all re-verified.")
+    def owler_evidence(assertion_id: str, context_chars: int = 0, scope: str = "quote") -> dict:
+        return query.evidence(eng, assertion_id, context_chars, scope)
+
+    @mcp.tool(name="owler_lineage", description="Whole replacement chain of an entity (default predicate "
+              "'supersedes', e.g. ADR-10 -> ADR-7 -> ADR-3), newest first, in one call: each node's title, status, "
+              "what it replaces and what replaced it, plus the verified text of its defining document "
+              "(with_text). Use it for 'what did we choose and why' questions.")
+    def owler_lineage(ref: str, predicate: str = "supersedes", with_text: bool = True,
+                      as_of: str | None = None) -> dict:
+        return query.lineage(eng, ref, predicate, with_text, as_of)
 
     @mcp.tool(name="owler_sparql", description="Read-only SPARQL over the accepted graph. Prefix o: is bound; "
                                                "entities have o:key and rdfs:label.")

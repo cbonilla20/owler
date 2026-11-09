@@ -130,23 +130,157 @@ def entity_view(eng: Engine, ref: str, cls: str | None = None, as_of: str | None
             "incoming": [fmt(a, False) for a in rows("a.object=$e AND a.object_is_entity")]}
 
 
-def evidence(eng: Engine, assertion_id: str, context_chars: int = 0) -> dict:
-    """Evidence rows, re-verified. With context_chars > 0 each verified row also carries the surrounding source text
-    (the rationale usually sits next to the fact), capped at 2000 characters on each side."""
+SCOPES = ("quote", "section", "document")
+DOC_CAP = 12000  # characters of document text returned per source
+
+
+def _source_sections(eng: Engine, source_id: str) -> list[dict] | None:
+    """All chunks of one source, re-verified against the content-addressed blob and grouped into sections
+    (consecutive chunks with the same heading slug). None when the blob or any chunk fails verification."""
+    src = eng.conn.execute("SELECT sha256 FROM source WHERE id=?", (source_id,)).fetchone()
+    try:
+        raw = cas_get(eng.cfg, src["sha256"])
+        if sha256(raw) != src["sha256"]:
+            return None
+        text = raw.decode()
+    except Exception:
+        return None
+    out: list[dict] = []
+    for c in eng.conn.execute("SELECT id, text, locator FROM chunk WHERE source_id=? ORDER BY ord", (source_id,)):
+        loc = json.loads(c["locator"])
+        if chunk_text_from_locator(text, loc) != c["text"]:
+            return None
+        slug = loc.get("slug")
+        if out and slug is not None and out[-1]["section"] == slug:
+            out[-1]["text"] += c["text"]
+            out[-1]["chunk_ids"].append(c["id"])
+        else:
+            out.append({"section": slug, "text": c["text"], "chunk_ids": [c["id"]]})
+    return out
+
+
+def _capped(sections: list[dict], cap: int = DOC_CAP) -> tuple[list[dict], bool]:
+    res, used = [], 0
+    for s in sections:
+        if used >= cap:
+            return res, True
+        t = s["text"][: cap - used]
+        res.append({"section": s["section"], "text": t})
+        used += len(t)
+        if len(t) < len(s["text"]):
+            return res, True
+    return res, False
+
+
+def evidence(eng: Engine, assertion_id: str, context_chars: int = 0, scope: str = "quote") -> dict:
+    """Evidence rows, re-verified. Extra verified source text, for the rationale around a fact:
+    - context_chars > 0: that many characters on each side of the quote, inside its chunk (max 2000);
+    - scope="section": the whole section (markdown heading) that holds the quote;
+    - scope="document": every section of the source document (capped at DOC_CAP characters), so rationale in
+      sections no fact points into (alternatives, consequences) is still reachable."""
+    if scope not in SCOPES:
+        return {"error": f"scope must be one of {list(SCOPES)}"}
     a = eng.conn.execute("SELECT * FROM assertion WHERE id=?", (assertion_id,)).fetchone()
     if not a:
         return {"error": f"assertion not found: {assertion_id}"}
     ev = _ev_for(eng, assertion_id, limit=50)
     n = max(0, min(int(context_chars), 2000))
+    docs: dict[str, dict] = {}
     for v in ev:
         v["verified"] = _verify_evidence(eng, v["evidence_id"])
-        if n and v["verified"]:
-            row = eng.conn.execute("SELECT v.quote, c.text FROM evidence v JOIN chunk c ON c.id=v.chunk_id WHERE v.id=?",
-                                   (v["evidence_id"],)).fetchone()
+        if not v["verified"] or (not n and scope == "quote"):
+            continue
+        row = eng.conn.execute("SELECT v.quote, v.source_id, v.chunk_id, c.text FROM evidence v "
+                               "JOIN chunk c ON c.id=v.chunk_id WHERE v.id=?", (v["evidence_id"],)).fetchone()
+        if n:
             i = row["text"].find(row["quote"])
             v["context"] = row["text"][max(0, i - n): i + len(row["quote"]) + n] if i >= 0 else row["text"][: 2 * n]
-    return {"assertion": {k: a[k] for k in ("id", "subject", "predicate", "object", "kind", "status", "origin", "s1_rank")},
-            "evidence": ev}
+        if scope == "quote":
+            continue
+        secs = _source_sections(eng, row["source_id"])
+        if secs is None:
+            v["verified"] = False
+            continue
+        if scope == "section":
+            sec = next(s for s in secs if row["chunk_id"] in s["chunk_ids"])
+            v["section"] = {"section": sec["section"], "text": sec["text"]}
+        elif v["source"] not in docs:   # document text once per source, not once per evidence row
+            body, cut = _capped(secs)
+            docs[v["source"]] = {"source": v["source"], "sha256": v["sha256"], "sections": body, "truncated": cut}
+    out = {"assertion": {k: a[k] for k in ("id", "subject", "predicate", "object", "kind", "status", "origin", "s1_rank")},
+           "evidence": ev}
+    if scope == "document":
+        out["documents"] = list(docs.values())
+    return out
+
+
+def lineage(eng: Engine, ref: str, predicate: str = "supersedes", with_text: bool = True,
+            as_of: str | None = None) -> dict:
+    """Follow a replaces-style predicate (default `supersedes`) both ways from one entity and return the whole chain,
+    newest first. Each node has its title and status facts, what it replaces, what replaced it, and (with_text) the
+    verified sections of the document that defines it: the rationale delta at every step, in one call."""
+    pd = eng.schema.predicates.get(predicate)
+    if pd is None:
+        return {"error": f"unknown predicate: {predicate}"}
+    start = find_entity(eng, ref)
+    if not start:
+        return {"error": f"entity not found: {ref}"}
+    params = {"t": as_of, "p": predicate}
+
+    def edges(col: str, other: str, eid: str) -> list[str]:
+        return [r[0] for r in eng.conn.execute(
+            f"SELECT a.{other} FROM assertion a WHERE a.{col}=$e AND a.predicate=$p AND a.object_is_entity AND {LIVE}",
+            {**params, "e": eid})]
+
+    seen, todo = {}, [start["id"]]
+    while todo and len(seen) < 200:
+        eid = todo.pop()
+        if eid in seen:
+            continue
+        seen[eid] = {"replaces": edges("subject", "object", eid), "replaced_by": edges("object", "subject", eid)}
+        todo += seen[eid]["replaces"] + seen[eid]["replaced_by"]
+
+    # depth: number of `replaced_by` hops to a node that nothing replaces (0 = current)
+    depth: dict[str, int] = {}
+
+    def d(eid: str, stack=()) -> int:
+        if eid not in depth:
+            ups = [u for u in seen[eid]["replaced_by"] if u not in stack]
+            depth[eid] = 0 if not ups else 1 + min(d(u, stack + (eid,)) for u in ups)
+        return depth[eid]
+
+    ents = {r["id"]: r for r in eng.conn.execute(
+        f"SELECT id, class, canonical_key, label FROM entity WHERE id IN ({','.join('?' * len(seen))})", list(seen))}
+    key = lambda i: ents[i]["canonical_key"] or ents[i]["label"]
+    nodes = []
+    for eid in sorted(seen, key=lambda i: (d(i), key(i))):
+        facts = {}
+        for a in eng.conn.execute(
+                f"SELECT a.id, a.predicate, a.object FROM assertion a WHERE a.subject=$e AND NOT a.object_is_entity "
+                f"AND a.predicate IN ('title','status') AND {LIVE}", {"t": as_of, "e": eid}):
+            facts[a["predicate"]] = {"value": a["object"], "assertion_id": a["id"], "evidence": _ev_for(eng, a["id"], 1)}
+        node = {"entity": {"id": eid, "class": ents[eid]["class"], "key": ents[eid]["canonical_key"],
+                           "label": ents[eid]["label"]},
+                "depth": d(eid), "current": not seen[eid]["replaced_by"], **facts,
+                f"{predicate}": [key(i) for i in seen[eid]["replaces"]],
+                f"{predicate}_by": [key(i) for i in seen[eid]["replaced_by"]]}
+        if with_text:
+            # the defining document: where the entity's own title/status (deterministic S0) facts come from
+            src = eng.conn.execute(
+                "SELECT v.source_id, s.uri, s.sha256 FROM assertion a JOIN evidence v ON v.assertion_id=a.id "
+                "JOIN source s ON s.id=v.source_id WHERE a.subject=? AND a.status='accepted' "
+                "ORDER BY (a.predicate='title') DESC, (a.origin='s0') DESC LIMIT 1", (eid,)).fetchone()
+            if src:
+                secs = _source_sections(eng, src["source_id"])
+                if secs is None:
+                    node["document"] = {"source": src["uri"], "verified": False}
+                else:
+                    body, cut = _capped(secs)
+                    node["document"] = {"source": src["uri"], "sha256": src["sha256"], "verified": True,
+                                        "sections": body, "truncated": cut}
+        nodes.append(node)
+    return {"start": key(start["id"]), "predicate": predicate, "as_of": as_of,
+            "current": [n["entity"]["key"] or n["entity"]["label"] for n in nodes if n["current"]], "chain": nodes}
 
 
 def _verify_evidence(eng: Engine, evidence_id: str) -> bool:

@@ -26,7 +26,7 @@ The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single so
 - **`src/owler/pipeline.py`** - stateless candidate filters, one rejection reason each
 - **`src/owler/s1.py` / `llm.py`** - extraction prompt and model client; answers are cached by hash of (model, prompt, schema, input)
 - **`src/owler/evaluate.py`** - precision/recall, categorizer AUC, provenance completeness, CQ coverage against `gold.yaml`
-- **`src/owler/mcp_server.py`** - read-only MCP tools (`owler_search`, `owler_entity`, `owler_evidence`, `owler_sparql`, ..., plus `find_<class>` / `get_<class>` generated from the schema)
+- **`src/owler/mcp_server.py`** - read-only MCP tools (`owler_search`, `owler_entity`, `owler_evidence`, `owler_lineage`, `owler_sparql`, ..., plus `find_<class>` / `get_<class>` generated from the schema)
 - **`docs/decisions.md`** - every decision taken, numbered. **`docs/open-questions.md`** - what is still open
 
 ## How to Use

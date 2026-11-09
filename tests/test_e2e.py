@@ -8,6 +8,7 @@ Pass/fail floors come from <domain>/gold.yaml, so they follow the dataset instea
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -153,13 +154,46 @@ def test_mcp_server_over_stdio_serves_grounded_answers(home):
         async with stdio_client(params) as (r, w), ClientSession(r, w) as s:
             await s.initialize()
             tools = {t.name for t in (await s.list_tools()).tools}
-            assert {"owler_search", "owler_entity", "owler_evidence", "owler_sparql"} <= tools, tools
+            assert {"owler_search", "owler_entity", "owler_evidence", "owler_sparql", "owler_lineage"} <= tools, tools
             res = await s.call_tool("owler_search", {"text": "storage"})
             assert not res.is_error and json.loads(res.content[0].text)["results"]
             # a refused write path: the server is read-only
             assert not any(t.startswith(("ingest", "owler_ingest")) for t in tools)
 
     asyncio.run(asyncio.wait_for(go(), 60))
+
+
+def test_lineage_and_evidence_scopes_return_verified_rationale(home, tmp_path):
+    """'What did we choose and why' in one call: the supersedes chain with each decision's verified document,
+    including sections no fact points into (alternatives considered). Tampered sources are flagged, not served."""
+    eng = _open(home, read_only=True)
+    r = query.lineage(eng, "ADR-7")
+    assert r["current"] == ["ADR-10"]
+    chain = {n["entity"]["key"]: n for n in r["chain"]}
+    assert [n["entity"]["key"] for n in r["chain"]] == ["ADR-10", "ADR-7", "ADR-3"]
+    assert chain["ADR-10"]["supersedes"] == ["ADR-7"] and chain["ADR-3"]["supersedes_by"] == ["ADR-7"]
+    assert all(n["document"]["verified"] for n in r["chain"])
+    text = lambda k: " ".join(s["text"] for s in chain[k]["document"]["sections"])
+    assert "LanceDB" in text("ADR-10")                       # alternatives: no assertion anchors there
+    assert "blocks offline work" in text("ADR-7")            # why ADR-3 was left behind
+    aid = chain["ADR-10"]["title"]["assertion_id"]
+    sec = query.evidence(eng, aid, scope="section")["evidence"][0]
+    assert sec["verified"] and sec["section"]["text"].startswith("# ADR-10")
+    doc = query.evidence(eng, aid, scope="document")
+    assert len(doc["documents"]) == 1 and "Alternatives considered" in doc["documents"][0]["sections"][3]["text"]
+    assert "error" in query.evidence(eng, aid, scope="paragraph") and "error" in query.lineage(eng, "ADR-7", "nope")
+    sha = eng.conn.execute("SELECT s.sha256 FROM source s WHERE s.uri LIKE '%adr-0007%'").fetchone()["sha256"]
+    eng.close()
+
+    copy = tmp_path / "store"
+    shutil.copytree(home, copy)
+    eng = _open(copy, read_only=True)
+    path = cas_path(eng.cfg, sha)
+    path.write_bytes(path.read_bytes().replace(b"blocks offline", b"enables offline"))
+    r = {n["entity"]["key"]: n for n in query.lineage(eng, "ADR-10")["chain"]}
+    assert r["ADR-7"]["document"] == {"source": r["ADR-7"]["document"]["source"], "verified": False}
+    assert r["ADR-10"]["document"]["verified"]
+    eng.close()
 
 
 @pytest.mark.live
