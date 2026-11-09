@@ -43,7 +43,7 @@ No answer maps to software projects (C4 <= 3); that mapping is done here.
 
 ### Verdicts
 
-**D1. What S1 is.** S1 is embeddings plus a small instruct LLM. D's Conceptual Spaces (quality dimensions) cost modelling effort with no demonstrated payoff on software artifacts. D's useful kernel is that a class has a soft region, which gives typicality and "atypical member" flags. Refinement: S1 typicality is computed against accepted instances of a class; the exact estimator (centroid+radius vs k-NN density vs SVDD) is an OPEN experiment (see `open-decisions.md`), and quality dimensions are dropped.
+**D1. What S1 is.** S1 is embeddings plus a small instruct LLM. D's Conceptual Spaces (quality dimensions) cost modelling effort with no demonstrated payoff on software artifacts. D's useful kernel is that a class has a soft region, which gives typicality and "atypical member" flags. Refinement: S1 typicality is computed against accepted instances of a class; the exact estimator (centroid+radius vs k-NN density vs SVDD) is an OPEN experiment (see `open-questions.md`), and quality dimensions are dropped.
 
 **D2. System 0.** B is right. Most software facts are exact (git, issue JSON, CI logs, `#123`, SHAs, paths); an LLM is slower and less reliable there. Refinement: a deterministic S0 stage runs before S1, and S0 identifier joins run before any S1 alignment.
 
@@ -158,7 +158,7 @@ Sources -> S0 PARSE (units, locators, hashes, join keys)
                           QUERY / AGENT INTERFACE -> CLI
 ```
 
-Concrete technology per box, alternatives and rejections are **OPEN**: see `open-decisions.md`.
+Concrete technology per box, alternatives and rejections are **OPEN**: see `open-questions.md`.
 
 **Data model (shape, not engine).** `assertion(id, s, p, o, o_type, scope, kind, status, valid_from, valid_to, recorded_at, retracted_at, schema_ver, s1_rank, run_id)`; `evidence(assertion_id, source_id, revision, anchor_type, anchor_value, context_hash, locator, quote)`; `source(id, uri, kind, revision, sha256, ingested_at)`; `schema_proposal(id, proposed_class|predicate, evidence_quote, exemplar_embedding, status, created_at)`. Accepted assertions project to quads `(s, p, o, g=urn:owler:a:<id>)`, so the graph name keys back to evidence and time. Nothing is overwritten: new evidence supersedes via `retracted_at`.
 

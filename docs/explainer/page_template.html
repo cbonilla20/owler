@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Owler: technical explainer</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fira+Code:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root { --paper:#F8FAFC; --paper2:#F1F5F9; --ink:#0F172A; --muted:#64748B; --cyan:#06B6D4; --cyan-t:rgba(6,182,212,.10); --link:#0E7490; --amber:#F59E0B; --amber-t:rgba(245,158,11,.10); --rule:rgba(15,23,42,.12); }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:400 16px/1.6 Inter, system-ui, sans-serif; overflow-x:hidden; }
+  code, pre, .mono { font-family:'Fira Code', Menlo, monospace; font-variant-ligatures: contextual; }
+  code { background:var(--paper2); padding:.1em .35em; border-radius:4px; font-size:.86em; overflow-wrap:anywhere; }
+  pre { background:var(--ink); color:#E2E8F0; padding:14px 16px; border-radius:8px; font-size:.82rem; white-space:pre-wrap; overflow-wrap:anywhere; margin:12px 0; }
+  pre code { background:none; padding:0; color:inherit; }
+  a { color:var(--link); }
+  #progress { position:fixed; top:0; left:0; height:3px; width:0; background:var(--cyan); z-index:30; }
+  header.top { position:sticky; top:0; z-index:20; background:rgba(248,250,252,.94); backdrop-filter:blur(6px); border-bottom:1px solid var(--rule); }
+  .bar { max-width:1200px; margin:0 auto; padding:10px 20px; display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; }
+  .brand { font-weight:800; letter-spacing:-.01em; margin-right:8px; }
+  nav { display:flex; flex-wrap:wrap; gap:2px 14px; }
+  nav a { font:500 .7rem/1.5 'Fira Code', monospace; text-transform:uppercase; letter-spacing:.1em; text-decoration:none; color:var(--muted); padding:2px 0; }
+  nav a:hover, nav a.on { color:var(--ink); box-shadow:0 2px 0 var(--cyan); }
+  main { max-width:1200px; margin:0 auto; padding:0 20px 80px; }
+  section { padding:44px 0 8px; border-bottom:1px solid var(--rule); }
+  section:last-of-type { border-bottom:0; }
+  h1 { font-size:clamp(2rem,5vw,3rem); font-weight:800; letter-spacing:-.02em; line-height:1.1; margin:48px 0 10px; }
+  h2 { font-size:1.6rem; font-weight:800; letter-spacing:-.01em; margin:0 0 6px; }
+  h3 { font-size:1.08rem; font-weight:700; margin:26px 0 6px; }
+  .eyebrow { font:500 .7rem 'Fira Code', monospace; text-transform:uppercase; letter-spacing:.14em; color:var(--link); }
+  .lead { font-size:1.12rem; color:var(--muted); max-width:78ch; }
+  p, li { max-width:78ch; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:14px; margin:18px 0; }
+  .card { background:#fff; border:1px solid var(--rule); border-radius:12px; padding:16px 18px; box-shadow:0 10px 15px -3px rgba(0,0,0,.06); }
+  .card.cy { border-color:var(--cyan); background:var(--cyan-t); }
+  .card.am { border-color:var(--amber); background:var(--amber-t); }
+  .big { font:800 2rem/1 Inter; letter-spacing:-.02em; }
+  .big small { font:500 .8rem 'Fira Code', monospace; color:var(--muted); letter-spacing:0; }
+  table { border-collapse:collapse; width:100%; margin:14px 0; font-size:.92rem; }
+  th, td { border:1px solid var(--rule); padding:7px 10px; text-align:left; vertical-align:top; overflow-wrap:anywhere; }
+  th { background:var(--paper2); font-weight:700; }
+  figure { margin:22px 0; }
+  figure .frame { background:var(--paper); border:1px solid var(--rule); border-radius:12px; padding:10px; cursor:zoom-in; }
+  figure svg { display:block; max-width:100%; height:auto; width:100%; }
+  figcaption { color:var(--muted); font-size:.9rem; margin-top:8px; max-width:90ch; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0; }
+  .chip { font:500 .74rem 'Fira Code', monospace; border:1px solid var(--rule); background:#fff; padding:5px 11px; border-radius:999px; cursor:pointer; color:var(--ink); }
+  .chip[aria-pressed="true"] { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .ex { display:grid; gap:10px; margin:10px 0 18px; }
+  .ex .item { background:#fff; border:1px solid var(--rule); border-left:4px solid var(--amber); border-radius:8px; padding:10px 14px; }
+  .ex .item.s0 { border-left-color:var(--cyan); }
+  .ex q { display:block; font:500 .88rem 'Fira Code', monospace; quotes:none; overflow-wrap:anywhere; }
+  .ex .meta { font-size:.86rem; color:var(--muted); margin-top:4px; }
+  .tag { display:inline-block; font:500 .66rem 'Fira Code', monospace; text-transform:uppercase; letter-spacing:.08em; padding:1px 7px; border-radius:4px; background:var(--amber-t); border:1px solid var(--amber); margin-right:6px; }
+  details { background:#fff; border:1px solid var(--rule); border-radius:8px; padding:10px 14px; margin:10px 0; }
+  summary { cursor:pointer; font-weight:600; }
+  .toggle { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:10px 0; }
+  .meter { font:700 1.6rem 'Fira Code', monospace; }
+  .note { border-left:4px solid var(--amber); background:var(--amber-t); padding:10px 14px; border-radius:0 8px 8px 0; margin:16px 0; max-width:90ch; }
+  dialog { border:0; padding:0; background:var(--paper); max-width:96vw; max-height:94vh; border-radius:12px; }
+  dialog::backdrop { background:rgba(15,23,42,.7); }
+  dialog .in { padding:14px; overflow:auto; max-height:92vh; }
+  dialog svg { width:min(96vw,1400px); height:auto; }
+  footer { max-width:1200px; margin:0 auto; padding:20px; color:var(--muted); font:400 .76rem 'Fira Code', monospace; border-top:1px solid var(--rule); }
+  @media (max-width:640px) { body { font-size:15px; } section { padding-top:32px; } .bar { padding:8px 14px; } main { padding:0 14px 60px; } }
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<header class="top"><div class="bar">
+  <span class="brand">Owler</span>
+  <nav id="nav">
+    <a href="#overview">Overview</a><a href="#architecture">Architecture</a><a href="#lifecycle">Lifecycle</a><a href="#surfaces">Surfaces</a>
+    <a href="#gold">Golden dataset</a><a href="#tests">Tests</a><a href="#run">Run it</a><a href="#decisions">Decisions</a><a href="#glossary">Glossary</a>
+  </nav>
+</div></header>
+
+<main>
+<h1>Owler</h1>
+<p class="lead">A local-first engine that turns issues, commits and decision records into <strong>facts that carry proof</strong>. A model proposes. A deterministic gate decides. Every accepted fact points at a verbatim quote that anyone can recheck.</p>
+
+<section id="overview">
+  <p class="eyebrow">Overview</p>
+  <h2>What it does, and the three rules behind it</h2>
+  <div class="grid">
+    <div class="card cy"><p class="big">1</p><strong>A model proposes. The gate decides.</strong><p>The LLM never writes to the store. Candidates pass checks first.</p></div>
+    <div class="card cy"><p class="big">2</p><strong>Unknowns do not change the schema.</strong><p>What the schema cannot hold goes to a proposal queue. A person edits <code>schema.yaml</code>.</p></div>
+    <div class="card cy"><p class="big">3</p><strong>One surface for people and agents.</strong><p>CLI with <code>--json</code>, and a read-only MCP server. Same answers.</p></div>
+  </div>
+  <div class="grid">
+    <div class="card"><span class="big">3.1k <small>lines of Python 3.12</small></span></div>
+    <div class="card"><span class="big">20 <small>MCP tools</small></span></div>
+    <div class="card"><span class="big">8 s <small>offline end-to-end suite</small></span></div>
+    <div class="card"><span class="big">1 <small>DuckDB file + Parquet export</small></span></div>
+  </div>
+  <p>The anchor domain is a software project: issues, pull requests, commits and architecture decision records (ADRs). The engine itself has no domain knowledge. A <em>domain</em> is a folder with <code>schema.yaml</code>, <code>mappers.py</code> and optional gold files.</p>
+  <div class="note"><strong>Read the numbers with care.</strong> Every result on this page comes from small, fictional datasets. They show that the gate works and that each fact can be audited. They do not predict results on a real repository.</div>
+</section>
+
+<section id="architecture">
+  <p class="eyebrow">Architecture</p>
+  <h2>Two extraction paths, one gate, one store</h2>
+  <figure><div class="frame" data-zoom><!--SVG:architecture--></div>
+    <figcaption>Follow the cyan boxes: every candidate must pass the S2 gate before it reaches the store. The dashed line shows the categorizer: it scores, it never writes.</figcaption></figure>
+  <table>
+    <tr><th>Part</th><th>Job</th><th>File</th></tr>
+    <tr><td>S0 mappers</td><td>Read structured records, emit candidates. No model.</td><td><code>&lt;domain&gt;/mappers.py</code></td></tr>
+    <tr><td>S1 extractor</td><td>Read ADR prose through a JSON schema. Label each fact with a modality.</td><td><code>s1.py</code>, <code>llm.py</code></td></tr>
+    <tr><td>Categorizer</td><td>Decision-2.0-Sol-2B. P(yes) that a quote supports a fact; triage labels.</td><td><code>categorizer.py</code></td></tr>
+    <tr><td>Filter chain</td><td>Cheap checks, one reason each.</td><td><code>pipeline.py</code></td></tr>
+    <tr><td>Alignment</td><td>Find the entity for a name: key, alias, then embedding.</td><td><code>align.py</code></td></tr>
+    <tr><td>Gate (S2)</td><td>Domain, range, enum and SHACL on the 1-hop delta.</td><td><code>s2.py</code>, <code>schema.py</code></td></tr>
+    <tr><td>Store</td><td>DuckDB file; sources in a SHA-256 folder; Parquet export.</td><td><code>db.py</code>, <code>sources.py</code></td></tr>
+    <tr><td>Roles</td><td><code>models.yaml</code> binds extractor, embedder and categorizer to engines.</td><td><code>roles.py</code>, <code>config.py</code></td></tr>
+  </table>
+  <p>Models run outside the engine. oMLX serves the extractor (Nemotron-3.5-Bolt-E4B) and the embedder (embeddinggemma-2) at <code>localhost:8999</code>. Sol runs in the process, on the Apple GPU: 0.1 s per call instead of 8 s on CPU, with identical probabilities.</p>
+</section>
+
+<section id="lifecycle">
+  <p class="eyebrow">Lifecycle</p>
+  <h2>The life of one candidate</h2>
+  <figure><div class="frame" data-zoom><!--SVG:lifecycle--></div>
+    <figcaption>Six checks, cheap ones first, the model call last. A failure never discards the candidate: it becomes a proposal with a reason.</figcaption></figure>
+  <div class="grid">
+    <div class="card am"><strong>Why the modality check exists</strong><p>ADR-12 says an Auth proxy "would have depended on the MCP server, but it will not be built." The extractor labels this <code>counterfactual</code>. Only <code>factual</code> continues.</p></div>
+    <div class="card am"><strong>Why the quote and support checks exist</strong><p>A 2B model wrote <code>ADR-8 supersedes ADR-7</code> with a quote from another line. A quote that exists is not a quote that supports the fact.</p></div>
+    <div class="card"><strong>Time and proof</strong><p>Each assertion has <code>valid_from</code>, <code>recorded_at</code> and <code>retracted_at</code>. <code>owler verify</code> rereads the stored source and compares every quote with its anchor.</p></div>
+  </div>
+</section>
+
+<section id="surfaces">
+  <p class="eyebrow">Surfaces</p>
+  <h2>How people and agents use it</h2>
+  <ul>
+    <li><strong>CLI.</strong> Every command has <code>--json</code>. Exit codes: 0 ok, 1 error, 2 check failed, 3 missing dependency.</li>
+    <li><strong>MCP.</strong> 20 tools over stdio: search, entity, evidence (with optional source context), SPARQL, competency questions, proposals, schema, stats, plus <code>find_&lt;class&gt;</code> and <code>get_&lt;class&gt;</code> made from <code>schema.yaml</code>. Read-only by default.</li>
+    <li><strong>Review.</strong> <code>owler review list|show|accept|reject|reject-all</code>, and three MCP tools with <code>--allow-review</code>.</li>
+  </ul>
+  <figure><div class="frame" data-zoom><!--SVG:review--></div>
+    <figcaption>A reviewer may override a judgement. A reviewer may not override a hard rule. Accepting a schema proposal does not edit <code>schema.yaml</code>.</figcaption></figure>
+</section>
+
+<section id="gold">
+  <p class="eyebrow">Golden dataset</p>
+  <h2>examples/software-gold50</h2>
+  <p class="lead">The first example set was too small to trust (8 S1 facts, 6 issues, 19 questions). The golden dataset is the default for the demo, <code>smoke</code>, the tests and the evaluation. It describes a fictional software project. Its <code>schema.yaml</code> and <code>mappers.py</code> are byte copies of the first set, so the engine runs on it without change.</p>
+
+  <h3>What is in it</h3>
+  <div class="grid">
+    <div class="card"><span class="big">70 <small>tracker records (54 issues, 16 PRs)</small></span></div>
+    <div class="card"><span class="big">27 <small>commits</small></span></div>
+    <div class="card"><span class="big">20 <small>ADRs</small></span></div>
+    <div class="card cy"><span class="big">324 <small>S0 gold facts</small></span></div>
+    <div class="card cy"><span class="big">63 <small>S1 gold facts</small></span></div>
+    <div class="card cy"><span class="big">54 <small>triage labels</small></span></div>
+    <div class="card am"><span class="big">29 <small>negatives</small></span></div>
+    <div class="card"><span class="big">25 <small>competency questions</small></span></div>
+  </div>
+  <figure><div class="frame" data-zoom><!--SVG:gold-anatomy--></div>
+    <figcaption>The data folder feeds four gold files. <code>check_gold.py</code> and the evaluator read them. <code>s1_cache.jsonl</code> replays recorded model answers into the engine.</figcaption></figure>
+  <table>
+    <tr><th>File</th><th>Content</th></tr>
+    <tr><td><code>gold.yaml</code></td><td>S0 324 (authoredBy 97, state 70, label 58, title 47, fixes 32, status 20), S1 63 (affects 31, dependsOn 27, supersedes 5; 39 explicit, 24 implicit), triage 54 (bug 25, feature 17, question 12), floors</td></tr>
+    <tr><td><code>s1_evidence.yaml</code></td><td>For each S1 fact: the verbatim quote, the source ADR, and an explicit/implicit flag. Same order as <code>gold.yaml</code>; a check asserts both lists match</td></tr>
+    <tr><td><code>negatives.yaml</code></td><td>29 statements that look like facts: S1 20 (negated 10, counterfactual 4, hypothetical 3, decoy 3), S0 9 (decoy 7, negated 2). The engine does not read it; the checker does</td></tr>
+    <tr><td><code>cqs.yaml</code></td><td>25 SPARQL questions with expected rows, including <code>FILTER NOT EXISTS</code> and property paths</td></tr>
+    <tr><td><code>check_gold.py</code></td><td>Four-layer consistency check and live audit (below)</td></tr>
+    <tr><td><code>s1_cache.jsonl</code></td><td>Recorded extractor and categorizer answers, keyed by a hash of model, prompt, schema and input</td></tr>
+  </table>
+
+  <h3>What makes the data hard on purpose</h3>
+  <p>Pick a family to see real lines from the dataset and what a correct run must do with them.</p>
+  <div class="chips" id="chips" role="group" aria-label="Filter examples">
+    <button class="chip" data-f="all" aria-pressed="true">all</button>
+    <button class="chip" data-f="negated" aria-pressed="false">negated</button>
+    <button class="chip" data-f="counterfactual" aria-pressed="false">counterfactual</button>
+    <button class="chip" data-f="hypothetical" aria-pressed="false">hypothetical</button>
+    <button class="chip" data-f="decoy" aria-pressed="false">decoy</button>
+    <button class="chip" data-f="closing" aria-pressed="false">closing keyword</button>
+  </div>
+  <div class="ex" id="ex">
+    <div class="item" data-k="negated"><span class="tag">negated</span><q>The Review queue does not depend on the Query engine.</q><div class="meta">ADR-11. Must not become <code>dependsOn</code>. Routed to proposals as <code>non_factual:negated</code>.</div></div>
+    <div class="item" data-k="counterfactual"><span class="tag">counterfactual</span><q>An Auth proxy would have depended on the MCP server, but it will not be built.</q><div class="meta">ADR-12. Qwen3.6-35B accepted this before the modality label existed.</div></div>
+    <div class="item" data-k="negated"><span class="tag">negated</span><q>It also amends ADR-8 but does not replace it.</q><div class="meta">ADR-13. <code>ADR-13 supersedes ADR-8</code> must not be accepted. <code>ADR-13 supersedes ADR-9</code> must.</div></div>
+    <div class="item" data-k="decoy"><span class="tag">decoy</span><q>We considered Postgres with pgvector, which was already left behind in ADR-3.</q><div class="meta">ADR-10. The text sounds like a supersession and is not one: <code>ADR-10 supersedes ADR-3</code> is false.</div></div>
+    <div class="item" data-k="hypothetical"><span class="tag">hypothetical</span><q>Si la hubiéramos adoptado, el Categorizer dependería del Model gateway</q><div class="meta">Spanish and conditional. Must not become <code>dependsOn</code>.</div></div>
+    <div class="item s0" data-k="closing"><span class="tag">closing keyword</span><q>This does not fix #31</q><div class="meta">S0 negative. The mapper's closing-keyword rule now checks for negation, so PR#32 does not fix #31.</div></div>
+    <div class="item s0" data-k="closing"><span class="tag">closing keyword</span><q>Relacionado con #49, pero no lo cierra</q><div class="meta">S0. A mention is not a fix. Also tests Spanish.</div></div>
+    <div class="item s0" data-k="closing"><span class="tag">closing keyword</span><q>Refs #31 &nbsp;/&nbsp; Towards #43</q><div class="meta">S0. Neither keyword closes an issue. One commit does close two issues at once.</div></div>
+  </div>
+  <p>Other hard cases: one-word and empty-body issues, one very long issue, <code>Dave</code> and <code>dave</code> as one person, <code>@josé-núñez</code> as a valid handle, and ADR-22 written fully in Spanish. Supersession appears explicitly ("supersedes ADR-7"), passively ("ADR-18 is replaced by this decision") and implicitly ("Instead of the nightly job from ADR-19, ..."). <code>dependsOn</code> appears as "depends on", "needs", "relies on", "requires", "waits for", "calls", "lives inside", and an ellipsis.</p>
+
+  <h3>How the gold is checked</h3>
+  <figure><div class="frame" data-zoom><!--SVG:verification--></div>
+    <figcaption>The first three layers need no model server; the script points the model URL at a discard port, so a stray model call fails at once. Only the live audit measures a model.</figcaption></figure>
+  <div class="toggle card" aria-live="polite">
+    <strong>Leak test:</strong>
+    <button class="chip" id="leak" aria-pressed="false">feed every negative in as "factual"</button>
+    <span>S1 precision <span class="meter" id="prec">1.00</span></span>
+    <span id="leakmsg" class="mono" style="font-size:.8rem;color:var(--muted)">negatives routed away by modality</span>
+  </div>
+  <p>The leak test shows that the questions detect leaked negatives, not only missing facts: precision falls to 0.787 and cq15 and cq21 to cq24 fail.</p>
+
+  <h3>How the metrics use the gold</h3>
+  <table>
+    <tr><th>Metric</th><th>Computed as</th><th>Floor</th></tr>
+    <tr><td>Provenance</td><td>Share of evidence rows whose quote re-verifies against the stored source</td><td>1.0</td></tr>
+    <tr><td>Required fields</td><td>Entities with all required predicates (SHACL)</td><td>1.0</td></tr>
+    <tr><td>S0 recall</td><td>Gold S0 facts found</td><td>1.0</td></tr>
+    <tr><td>S1 precision</td><td>Accepted S1 facts that are in the gold; an accepted negative lowers it</td><td>0.90</td></tr>
+    <tr><td>S1 recall</td><td>Gold S1 facts found</td><td>0.80</td></tr>
+    <tr><td>Categorizer AUC</td><td>How well P(yes) separates gold S1 candidates from the rest</td><td>0.85</td></tr>
+    <tr><td>Triage</td><td>Accuracy on answered issues; coverage = share answered</td><td>0.90 / 0.60</td></tr>
+    <tr><td>CQ coverage</td><td>Questions whose rows match exactly</td><td>0.80</td></tr>
+    <tr><td>Quarantined</td><td>Pending quarantine rows (a cap)</td><td>max 90</td></tr>
+  </table>
+  <p>Floors sit a little below the measured values. They guard against regressions; they are not quality claims.</p>
+
+  <h3>What the first live run measured</h3>
+  <div class="grid">
+    <div class="card cy"><span class="big">0.964 <small>S1 precision</small></span></div>
+    <div class="card cy"><span class="big">0.841 <small>S1 recall</small></span></div>
+    <div class="card"><span class="big">0.906 <small>categorizer AUC (58 vs 7)</small></span></div>
+    <div class="card"><span class="big">0.944 <small>triage, on 36 of 54</small></span></div>
+    <div class="card"><span class="big">0.84 <small>CQ coverage</small></span></div>
+    <div class="card"><span class="big">1.0 <small>provenance</small></span></div>
+  </div>
+  <p>First run by predicate: supersedes 5 of 5, affects 26 of 31, dependsOn 22 of 27. Negatives accepted: 0 of 20. Live run time: about 4 min 40 s. Offline replay: about 2 s, with the same result.</p>
+  <h3>The replay cache</h3>
+  <p><code>s1_cache.jsonl</code> stores every extractor and categorizer answer. <code>demo --offline</code>, <code>smoke</code> and the tests read it, so they repeat the live run exactly. A new model, prompt or schema needs a new recording: <code>demo --live</code>, then <code>cache export</code>.</p>
+  <h3>Known limits of the gold</h3>
+  <ul>
+    <li>One annotator and a closed world; no agreement score. Debatable labels: triage of #57 and #14, <code>ADR-8 affects MCP server</code>, <code>Review queue dependsOn Write lock</code>.</li>
+    <li>Only ADRs are S1 sources. Hypothetical text in issue bodies is never extracted; it only tests triage.</li>
+    <li>Triage has 12 <code>question</code> items, so per-class error bars are wide. Decoy negatives are not scored on their own.</li>
+    <li>The data is fictional and small.</li>
+  </ul>
+</section>
+
+<section id="tests">
+  <p class="eyebrow">Tests</p>
+  <h2>End-to-end only, about 8 seconds offline</h2>
+  <ul>
+    <li>The pipeline meets the floors in <code>gold.yaml</code>. Ten bad candidates are all refused.</li>
+    <li>CLI JSON and exit codes hold. A Parquet snapshot restores a store that verifies. A tampered source is detected.</li>
+    <li>The MCP server works over stdio. Review tools exist only with <code>--allow-review</code>.</li>
+    <li>The review loop: accept, refuse a hard rule, merge, bulk reject. Ingest is idempotent, and an interrupted ingest resumes.</li>
+    <li>One opt-in live test: <code>OWLER_E2E_LIVE=1 uv run pytest -m live</code> runs <code>doctor</code> and a full live demo. Use it at validation stages.</li>
+  </ul>
+</section>
+
+<section id="run">
+  <p class="eyebrow">Run it</p>
+  <h2>Commands</h2>
+<pre><code>uv sync
+uv run owler doctor              # schema, DuckDB, key, model server, embeddings, chat, categorizer
+uv run owler demo --offline      # about 2 s, no servers
+uv run owler demo                # live embeddings; model answers from the replay cache
+uv run pytest                    # offline end-to-end tests
+uv run owler --home .owler/demo entity ADR-10
+uv run owler --home .owler/demo review list
+uv run python examples/software-gold50/check_gold.py    # gold checks, no model</code></pre>
+  <p>To use the MCP server in Claude Code, read <code>docs/mcp-testing.md</code>. Stop the server before you rebuild the store: DuckDB allows one writer.</p>
+</section>
+
+<section id="decisions">
+  <p class="eyebrow">Decisions</p>
+  <h2>Choices that need defending</h2>
+  <p>Commercial topics are out of scope. The full log is <code>docs/decisions.md</code>; the reasoning is in <code>docs/explainer/02_decisions.md</code>.</p>
+  <table>
+    <tr><th>Concern</th><th>Chosen</th><th>Alternative</th></tr>
+    <tr><td>Who writes facts</td><td>A deterministic gate; models propose</td><td>Let the LLM write, review later</td></tr>
+    <tr><td>Schema change</td><td>Propose-only; a person edits <code>schema.yaml</code></td><td>Auto-evolve</td></tr>
+    <tr><td>Store</td><td>DuckDB + Parquet</td><td>SQLite + sqlite-vec, Postgres + pgvector</td></tr>
+    <tr><td>Non-facts</td><td>A <code>modality</code> label per fact</td><td>Support check only</td></tr>
+    <tr><td>Extractor</td><td>Local model via oMLX, JSON-schema output</td><td>In-process mlx-lm, cloud model</td></tr>
+    <tr><td>Tests</td><td>End-to-end only</td><td>Many unit tests</td></tr>
+  </table>
+  <details><summary>O1. "A regex and a few rules would do. Why a model?"</summary><p>For tables they do: S0 reaches recall 1.0 on 324 facts. Prose differs. <code>supersedes</code> appears in three styles and <code>dependsOn</code> in many words, also in Spanish. The model recovers 0.84 of 63 prose facts. <em>Valid if</em> a rule set reaches the same recall on held-out ADRs.</p></details>
+  <details><summary>O2. "The gold is made by the people who build the engine."</summary><p>True: one annotator, no agreement score. The negatives and the oracle run test that the gold passes the gate and that leaks show up. They do not replace a second annotator. <em>Valid if</em> a second person labels a sample and agreement is low.</p></details>
+  <details><summary>O3. "0.96 precision on 54 issues and 20 ADRs says nothing."</summary><p>Correct for performance on other repositories. The real claim is narrower: the gate keeps wrong facts out and each fact can be audited.</p></details>
+  <details><summary>O4. "The classifier is not calibrated, so the 0.5 floor is arbitrary."</summary><p>Yes. It is a ranking cut chosen from measured scores: true facts near 0.9, hallucinations 0.04 to 0.09 with the title in context. A few true facts score 0.52 to 0.6, so the cut loses some recall.</p></details>
+  <details><summary>O5. "One writer cannot scale."</summary><p>Not today. The design keeps the option (time-sortable ids, namespaces, idempotent ingest, Parquet, OpenAI-compatible endpoints), but nothing for multiple writers exists.</p></details>
+  <details><summary>O6. "Why not let the model extend the schema?"</summary><p>The schema is the contract that SHACL, the questions and the tools depend on. Auto-evolution lets one bad chunk change what every other fact means.</p></details>
+  <h3>Open items</h3>
+  <ul><li>Run on a real repository. All results come from fictional data.</li><li><code>affects</code> and <code>dependsOn</code> still miss about one fact in six.</li><li>Search is brute force; DuckDB <code>vss</code> and <code>fts</code> are next for large stores.</li><li>Mapper code runs without a sandbox; memory use is not measured reliably.</li></ul>
+</section>
+
+<section id="glossary">
+  <p class="eyebrow">Glossary</p>
+  <h2>Terms</h2>
+  <table>
+    <tr><td><strong>Source</strong></td><td>A raw input file, stored by its SHA-256 hash.</td></tr>
+    <tr><td><strong>Chunk</strong></td><td>A part of a source: one record, one commit, one markdown section.</td></tr>
+    <tr><td><strong>Candidate</strong></td><td>A proposed fact (subject, predicate, object, quote). Not yet true.</td></tr>
+    <tr><td><strong>Assertion</strong></td><td>A candidate that passed every check, with time columns and evidence.</td></tr>
+    <tr><td><strong>Evidence</strong></td><td>A verbatim quote, its anchor in the source, and a hash of the text around it.</td></tr>
+    <tr><td><strong>S0 / S1</strong></td><td>Deterministic mappers / the LLM extractor.</td></tr>
+    <tr><td><strong>Categorizer</strong></td><td>Decision-2.0-Sol-2B: a classifier that gives probabilities. It scores; it never writes.</td></tr>
+    <tr><td><strong>Gate (S2)</strong></td><td>Structural check plus SHACL on the new candidate and its 1-hop neighbours.</td></tr>
+    <tr><td><strong>Proposal</strong></td><td>A refused or uncertain item kept for review: quarantined fact, merge or schema suggestion.</td></tr>
+    <tr><td><strong>Negative</strong></td><td>A statement that looks like a fact but must not become one.</td></tr>
+    <tr><td><strong>CQ</strong></td><td>Competency question: a SPARQL query with an expected answer.</td></tr>
+    <tr><td><strong>Oracle run</strong></td><td>A run where the gold replaces S1 and the categorizer.</td></tr>
+    <tr><td><strong>Replay cache</strong></td><td>Recorded model answers that make an offline run repeat a live run.</td></tr>
+    <tr><td><strong>Floor</strong></td><td>The lowest metric value that a test accepts.</td></tr>
+  </table>
+</section>
+</main>
+<footer>Owler technical explainer. Built from docs/explainer/. Rebuild: python3 docs/explainer/diagrams/make_diagrams.py &amp;&amp; python3 docs/explainer/build_page.py</footer>
+
+<dialog id="zoom"><div class="in" id="zoomin"></div></dialog>
+<script>
+(function () {
+  var bar = document.getElementById('progress');
+  function prog() { var h = document.documentElement; bar.style.width = (h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight) * 100) + '%'; }
+  addEventListener('scroll', prog, { passive: true }); prog();
+  var links = [].slice.call(document.querySelectorAll('#nav a')), secs = links.map(function (a) { return document.querySelector(a.getAttribute('href')); });
+  function spy() { var y = scrollY + 90, cur = 0; secs.forEach(function (s, i) { if (s && s.offsetTop <= y) cur = i; }); links.forEach(function (a, i) { a.classList.toggle('on', i === cur); }); }
+  addEventListener('scroll', spy, { passive: true }); spy();
+  var chips = document.querySelectorAll('#chips .chip'), items = document.querySelectorAll('#ex .item');
+  chips.forEach(function (c) { c.addEventListener('click', function () {
+    chips.forEach(function (x) { x.setAttribute('aria-pressed', x === c ? 'true' : 'false'); });
+    var f = c.dataset.f; items.forEach(function (i) { i.style.display = (f === 'all' || i.dataset.k === f) ? '' : 'none'; });
+  }); });
+  var leak = document.getElementById('leak'), prec = document.getElementById('prec'), msg = document.getElementById('leakmsg');
+  leak.addEventListener('click', function () {
+    var on = leak.getAttribute('aria-pressed') !== 'true'; leak.setAttribute('aria-pressed', on ? 'true' : 'false');
+    prec.textContent = on ? '0.79' : '1.00'; prec.style.color = on ? '#B45309' : '';
+    msg.textContent = on ? 'negatives accepted as facts; cq15, cq21-cq24 fail' : 'negatives routed away by modality';
+  });
+  var dlg = document.getElementById('zoom'), zin = document.getElementById('zoomin');
+  document.querySelectorAll('[data-zoom]').forEach(function (f) { f.addEventListener('click', function () {
+    zin.innerHTML = f.innerHTML; dlg.showModal(); }); });
+  dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
+  addEventListener('keydown', function (e) { if (e.key === 'Escape' && dlg.open) dlg.close(); });
+})();
+</script>
+</body>
+</html>
