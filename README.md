@@ -35,6 +35,9 @@ Without a profile, Owler runs offline: hashing embeddings, no categorizer, and S
 | `profiles/openai-compatible.yaml` | Template for any OpenAI-compatible server (vLLM, llama.cpp, Ollama, LM Studio, a hosted API) and any System One categorizer server |
 | `examples/software-gold50/recorded-with.yaml` | The models that recorded the golden set's replay cache; replay loads it, so tests pass on any machine |
 
+If the generator and the categorizer do not fit in memory together, `scripts/phased-ingest.sh` runs them one after
+the other through the cache (decision 53).
+
 The categorizer is reached over HTTP by default (`http_systemone`). To load it inside the Owler process instead, use
 kind `mlx_classifier` (`uv sync --extra mlx`, Apple Silicon) or `transformers_classifier` (`uv sync --extra torch`,
 cpu/cuda/mps).
