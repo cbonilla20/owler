@@ -462,7 +462,8 @@ def doctor():
         if remote:
             raise RuntimeError(f"non-local model endpoints (traffic leaves this machine): {remote}")
         cat = "none" if not cfg.categorizer_configured else f"{cfg.decision_name} ({cfg.decision_kind})"
-        return (f"{src}: s1_extractor={cfg.llm_model or 'none'} ({cfg.llm_json}), "
+        tk = f", {cfg.llm_template_kwargs}" if cfg.llm_template_kwargs else ""
+        return (f"{src}: s1_extractor={cfg.llm_model or 'none'} ({cfg.llm_json}{tk}), "
                 f"s1_discoverer={cfg.discover_model or 'same as s1_extractor'}, "
                 f"embedder={cfg.embed_model if cfg.embed_provider == 'openai' else 'hash'}, "
                 f"categorizer={cat}, support_min={cfg.support_min}, triage_min={cfg.triage_min}; all endpoints are loopback")
@@ -643,6 +644,8 @@ def write_recorded_profile(cfg: Config, domain: Path) -> None:
     engines, roles = {"hash_embed": {"kind": "hash", "dim": cfg.embed_dim}}, {"embedder": "hash_embed"}
     if cfg.llm_model:
         engines["s1"] = {"kind": "openai_chat", "base_url": cfg.llm_base_url, "model": cfg.llm_model, "json_mode": cfg.llm_json}
+        if cfg.llm_template_kwargs:
+            engines["s1"]["chat_template_kwargs"] = cfg.llm_template_kwargs
         roles["s1_extractor"] = "s1"
     if cfg.categorizer_configured:
         c = {"kind": cfg.decision_kind, "model": cfg.decision_name}

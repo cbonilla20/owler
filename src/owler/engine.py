@@ -114,6 +114,7 @@ class Engine:
             dcfg.llm_base_url = self.cfg.discover_base_url or self.cfg.llm_base_url
             dcfg.llm_json = self.cfg.discover_json or self.cfg.llm_json
             dcfg.llm_key_env = self.cfg.discover_key_env or self.cfg.llm_key_env
+            dcfg.llm_template_kwargs = self.cfg.discover_template_kwargs if self.cfg.discover_model else self.cfg.llm_template_kwargs
             llm = LLM(dcfg, self.conn, live=self.llm.live, replay_only=self.llm.replay_only)
             self._discover_s1 = S1Extractor(llm, self.schema, max_chars=self.cfg.s1_max_chars, overflow=self.cfg.s1_overflow)
         return self._discover_s1

@@ -148,7 +148,8 @@ One annotator, one run per model. Floors in `gold.yaml` are regression guards, n
 Tasks ask for a role; the profile says which engine serves it. Roles: `s1_extractor`, `s1_discoverer`, `embedder`,
 `categorizer`. To try another generator change one line under `roles` (for example `s1_extractor: qwen`), or set
 `OWLER_LLM_MODEL=<name>` for one run. Per engine: `api_key_env` (which variable holds its key) and, on categorizers,
-`thresholds` (`support_min`, `triage_min`: they depend on the model, decision 51). `owler doctor` prints what each role
+`thresholds` (`support_min`, `triage_min`: they depend on the model, decision 51). Chat engines can pass
+`chat_template_kwargs` (e.g. `{enable_thinking: true}`, which with oMLX also needs `json_mode: free`; decision 54). `owler doctor` prints what each role
 resolves to and warns if an endpoint is not on this machine. A replay of recorded answers only works for the models
 that were recorded (decision 25), which is why replay loads `recorded-with.yaml`.
 

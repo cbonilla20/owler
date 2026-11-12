@@ -19,6 +19,12 @@ engines:
     base_url: http://localhost:8999/v1
     model: NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e
     json_mode: schema             # schema = constrained decoding. free = reasoning models (reason, then parse)
+  nemotron_think:                 # thinking on (decision 54): golden set no better, 2-3x slower, but 4 vs 14 wrong
+    kind: openai_chat             # candidates before the categorizer. Judge on real prose (roadmap step 2) before use
+    base_url: http://localhost:8999/v1
+    model: NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e
+    json_mode: free               # required: schema-constrained decoding suppresses thinking (0 reasoning tokens)
+    chat_template_kwargs: {enable_thinking: true}
   qwen:                           # higher recall on ADRs, 20 GB on disk
     kind: openai_chat
     base_url: http://localhost:8999/v1

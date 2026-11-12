@@ -14,6 +14,7 @@ engines:
     base_url: http://localhost:8001/v1            # <your server>/v1
     model: <model-name-as-the-server-lists-it>
     json_mode: schema                             # schema needs json_schema response_format support; else free
+    # chat_template_kwargs: {enable_thinking: true}  # template switches; with oMLX thinking needs json_mode: free
     api_key_env: OWLER_LLM_KEY
   embeddings:
     kind: openai_embeddings

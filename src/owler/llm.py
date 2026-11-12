@@ -34,8 +34,10 @@ class LLM:
         return hashlib.sha256(blob.encode()).hexdigest()
 
     def chat_json(self, system: str, user: str, schema: dict, name: str = "out") -> dict:
-        key = self.cache_key(self.cfg.llm_model, system, user, schema) if self.cfg.llm_json == "schema" \
-            else self.cache_key(self.cfg.llm_model + "|free", system, user, schema)
+        ident = self.cfg.llm_model + ("" if self.cfg.llm_json == "schema" else "|free")
+        if self.cfg.llm_template_kwargs:          # thinking on/off changes the answers: never replay one as the other
+            ident += "|" + json.dumps(self.cfg.llm_template_kwargs, sort_keys=True)
+        key = self.cache_key(ident, system, user, schema)
         if not self.live:
             row = self.conn.execute("SELECT response FROM llm_cache WHERE key=?", (key,)).fetchone()
             if row:
@@ -57,6 +59,8 @@ class LLM:
                 "response_format": {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}},
                 "temperature": 0,
             }
+        if self.cfg.llm_template_kwargs:
+            body["chat_template_kwargs"] = self.cfg.llm_template_kwargs
         if not (self.cfg.llm_base_url and self.cfg.llm_model):
             raise RuntimeError("no s1_extractor in the models profile: copy one from profiles/ to "
                                "~/.config/owler/models.yaml (or set OWLER_MODELS), or replay recorded answers")

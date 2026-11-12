@@ -51,6 +51,9 @@ class EngineSpec(BaseModel):
     device: Literal["auto", "cuda", "mps", "cpu"] = "auto"
     trust_remote_code: bool = False   # executes Python shipped inside the model folder; opt in per engine
     api_key_env: str | None = None
+    chat_template_kwargs: dict | None = None   # openai_chat: passed to the server's chat template, e.g.
+                                              # {enable_thinking: true}. With oMLX, thinking needs json_mode: free
+                                              # (schema-constrained decoding suppresses it; decision 54)
     thresholds: Thresholds | None = None
 
     @model_validator(mode="after")
@@ -65,6 +68,8 @@ class EngineSpec(BaseModel):
             self.path = os.path.expandvars(os.path.expanduser(self.path))
         if self.thresholds is not None and self.kind not in ("http_systemone", *IN_PROCESS_CATEGORIZERS):
             raise ValueError(f"thresholds only apply to categorizer engines, not {self.kind!r}")
+        if self.chat_template_kwargs is not None and self.kind != "openai_chat":
+            raise ValueError(f"chat_template_kwargs only applies to openai_chat engines, not {self.kind!r}")
         if self.api_key_env is not None and self.kind not in HTTP_KINDS:
             raise ValueError(f"api_key_env only applies to network engines, not {self.kind!r}")
         return self

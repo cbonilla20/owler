@@ -38,11 +38,13 @@ class Config:
     llm_model: str | None = None
     llm_json: str | None = None           # "schema" | "free" (reasoning models)
     llm_key_env: str | None = None
+    llm_template_kwargs: dict | None = None   # chat_template_kwargs sent with every S1 request (e.g. enable_thinking)
     # Role s1_discoverer (`ingest --discover`); None = same as s1_extractor
     discover_base_url: str | None = None
     discover_model: str | None = None
     discover_json: str | None = None
     discover_key_env: str | None = None
+    discover_template_kwargs: dict | None = None
     # Role embedder
     embed_provider: str | None = None     # "openai" (any OpenAI-compatible /embeddings) | "hash"
     embed_base_url: str | None = None
@@ -66,8 +68,8 @@ class Config:
     roles: dict = field(default_factory=dict)   # role -> engine name, filled from the profile (informational)
     overrides: dict = field(default_factory=dict)   # explicit `owler init --flag` values; they beat the profile
 
-    _DERIVED = ("llm_base_url", "llm_model", "llm_json", "llm_key_env",
-                "discover_base_url", "discover_model", "discover_json", "discover_key_env",
+    _DERIVED = ("llm_base_url", "llm_model", "llm_json", "llm_key_env", "llm_template_kwargs",
+                "discover_base_url", "discover_model", "discover_json", "discover_key_env", "discover_template_kwargs",
                 "embed_provider", "embed_base_url", "embed_model", "embed_dim", "embed_key_env",
                 "decision_kind", "decision_name", "decision_url", "decision_model", "decision_trust_remote_code",
                 "decision_device", "decision_key_env", "decision_thresholds")
@@ -98,10 +100,12 @@ class Config:
             e = m.engine("s1_extractor")
             if e:
                 self.llm_base_url, self.llm_model, self.llm_json, self.llm_key_env = e.base_url, e.model, e.json_mode, e.key_env
+                self.llm_template_kwargs = e.chat_template_kwargs
             e = m.engine("s1_discoverer")
             if e:
                 self.discover_base_url, self.discover_model, self.discover_json = e.base_url, e.model, e.json_mode
                 self.discover_key_env = e.key_env
+                self.discover_template_kwargs = e.chat_template_kwargs
             e = m.engine("embedder")
             if e:
                 self.embed_dim = e.dim
