@@ -1,0 +1,20 @@
+# Models that recorded s1_cache.jsonl (written by `owler smoke --record`). Replay (tests, smoke, demo --offline)
+# loads this profile so cache keys match on any machine; no server is contacted.
+version: 1
+engines:
+  hash_embed:
+    kind: hash
+    dim: 256
+  s1:
+    kind: openai_chat
+    base_url: http://localhost:8999/v1
+    model: NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e
+    json_mode: schema
+  categorizer:
+    kind: http_systemone
+    model: Decision-2.0-Sol-2B-MLX-4bit
+    base_url: http://localhost:8000/v1
+roles:
+  embedder: hash_embed
+  s1_extractor: s1
+  categorizer: categorizer

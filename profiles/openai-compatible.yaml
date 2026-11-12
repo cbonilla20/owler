@@ -1,0 +1,41 @@
+# Models profile template: any OpenAI-compatible server (vLLM, llama.cpp server, Ollama, LM Studio, oMLX, a hosted
+# API) for the generator and embeddings, and any System One server for the categorizer.
+# Copy to ~/.config/owler/models.yaml, replace the <...> values, then run `owler doctor`.
+#
+# Keys: each network engine reads its key from the environment variable named in `api_key_env`
+# (default OWLER_LLM_KEY). Keys are sent only to localhost unless OWLER_ALLOW_REMOTE=1, and `owler doctor` warns about
+# any endpoint that is not on this machine: with a hosted API, your documents leave the machine.
+# Model kinds: see profiles/m4-omlx.yaml.
+version: 1
+
+engines:
+  generator:
+    kind: openai_chat
+    base_url: http://localhost:8001/v1            # <your server>/v1
+    model: <model-name-as-the-server-lists-it>
+    json_mode: schema                             # schema needs json_schema response_format support; else free
+    api_key_env: OWLER_LLM_KEY
+  embeddings:
+    kind: openai_embeddings
+    base_url: http://localhost:8001/v1
+    model: <embedding-model-name>
+    dim: 768                                      # must match what the model returns
+    api_key_env: OWLER_LLM_KEY
+  categorizer:                                    # POST <base_url>/systemone {model, state, questions}
+    kind: http_systemone
+    base_url: http://localhost:8000/v1
+    model: <name-the-server-reports>
+    thresholds: {support_min: 0.5, triage_min: 0.70}
+  # In-process alternative (CUDA, MPS or CPU; `uv sync --extra torch`):
+  # categorizer_local:
+  #   kind: transformers_classifier
+  #   path: ~/models/Decision-2.0-Sol-2B
+  #   trust_remote_code: true                     # read the model folder's Python first
+  #   device: auto
+  no_categorizer:
+    kind: none
+
+roles:
+  s1_extractor: generator
+  embedder: embeddings
+  categorizer: categorizer                        # or no_categorizer: S1 facts are then checked by quote only

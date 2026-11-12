@@ -1,4 +1,4 @@
-"""Embedding providers. Default: embeddinggemma-2 via oMLX. Fallback: deterministic hashing."""
+"""Embedding providers: any OpenAI-compatible /embeddings endpoint (from the models profile), or deterministic hashing."""
 
 from __future__ import annotations
 
@@ -40,10 +40,10 @@ class HashEmbedder:
         return out
 
 
-class OmlxEmbedder:
+class OpenAIEmbedder:
     def __init__(self, cfg: Config):
         self.cfg, self.dim, self.ident = cfg, cfg.embed_dim, cfg.embed_model
-        h = auth_headers(cfg.llm_key, cfg.embed_base_url)
+        h = auth_headers(cfg.key(cfg.embed_key_env), cfg.embed_base_url)
         self.client = httpx.Client(base_url=cfg.embed_base_url, headers=h, timeout=60)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
@@ -61,4 +61,7 @@ class OmlxEmbedder:
 def make_embedder(cfg: Config) -> Embedder:
     if cfg.embed_provider == "hash":
         return HashEmbedder(cfg.embed_dim)
-    return OmlxEmbedder(cfg)
+    return OpenAIEmbedder(cfg)
+
+
+OmlxEmbedder = OpenAIEmbedder     # old name

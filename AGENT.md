@@ -14,14 +14,14 @@ The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single so
 
 ## Tech Stack
 - **Python 3.12 + uv** - core, behind small typed interfaces
-- **oMLX** - OpenAI-compatible model server at `http://localhost:8999/v1` (Apple Silicon). Not Ollama
+- **Model servers: configuration, not code** (decision 52). Any OpenAI-compatible server for S1 and embeddings, any System One server for the categorizer. This machine's profile: `profiles/m4-omlx.yaml` (oMLX on :8999, MLX categorizer on :8000)
 - **DuckDB + Parquet** - system of record and portable snapshots
 - **rdflib + pySHACL** - SPARQL view and delta validation
-- **torch + transformers** - Decision-2.0-Sol-2B categorizer
+- **torch / mlx** - optional extras (`owler[torch]`, `owler[mlx]`) for an in-process categorizer only
 - **Typer + MCP Python SDK** - CLI and stdio MCP server
 
 ## Key Components
-- **`models.yaml`** - role-decoupled models (`s1_extractor`, `embedder`, `categorizer`). Precedence: defaults < `models.yaml` < env (`OWLER_MODELS`, `OWLER_LLM_MODEL`, `OWLER_LLM_JSON`) < `owler init` flags. Default S1 generator: `NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e`; `Qwen3.6-35B` is the higher-recall option
+- **Models profile** (`~/.config/owler/models.yaml`, `OWLER_MODELS`, or the checkout's untracked `models.yaml`; templates in `profiles/`) - role-decoupled models (`s1_extractor`, `s1_discoverer`, `embedder`, `categorizer`). Never put a machine path, URL or model name in `src/`. Replay pins `examples/software-gold50/recorded-with.yaml`. Precedence: offline fallbacks < profile < env (`OWLER_MODELS`, `OWLER_LLM_MODEL`, `OWLER_LLM_JSON`) < `owler init` flags. Default S1 generator: `NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e`; `Qwen3.6-35B` is the higher-recall option
 - **`src/owler/engine.py`** - ingestion, commit, gate wiring
 - **`src/owler/pipeline.py`** - stateless candidate filters, one rejection reason each
 - **`src/owler/s1.py` / `llm.py`** - extraction prompt and model client; answers are cached by hash of (model, prompt, schema, input)
@@ -51,7 +51,7 @@ Exit codes: 0 ok, 1 error, 2 check failed, 3 dependency missing. Full command li
 - **Caches must match the prompt.** `s1_cache.jsonl` is tracked on purpose: it is what makes `pytest` and `smoke` offline and deterministic. The prompt embeds a schema card (class descriptions, key patterns, S1 predicates), so any `schema.yaml` edit there, a prompt change or a model change makes the tests fail with `CacheMiss`. Then re-record `examples/<domain>/s1_cache.jsonl` (`OWLER_LLM_MODEL=<m> owler demo --live`, then `owler --home .owler/demo cache export ...`). Never hand-write cache entries.
 - **The gate protects precision, not recall.** Do not loosen quote grounding or the modality filter to raise recall; add gold data and improve extraction instead.
 - **Mappers run unsandboxed.** Review generated `mappers.py` before ingesting.
-- **Parallel sessions.** When two sessions share the repo, split by files: one owns `src/owler/` + `models.yaml` + `docs/decisions.md`; the other works in new files/directories, or in a git worktree.
+- **Parallel sessions.** When two sessions share the repo, split by files: one owns `src/owler/` + `profiles/` + `docs/decisions.md`; the other works in new files/directories, or in a git worktree.
 
 ## Wiki Reference
 - Full details: [[personal-owler]]

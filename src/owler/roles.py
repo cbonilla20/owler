@@ -13,34 +13,70 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, model_validator
 
-KINDS = ("openai_chat", "openai_embeddings", "hash", "transformers_classifier", "none")
+KINDS = ("openai_chat", "openai_embeddings", "hash", "http_systemone", "transformers_classifier", "mlx_classifier", "none")
+Kind = Literal["openai_chat", "openai_embeddings", "hash", "http_systemone", "transformers_classifier", "mlx_classifier",
+               "none"]
+HTTP_KINDS = ("openai_chat", "openai_embeddings", "http_systemone")       # reached over the network; may need a key
+IN_PROCESS_CATEGORIZERS = ("transformers_classifier", "mlx_classifier")  # optional extras: owler[torch] / owler[mlx]
 ROLE_KINDS = {
     "s1_extractor": ("openai_chat",),
     "s1_discoverer": ("openai_chat",),       # `ingest --discover`; falls back to s1_extractor when unbound
     "embedder": ("openai_embeddings", "hash"),
-    "categorizer": ("transformers_classifier", "none"),
+    "categorizer": ("http_systemone", "transformers_classifier", "mlx_classifier", "none"),
 }
+DEFAULT_KEY_ENV = "OWLER_LLM_KEY"
+
+
+class Thresholds(BaseModel):
+    """Categorizer cut-offs. They depend on the model (decision 51: 4-bit scores lower), so they live on its engine."""
+    model_config = ConfigDict(extra="forbid")
+    support_min: float | None = None
+    triage_min: float | None = None
 
 
 class EngineSpec(BaseModel):
+    """One engine. Nothing machine-specific is built in: URLs, model names, paths and key names all come from here.
+
+    `path` accepts `~` and `${VAR}`. `api_key_env` names the environment variable holding this engine's key
+    (default OWLER_LLM_KEY); keys are sent only to loopback URLs unless OWLER_ALLOW_REMOTE=1.
+    `model` on a categorizer is its identity: the cache key and, for `http_systemone`, the name the server must report.
+    """
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["openai_chat", "openai_embeddings", "hash", "transformers_classifier", "none"]
+    kind: Kind
     base_url: str | None = None
     model: str | None = None
     json_mode: Literal["schema", "free"] = "schema"
     dim: int | None = None
     path: str | None = None
-    device: Literal["auto", "mps", "cpu"] = "auto"
+    device: Literal["auto", "cuda", "mps", "cpu"] = "auto"
     trust_remote_code: bool = False   # executes Python shipped inside the model folder; opt in per engine
+    api_key_env: str | None = None
+    thresholds: Thresholds | None = None
 
     @model_validator(mode="after")
     def _needs(self):
         need = {"openai_chat": ("base_url", "model"), "openai_embeddings": ("base_url", "model", "dim"),
-                "hash": ("dim",), "transformers_classifier": ("path",), "none": ()}[self.kind]
+                "hash": ("dim",), "http_systemone": ("base_url", "model"), "transformers_classifier": ("path",),
+                "mlx_classifier": ("path",), "none": ()}[self.kind]
         for f in need:
             if getattr(self, f) is None:
                 raise ValueError(f"engine kind {self.kind!r} needs {f!r}")
+        if self.path:
+            self.path = os.path.expandvars(os.path.expanduser(self.path))
+        if self.thresholds is not None and self.kind not in ("http_systemone", *IN_PROCESS_CATEGORIZERS):
+            raise ValueError(f"thresholds only apply to categorizer engines, not {self.kind!r}")
+        if self.api_key_env is not None and self.kind not in HTTP_KINDS:
+            raise ValueError(f"api_key_env only applies to network engines, not {self.kind!r}")
         return self
+
+    @property
+    def key_env(self) -> str:
+        return self.api_key_env or DEFAULT_KEY_ENV
+
+    @property
+    def identity(self) -> str | None:
+        """Name that tags cached answers: `model`, else the model folder's name."""
+        return self.model or (Path(self.path).name if self.path else None)
 
 
 class ModelsFile(BaseModel):

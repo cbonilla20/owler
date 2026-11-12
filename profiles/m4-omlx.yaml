@@ -1,0 +1,63 @@
+# Models profile: Apple Silicon (M4, 36 GB) with oMLX serving the generators and embeddings, and the 4-bit MLX
+# categorizer served by its own runner. Copy to ~/.config/owler/models.yaml (or point OWLER_MODELS here).
+#
+# Tasks ask for a ROLE; this file says which ENGINE serves it. Swap a model by changing one line under `roles`.
+# No secrets here: each network engine names the environment variable that holds its key (`api_key_env`,
+# default OWLER_LLM_KEY). Paths accept ~ and ${VAR}.
+# Precedence: offline fallbacks < this file < env (OWLER_LLM_MODEL, OWLER_LLM_JSON, OWLER_DEVICE) < `owler init` flags.
+# Engine kinds (fixed registry, no dynamic imports): openai_chat | openai_embeddings | hash | http_systemone |
+#   transformers_classifier | mlx_classifier | none
+#
+# Servers this profile expects:
+#   oMLX on :8999           (generators + embeddings)
+#   categorizer on :8000    scripts/serve-categorizer-mlx.sh ~/.omlx/models/moritalous/Decision-2.0-Sol-2B-MLX-4bit
+version: 1
+
+engines:
+  nemotron:                       # default: 5.3 GB on disk, equal quality to Qwen on our fixtures
+    kind: openai_chat
+    base_url: http://localhost:8999/v1
+    model: NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e
+    json_mode: schema             # schema = constrained decoding. free = reasoning models (reason, then parse)
+  qwen:                           # higher recall on ADRs, 20 GB on disk
+    kind: openai_chat
+    base_url: http://localhost:8999/v1
+    model: Qwen3.6-35B-A3B-oQ4e-mtp
+    json_mode: schema
+  lfm2b:                          # smallest; misses every dependsOn fact
+    kind: openai_chat
+    base_url: http://localhost:8999/v1
+    model: LFM3-Omni-2B
+    json_mode: schema
+  gemma_embed:
+    kind: openai_embeddings
+    base_url: http://localhost:8999/v1
+    model: embeddinggemma-2
+    dim: 768
+  hash_embed:                     # no model; surface similarity only. For tests and offline runs
+    kind: hash
+    dim: 256
+  sol_mlx_http:                   # Decision-2.0 4-bit MLX, served by its runner (decision 52). Owler needs no torch/mlx
+    kind: http_systemone
+    base_url: http://localhost:8000/v1
+    model: Decision-2.0-Sol-2B-MLX-4bit   # the server must report this name (it tags cached answers)
+    thresholds: {support_min: 0.5, triage_min: 0.70}   # per model: 4-bit scores ~0.05-0.1 lower (decision 51)
+  sol_mlx:                        # same model in-process (extra owler[mlx]): no server, but Owler holds the weights
+    kind: mlx_classifier
+    path: ~/.omlx/models/moritalous/Decision-2.0-Sol-2B-MLX-4bit
+    trust_remote_code: true       # runs mlx_decision.py + decision/decision2 from the folder; read 2026-11-12 (no network/exec/pickle use)
+    thresholds: {support_min: 0.5, triage_min: 0.70}
+  sol:                            # original float32 in-process (extra owler[torch]); 13 GB peak
+    kind: transformers_classifier
+    path: ~/.omlx/models/vllm-sr/Decision-2.0-Sol-2B
+    trust_remote_code: true       # the model folder ships modeling code; read 2026-11-08 (no network/exec/pickle use)
+    device: auto                  # auto = cuda, else mps, else cpu
+    thresholds: {support_min: 0.5, triage_min: 0.70}
+  no_categorizer:
+    kind: none
+
+roles:
+  s1_extractor: nemotron
+  s1_discoverer: qwen             # `ingest --discover` on new material: 9x the candidates of nemotron, no invented ids (decision 48)
+  embedder: gemma_embed
+  categorizer: sol_mlx_http

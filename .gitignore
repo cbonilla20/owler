@@ -48,3 +48,6 @@ Pasted image *
 .idea/
 .vscode/
 *.swp
+
+# Local models profile (machine-specific; templates live in profiles/)
+/models.yaml

@@ -13,11 +13,14 @@ dependencies = [
     "pyshacl>=0.40.2",
     "pyyaml>=6.0.3",
     "rdflib>=7.6.0",
-    "safetensors>=0.8.0",
-    "torch>=2.15.0",
-    "transformers>=5.17",
     "typer>=0.28.0",
 ]
+
+[project.optional-dependencies]
+# In-process categorizers. Not needed with an `http_systemone` categorizer (the default in profiles/).
+torch = ["torch>=2.15.0", "transformers>=5.17", "safetensors>=0.8.0"]                 # transformers_classifier
+mlx = ["mlx>=0.32.3 ; sys_platform == 'darwin'", "mlx-lm>=0.32.0 ; sys_platform == 'darwin'",
+       "torch>=2.15.0", "transformers>=5.17", "safetensors>=0.8.0"]                   # mlx_classifier (Apple Silicon)
 
 [dependency-groups]
 dev = [

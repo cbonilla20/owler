@@ -177,7 +177,7 @@ def check_s0(gold, neg) -> None:
     tmp = Path(tempfile.mkdtemp(prefix="gold50-s0-"))
     try:
         eng = offline_engine(tmp)
-        eng.s1.extract = lambda text, doc, preds=None: []
+        eng.s1.extract = lambda text, doc, preds=None, discover=False: []
         runs = ingest_all(eng)
         acc = accepted_facts(eng)
         missing = [g for g in gold["s0"] if fstr(eng, g) not in acc]
@@ -223,7 +223,7 @@ def oracle_extract(schema, by_doc: dict):
         cls, name = split_ref(spec)
         return Ref(cls, key=schema.extract_key(cls, name), label=name)
 
-    def extract(text: str, doc: Ref | None, preds=None) -> list[Candidate]:
+    def extract(text: str, doc: Ref | None, preds=None, discover=False) -> list[Candidate]:
         out = []
         for fact, quote, modality in by_doc.get(doc.key if doc else None, []):
             if quote in text:

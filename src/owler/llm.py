@@ -24,8 +24,8 @@ class BadModelOutput(ValueError):
 class LLM:
     def __init__(self, cfg: Config, conn, live: bool = True, replay_only: bool = False):
         self.cfg, self.conn, self.live, self.replay_only = cfg, conn, live, replay_only
-        h = auth_headers(cfg.llm_key, cfg.llm_base_url)
-        self.client = httpx.Client(base_url=cfg.llm_base_url, headers=h, timeout=900 if cfg.llm_json == "free" else 180)
+        h = auth_headers(cfg.llm_key, cfg.llm_base_url or "")
+        self.client = httpx.Client(base_url=cfg.llm_base_url or "", headers=h, timeout=900 if cfg.llm_json == "free" else 180)
         self.calls = self.hits = 0
 
     @staticmethod
@@ -57,6 +57,9 @@ class LLM:
                 "response_format": {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}},
                 "temperature": 0,
             }
+        if not (self.cfg.llm_base_url and self.cfg.llm_model):
+            raise RuntimeError("no s1_extractor in the models profile: copy one from profiles/ to "
+                               "~/.config/owler/models.yaml (or set OWLER_MODELS), or replay recorded answers")
         self.calls += 1
         r = self.client.post("/chat/completions", json=body)
         r.raise_for_status()

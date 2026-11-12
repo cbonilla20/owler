@@ -4,6 +4,7 @@
 |---|---|---|
 | `decisions.md` | **current** | Every decision taken, with reasons and measured results. The source of truth |
 | `open-questions.md` | **current** | What is still unresolved |
+| `roadmap.md` | **current** | Next steps in order (with status) and the usage scenarios Owler must serve |
 | `adjudication.md` | rationale | Why the ontology design looks the way it does (council judgement). Sections 1, 2, 4-6 still hold |
 | `mcp-testing.md` | current | How to register the MCP server in Claude Code and what to expect |
 | `design-patterns-review.md` | current | Verdicts on the design-pattern ideas; adopted ones are decisions 22-24 |

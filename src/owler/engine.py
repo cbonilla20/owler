@@ -94,7 +94,8 @@ class Engine:
         self.s1 = S1Extractor(self.llm, self.schema, max_chars=cfg.s1_max_chars, overflow=cfg.s1_overflow)
         # decision=False means "no categorizer at all", also in replay mode (where the cache would otherwise stand in)
         inner = categorizer if (decision and categorizer and categorizer.available) else None
-        self.categorizer: Categorizer = (CachingCategorizer(inner, self.conn, live=live, replay_only=replay_only)
+        self.categorizer: Categorizer = (CachingCategorizer(inner, self.conn, live=live, replay_only=replay_only,
+                                                             model=cfg.decision_name or "")
                                          if (inner or (replay_only and decision)) else NullCategorizer())
         self._ctx_prefix = ""
         self._in_tx = False
@@ -112,6 +113,7 @@ class Engine:
             dcfg.llm_model = self.cfg.discover_model
             dcfg.llm_base_url = self.cfg.discover_base_url or self.cfg.llm_base_url
             dcfg.llm_json = self.cfg.discover_json or self.cfg.llm_json
+            dcfg.llm_key_env = self.cfg.discover_key_env or self.cfg.llm_key_env
             llm = LLM(dcfg, self.conn, live=self.llm.live, replay_only=self.llm.replay_only)
             self._discover_s1 = S1Extractor(llm, self.schema, max_chars=self.cfg.s1_max_chars, overflow=self.cfg.s1_overflow)
         return self._discover_s1
@@ -226,7 +228,7 @@ class Engine:
                 if rank is None:
                     self.support_batch(chunk["text"], [cand])
                     rank = cand.s1_rank
-                if rank < self.cfg.thresholds.support_min:
+                if rank < self.cfg.support_min:
                     return self._quarantine(cand, "low_support", run_id, stats)
             else:
                 stats.c["support_check_skipped"] += 1
@@ -320,7 +322,7 @@ class Engine:
         label, p = ans["choice"], float(ans["probabilities"][ans["choice"]])
         cand = Candidate(ref, t["predicate"], label, quote=text[:300], origin="s1", kind="observation",
                          s1_rank=p, chunk_id=chunk_id)
-        if p < self.cfg.thresholds.triage_min:
+        if p < self.cfg.triage_min:
             self._quarantine(cand, "low_triage_confidence", run_id, stats)
         else:
             self.commit(cand, run_id, stats)

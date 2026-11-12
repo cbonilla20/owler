@@ -9,7 +9,7 @@ working directory, minimal environment). It has not yet been driven by a real Cl
 uv run owler demo --offline        # about 2 s, no model servers; 153 entities, 486 assertions from examples/software-gold50
 ```
 `--offline` uses recorded model answers and hashing embeddings. For real embeddings and live model calls use `uv run owler demo`
-(needs oMLX up and `OWLER_LLM_KEY` in `.env`; `--live` re-runs every generator call, about 5 minutes).
+(needs the servers of your models profile up, see `owler doctor`, and their key in `.env`; `--live` re-runs every generator call, about 5 minutes).
 The store is `.owler/demo/owler.db`. Rebuilding deletes it, so **disable the MCP server first** (DuckDB allows one writer).
 
 ## 2. Register the server

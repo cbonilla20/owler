@@ -4,7 +4,7 @@
 
 An ontology engine and harness that pairs a coding agent with a deterministic engine to turn raw project artifacts into an evidence-grounded knowledge graph—without semantic drift. The agent drafts the schema and mappers; the engine ingests, validates, and stores the facts. Developers and AI agents query the graph via CLI or MCP, with every answer anchored to a verifiable, verbatim quote.
 
-It is built from four layers: the **harness** (CLI, MCP, review loop, `doctor`, `models.yaml`), the **engine** (S0 mappers, S1 extraction, filter chain, gate, DuckDB store), a **domain** (`schema.yaml` + `mappers.py`), and **test assets** (`examples/software-gold50`, the golden dataset used to measure all of it).
+It is built from four layers: the **harness** (CLI, MCP, review loop, `doctor`, models profiles), the **engine** (S0 mappers, S1 extraction, filter chain, gate, DuckDB store), a **domain** (`schema.yaml` + `mappers.py`), and **test assets** (`examples/software-gold50`, the golden dataset used to measure all of it).
 
 ```
 S0 mappers (deterministic) ─┐
@@ -13,16 +13,31 @@ S1 categorizer (Decision-2.0)┘                                                
                                                                                             └─ rdflib SPARQL view
 ```
 
-Decisions: `docs/decisions.md`. Open items: `docs/open-questions.md`. Doc index: `docs/README.md`. Council adjudication: `docs/adjudication.md`.
+Decisions: `docs/decisions.md`. Open items: `docs/open-questions.md`. Next steps and scenarios: `docs/roadmap.md`. Doc index: `docs/README.md`. Council adjudication: `docs/adjudication.md`.
 
-## Setup (already done on this machine)
+## Setup
+
+Owler's code names no server, model or path. All of that lives in a **models profile** (decision 52).
 
 ```bash
-uv sync                      # includes torch + transformers for the Decision-2.0-Sol-2B categorizer
+uv sync                      # core only: no torch, no mlx
+cp profiles/m4-omlx.yaml ~/.config/owler/models.yaml      # or profiles/openai-compatible.yaml, filled in
+uv run owler doctor          # shows what each role resolves to and probes every server
 uv tool install --editable . # optional: a global `owler` command that works from any folder
 ```
 
-oMLX must serve `NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e` (the S1 generator; set `OWLER_LLM_MODEL` to use another, e.g. `LFM3-Omni-2B`) and `embeddinggemma-2` at `http://localhost:8999/v1`. No flags are needed from the repo root.
+Without a profile, Owler runs offline: hashing embeddings, no categorizer, and S1 only from recorded answers
+(`demo --offline`, `smoke` and the tests still run).
+
+| Profile | For |
+|---|---|
+| `profiles/m4-omlx.yaml` | This machine: oMLX on `:8999` (Nemotron, Qwen, embeddinggemma-2) and the 4-bit MLX categorizer on `:8000`, started with `scripts/serve-categorizer-mlx.sh ~/.omlx/models/moritalous/Decision-2.0-Sol-2B-MLX-4bit` |
+| `profiles/openai-compatible.yaml` | Template for any OpenAI-compatible server (vLLM, llama.cpp, Ollama, LM Studio, a hosted API) and any System One categorizer server |
+| `examples/software-gold50/recorded-with.yaml` | The models that recorded the golden set's replay cache; replay loads it, so tests pass on any machine |
+
+The categorizer is reached over HTTP by default (`http_systemone`). To load it inside the Owler process instead, use
+kind `mlx_classifier` (`uv sync --extra mlx`, Apple Silicon) or `transformers_classifier` (`uv sync --extra torch`,
+cpu/cuda/mps).
 
 ### Using `owler` from any folder
 
@@ -32,8 +47,8 @@ The CLI does not depend on this checkout or on the folder you run it in (decisio
 |---|---|
 | Store (`--home`) | `--home`, `OWLER_HOME` in the environment or in `./.env` of the folder you are in, else `./.owler` |
 | Domain (`--domain`) | `--domain`, the domain saved by `owler init` (absolute path), `OWLER_DOMAIN` (environment or `./.env`), else this checkout's `examples/software-gold50` |
-| Model key, model settings | the environment, `./.env`, `~/.config/owler/.env`, this checkout's `.env` |
-| `models.yaml` | `OWLER_MODELS`, `~/.config/owler/models.yaml`, this checkout's `models.yaml` (never the current folder) |
+| Model keys | the environment, `./.env`, `~/.config/owler/.env`, this checkout's `.env`; each engine names its variable (`api_key_env`, default `OWLER_LLM_KEY`) |
+| Models profile | `OWLER_MODELS`, `~/.config/owler/models.yaml`, this checkout's untracked `models.yaml` (never the current folder); none = offline mode |
 
 Only `OWLER_*` keys are read from any `.env`, so running Owler inside another project never loads that project's secrets. `OWLER_HOME` and `OWLER_DOMAIN` are taken only from the current folder's `.env`, never from the user or checkout one. `OWLER_CONFIG_DIR` (or `$XDG_CONFIG_HOME/owler`) moves the user config folder.
 
@@ -93,22 +108,23 @@ A domain is a directory: `schema.yaml` (classes, predicates, source kinds), `map
 `def f(rec: Record) -> list[Candidate]`), optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. `owler inspect <dir>`
 profiles data for an agent drafting these. Mapper code is executed without a sandbox: review it.
 
-## Measured on software-gold50 (live models, 2026-11-08)
+## Measured on software-gold50 (live models, 2026-11-12)
 
-Nemotron-3.5-Bolt-E4B (S1) + embeddinggemma-2 + Decision-2.0-Sol-2B on MPS; about 5 min for the whole dataset.
-Re-recorded after the key-policy schema change (decision 34). The
-offline replay (`s1_cache.jsonl`, hashing embeddings) reproduces the same numbers.
+Nemotron-3.5-Bolt-E4B (S1, recorded 2026-11-08 after the key-policy change, decision 34) + embeddinggemma-2 +
+Decision-2.0-Sol-2B-MLX-4bit (categorizer, decision 51). The offline replay (`s1_cache.jsonl`, hashing embeddings)
+reproduces the same numbers. In brackets: the float32 categorizer (`sol` engine) on the same S1 answers.
 
 | Metric | Value | Note |
 |---|---|---|
 | Provenance completeness | 1.00 | every accepted assertion re-verifies against its source |
 | S0 recall | 1.00 | 324 gold facts; 0/9 S0 negatives emitted |
-| S1 precision / recall | 0.948 / 0.873 | 55 of 63 gold facts; `supersedes` 5/5, `affects` 27/31, `dependsOn` 23/27 (ADR prompt scoped to its 3 predicates, decision 46) |
+| S1 precision / recall | 0.944 / 0.810 (0.948 / 0.873) | 51 of 63 gold facts; `supersedes` 5/5, `affects` 23/31 (27/31), `dependsOn` 23/27 (ADR prompt scoped to its 3 predicates, decision 46). 4-bit scores 4 true `affects` facts just under `support_min` |
 | S1 negatives accepted | 0 / 20 | negated, counterfactual, hypothetical and decoy statements |
-| Categorizer AUC (supported vs not) | 0.892 | 61 vs 14 judged candidates: few negatives, read with care |
-| Triage accuracy / coverage | 0.944 / 0.667 | 36 of 54 issues answered; the rest go to review as low confidence |
+| Categorizer AUC (supported vs not) | 0.888 (0.892) | 62 vs 14 judged candidates: few negatives, read with care |
+| Triage accuracy / coverage | 0.939 / 0.611 (0.944 / 0.667) | 33 of 54 issues answered; the rest go to review as low confidence |
 | Competency questions | 21 / 25 | failed: cq18, cq20, cq24, cq25 (missing `dependsOn`/`affects` facts) |
 
+Categorizer memory (Owler process peak): 6.5 GB with 4-bit MLX, 13.3 GB with float32; demo 16 s vs 38 s with S1 replayed.
 One annotator, one run per model. Floors in `gold.yaml` are regression guards, not quality claims.
 
 ## Known limitations
@@ -118,18 +134,20 @@ One annotator, one run per model. Floors in `gold.yaml` are regression guards, n
 - S1 recall is low with a 2B generator; the gate protects precision, not recall.
 - The quote chosen by S1 can be a nearby sentence that does not itself state the fact; the categorizer checks the
   fact against the whole chunk plus document title. Evidence-sentence selection is not verified.
-- Categorizer: CPU/float32 with reference kernels, ~2-3 s per chunk. Probabilities are uncalibrated (ranking only).
+- Categorizer probabilities are uncalibrated (ranking only); thresholds are set per model in the profile.
 - Hash embedder is a test fallback only; real runs use `embeddinggemma-2`.
 - DuckDB is single-writer: while `owler mcp` is running, ingestion is refused with a clear message (stop the server first).
 - Entity/text search is brute force (cosine over all entity embeddings, keyword match over chunks): fine for thousands of rows, not millions. DuckDB `vss` (HNSW) and `fts` (BM25) are the upgrade path; both are extensions that download once.
 - No audio/image ingestion, no distributed mode, no reasoning beyond SHACL/SPARQL.
 
-## Choosing models (`models.yaml`)
+## Choosing models (the models profile)
 
-Tasks ask for a role; `models.yaml` says which engine serves it. To try another generator change one line under `roles`
-(for example `s1_extractor: qwen`), or set `OWLER_LLM_MODEL=<name>` for one run. Roles: `s1_extractor`, `embedder`,
-`categorizer`. `owler doctor` prints what each role resolves to and fails if an endpoint is not on this machine.
-A replay of recorded answers only works for the model that was recorded (see `docs/decisions.md`, decision 25).
+Tasks ask for a role; the profile says which engine serves it. Roles: `s1_extractor`, `s1_discoverer`, `embedder`,
+`categorizer`. To try another generator change one line under `roles` (for example `s1_extractor: qwen`), or set
+`OWLER_LLM_MODEL=<name>` for one run. Per engine: `api_key_env` (which variable holds its key) and, on categorizers,
+`thresholds` (`support_min`, `triage_min`: they depend on the model, decision 51). `owler doctor` prints what each role
+resolves to and warns if an endpoint is not on this machine. A replay of recorded answers only works for the models
+that were recorded (decision 25), which is why replay loads `recorded-with.yaml`.
 
 ## Reviewing proposals
 

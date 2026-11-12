@@ -17,6 +17,7 @@ from .config import Config
 from .db import TABLES, DatabaseLocked
 from .engine import Engine
 from .evaluate import evaluate as run_eval
+from .roles import auth_headers
 
 
 from . import paths  # noqa: E402
@@ -113,7 +114,7 @@ def load_cfg() -> Config:
 
 def engine(live=False, replay_only=False, decision=True, read_only=False) -> Engine:
     cfg = load_cfg()
-    cat = make_categorizer(cfg.decision_model, cfg.decision_device, cfg.decision_trust_remote_code) if (decision and not replay_only and cfg.decision_model) else None
+    cat = make_categorizer(cfg) if (decision and not replay_only and cfg.categorizer_configured) else None
     try:
         eng = Engine(cfg, live=live, replay_only=replay_only, categorizer=cat, read_only=read_only, decision=decision)
         _OPEN.append(eng)   # closed by emit()/fail(): releases the DuckDB file lock when the command ends
@@ -130,11 +131,11 @@ def reader() -> Engine:
 
 @app.command()
 def init(domain: Path = typer.Option(..., "--domain"),
-         embed_provider: str = typer.Option(None, help="Override models.yaml: omlx | hash"),
+         embed_provider: str = typer.Option(None, help="Override the models profile: openai | hash"),
          embed_model: str = typer.Option(None), embed_dim: int = typer.Option(None),
          llm_model: str = typer.Option(None, help="Override the s1_extractor model from models.yaml"),
          llm_base_url: str = typer.Option(None),
-         decision_model: str = typer.Option("", help="Path to Decision-2.0-Sol-2B, or 'none'"),
+         decision_model: str = typer.Option("", help="Folder of an in-process categorizer, or 'none' (default: the models profile)"),
          s1_max_chars: int = typer.Option(None, help="Chars of a chunk per S1 call (default 3500)"),
          s1_overflow: str = typer.Option(None, help="Longer chunks: window (default, nothing lost) | truncate"),
          triage_max_chars: int = typer.Option(None, help="Chars of a record the triage classifier reads (default 2000)")):
@@ -144,12 +145,17 @@ def init(domain: Path = typer.Option(..., "--domain"),
     cfg.domain = domain
     given = {"embed_provider": embed_provider, "embed_model": embed_model, "embed_dim": embed_dim,
              "llm_model": llm_model, "llm_base_url": llm_base_url}
-    if decision_model:
-        given["decision_model"] = None if decision_model == "none" else decision_model
+    if embed_provider == "omlx":
+        given["embed_provider"] = "openai"              # old name for the same OpenAI-compatible client
     for k, v in given.items():
-        if v is not None or k == "decision_model":
+        if v is not None:
             cfg.overrides[k] = v
-            setattr(cfg, k, v)
+    if decision_model == "none":
+        cfg.overrides.update(decision_model=None, decision_kind="none")
+    elif decision_model:                                # an in-process categorizer folder, outside the profile
+        d = Path(decision_model).expanduser().resolve()
+        cfg.overrides.update(decision_model=str(d), decision_name=d.name, decision_url=None,
+                             decision_kind="mlx_classifier" if (d / "mlx_decision.py").exists() else "transformers_classifier")
     for k, v in {"s1_max_chars": s1_max_chars, "s1_overflow": s1_overflow, "triage_max_chars": triage_max_chars}.items():
         if v is not None:
             setattr(cfg, k, v)          # plain config fields: saved in config.json, not derived from models.yaml
@@ -441,39 +447,55 @@ def doctor():
     cfg = Config.load(State.home, dom)
     chk("config_files", lambda: (f"home={cfg.home.resolve()} domain={cfg.domain.resolve()}; user config dir "
                                  f"{paths.config_dir()}; .env read: {ENV_FILES or 'none'}; "
-                                 f"models.yaml: {find_models_file() or 'built-in defaults'}"), required=False)
+                                 f"models profile: {cfg.models_file or find_models_file() or 'none (offline mode)'}"), required=False)
     chk("domain_schema", lambda: f"{len(load_schema(cfg.domain / 'schema.yaml').classes)} classes in {cfg.domain}/schema.yaml")
     chk("duckdb", lambda: __import__("duckdb").__version__)
 
     def roles():
         from .roles import find_models_file, is_loopback
-        src = find_models_file()
-        urls = {cfg.llm_base_url, cfg.embed_base_url}
+        src = (Path(cfg.models_file) if cfg.models_file else None) or find_models_file()
+        if src is None:
+            return ("no models profile: offline mode (hash embeddings, no categorizer, S1 from recorded answers only). "
+                    "Copy one from profiles/ to ~/.config/owler/models.yaml or set OWLER_MODELS")
+        urls = {u for u in (cfg.llm_base_url, cfg.discover_base_url, cfg.embed_base_url, cfg.decision_url) if u}
         remote = sorted(u for u in urls if not is_loopback(u))
         if remote:
             raise RuntimeError(f"non-local model endpoints (traffic leaves this machine): {remote}")
-        return (f"{src or 'built-in defaults'}: s1_extractor={cfg.llm_model} ({cfg.llm_json}), "
+        cat = "none" if not cfg.categorizer_configured else f"{cfg.decision_name} ({cfg.decision_kind})"
+        return (f"{src}: s1_extractor={cfg.llm_model or 'none'} ({cfg.llm_json}), "
                 f"s1_discoverer={cfg.discover_model or 'same as s1_extractor'}, "
-                f"embedder={cfg.embed_model if cfg.embed_provider == 'omlx' else 'hash'}, "
-                f"categorizer={Path(cfg.decision_model).name if cfg.decision_model else 'none'}; all endpoints are loopback")
+                f"embedder={cfg.embed_model if cfg.embed_provider == 'openai' else 'hash'}, "
+                f"categorizer={cat}, support_min={cfg.support_min}, triage_min={cfg.triage_min}; all endpoints are loopback")
 
     chk("model_roles", roles, required=False)
-    chk("llm_key", lambda: "set" if cfg.llm_key else (_ for _ in ()).throw(
-        RuntimeError(f"OWLER_LLM_KEY not set: put it in {paths.config_dir() / '.env'} (see .env.example) or export it")))
-    h = {"Authorization": f"Bearer {cfg.llm_key}"} if cfg.llm_key else {}
+    needs = {}                                               # key env var -> roles that use it
+    for env, role, used in ((cfg.llm_key_env, "s1_extractor", bool(cfg.llm_base_url)),
+                            (cfg.embed_key_env, "embedder", cfg.embed_provider == "openai"),
+                            (cfg.decision_key_env, "categorizer", cfg.decision_kind == "http_systemone")):
+        if used:
+            needs.setdefault(env or "OWLER_LLM_KEY", []).append(role)
+    for env, rs in needs.items():
+        chk(f"key {env}", lambda env=env, rs=rs: f"set (used by {', '.join(rs)})" if cfg.key(env) else
+            (_ for _ in ()).throw(RuntimeError(f"{env} not set (used by {', '.join(rs)}): put it in "
+                                               f"{paths.config_dir() / '.env'} (see .env.example) or export it")),
+            required=False)
 
     def models():
         ids = set()
-        for url in {cfg.llm_base_url, cfg.embed_base_url}:
-            r = httpx.get(url + "/models", headers=h, timeout=5)
+        for url, env in {(cfg.llm_base_url, cfg.llm_key_env), (cfg.embed_base_url, cfg.embed_key_env)}:
+            if not url:
+                continue
+            r = httpx.get(url + "/models", headers=auth_headers(cfg.key(env), url), timeout=5)
             r.raise_for_status()
             ids |= {m["id"] for m in r.json()["data"]}
-        for need in (cfg.llm_model, cfg.embed_model):
-            if need not in ids:
-                raise RuntimeError(f"{need} not served; served: {sorted(ids)}")
-        return f"{cfg.llm_model}, {cfg.embed_model} served at {cfg.llm_base_url}"
+        want = [m for m in (cfg.llm_model, cfg.embed_model if cfg.embed_provider == "openai" else None) if m]
+        missing = [m for m in want if m not in ids]
+        if missing:
+            raise RuntimeError(f"{missing} not served; served: {sorted(ids)}")
+        return f"{', '.join(want)} served"
 
-    chk("model_server", models, required=cfg.embed_provider == "omlx")
+    if cfg.llm_base_url or cfg.embed_provider == "openai":
+        chk("model_server", models)
 
     def emb():
         from .embed import make_embedder
@@ -482,26 +504,41 @@ def doctor():
             raise RuntimeError(f"embedding dim {len(v)} != configured {cfg.embed_dim}")
         return f"{cfg.embed_model}: dim {len(v)}"
 
-    chk("embeddings", emb, required=cfg.embed_provider == "omlx")
+    if cfg.embed_provider == "openai":
+        chk("embeddings", emb)
 
     def chat():
-        r = httpx.post(cfg.llm_base_url + "/chat/completions", headers=h, timeout=60, json={
-            "model": cfg.llm_model, "temperature": 0, "max_tokens": 8,
-            "messages": [{"role": "user", "content": "Reply with OK"}]})
+        r = httpx.post(cfg.llm_base_url + "/chat/completions", headers=auth_headers(cfg.llm_key, cfg.llm_base_url),
+                       timeout=60, json={"model": cfg.llm_model, "temperature": 0, "max_tokens": 8,
+                                         "messages": [{"role": "user", "content": "Reply with OK"}]})
         r.raise_for_status()
         return f"{cfg.llm_model} answered"
 
-    chk("llm_chat", chat)
+    if cfg.llm_base_url:
+        chk("llm_chat", chat)
 
-    def cat_files():
-        if not cfg.decision_model:
-            return "not configured (categorizer steps will be skipped)"
-        if not (Path(cfg.decision_model) / "decision_head.safetensors").exists():
-            raise RuntimeError(f"decision model not found at {cfg.decision_model}")
-        return cfg.decision_model
+    def categorizer():
+        from .categorizer import model_files_problem
+        if cfg.decision_kind == "http_systemone":
+            from .categorizer import HTTPSystemOneCategorizer
+            a = HTTPSystemOneCategorizer(cfg.decision_url, cfg.decision_name, cfg.key(cfg.decision_key_env), timeout=60) \
+                .decide("The sky is blue.", {"q": {"type": "noul", "instructions": "Does the text say the sky is blue?"}})
+            return f"{cfg.decision_name} at {cfg.decision_url} answered (P(yes)={float(a['q']['noul']):.2f})"
+        problem = model_files_problem(cfg.decision_model, cfg.decision_kind)
+        if problem:
+            raise RuntimeError(problem)
+        import importlib.util
+        mods = ["torch", "transformers"] + (["mlx", "mlx_lm"] if cfg.decision_kind == "mlx_classifier" else [])
+        missing = [m for m in mods if importlib.util.find_spec(m) is None]
+        if missing:
+            extra = "mlx" if cfg.decision_kind == "mlx_classifier" else "torch"
+            raise RuntimeError(f"{', '.join(missing)} missing: uv sync --extra {extra}")
+        return f"{cfg.decision_model} ({cfg.decision_kind}, in-process)"
 
-    chk("decision_model_files", cat_files, required=False)
-    chk("torch_transformers", lambda: f"transformers {__import__('transformers').__version__}", required=False)
+    if cfg.categorizer_configured:
+        chk("categorizer", categorizer, required=False)
+    else:
+        chk("categorizer", lambda: "not configured (categorizer steps will be skipped)", required=False)
     bad = [c for c in checks if c["required"] and not c["ok"]]
     if State.json:
         emit({"ok": not bad, "checks": checks}, EXIT_OK if not bad else EXIT_DEP)
@@ -516,16 +553,17 @@ def doctor():
 @app.command()
 def demo(offline: bool = typer.Option(False, help="Hash embeddings + recorded model answers only (no servers)"),
          live: bool = typer.Option(False, help="Ignore recorded model answers; call the models"),
-         no_decision: bool = typer.Option(False, help="Skip the Decision-2.0 categorizer")):
+         no_decision: bool = typer.Option(False, help="Skip the categorizer")):
     """One command: build a fresh store from the example fixtures and show what it knows."""
     domain = default_domain()
     home = State.home / "demo"
     shutil.rmtree(home, ignore_errors=True)
-    cfg = Config(home=home, domain=domain)
+    pinned = recorded_profile(domain) if offline else None   # replay keys match on any machine
+    cfg = Config(home=home, domain=domain, models_file=str(pinned) if pinned else None)
     if offline:
         cfg.override(embed_provider="hash", embed_dim=256)
     cfg.save()
-    cat = None if (offline or no_decision or not cfg.decision_model) else make_categorizer(cfg.decision_model, cfg.decision_device, cfg.decision_trust_remote_code)
+    cat = None if (offline or no_decision or not cfg.categorizer_configured) else make_categorizer(cfg)
     try:
         eng = Engine(cfg, live=live, replay_only=offline, categorizer=cat, decision=not no_decision)
         _OPEN.append(eng)
@@ -590,6 +628,32 @@ def cache_import(file: Path):
     emit({"imported": n})
 
 
+RECORDED_PROFILE = "recorded-with.yaml"
+
+
+def recorded_profile(domain: Path) -> Path | None:
+    """The models profile a dataset's `s1_cache.jsonl` was recorded with (cache keys include model names)."""
+    p = Path(domain) / RECORDED_PROFILE
+    return p if p.exists() else None
+
+
+def write_recorded_profile(cfg: Config, domain: Path) -> None:
+    """Record which models answered, so replay uses the same names on any machine. No secrets, no server needed."""
+    import yaml
+    engines, roles = {"hash_embed": {"kind": "hash", "dim": cfg.embed_dim}}, {"embedder": "hash_embed"}
+    if cfg.llm_model:
+        engines["s1"] = {"kind": "openai_chat", "base_url": cfg.llm_base_url, "model": cfg.llm_model, "json_mode": cfg.llm_json}
+        roles["s1_extractor"] = "s1"
+    if cfg.categorizer_configured:
+        c = {"kind": cfg.decision_kind, "model": cfg.decision_name}
+        c.update({"base_url": cfg.decision_url} if cfg.decision_kind == "http_systemone" else {"path": cfg.decision_model})
+        engines["categorizer"], roles["categorizer"] = c, "categorizer"
+    head = ("# Models that recorded s1_cache.jsonl (written by `owler smoke --record`). Replay (tests, smoke, demo --offline)\n"
+            "# loads this profile so cache keys match on any machine; no server is contacted.\n")
+    (Path(domain) / RECORDED_PROFILE).write_text(head + yaml.safe_dump(
+        {"version": 1, "engines": engines, "roles": roles}, sort_keys=False))
+
+
 @app.command()
 def smoke(domain: Path = typer.Option(None, "--domain", help="Default: --domain before the command, OWLER_DOMAIN, "
                                                       "or the reference dataset of a source checkout"),
@@ -598,11 +662,13 @@ def smoke(domain: Path = typer.Option(None, "--domain", help="Default: --domain 
     """Hermetic end-to-end check: fixtures -> ingest (recorded S1) -> verify -> CQs -> eval. Offline."""
     domain = domain or default_domain()
     tmp = Path(tempfile.mkdtemp(prefix="owler-smoke-"))
-    cfg = Config(home=tmp, domain=domain, embed_provider="hash", embed_dim=256)
+    pinned = None if record else recorded_profile(domain)   # replay with the models that recorded the cache
+    cfg = Config(home=tmp, domain=domain, embed_provider="hash", embed_dim=256,
+                 models_file=str(pinned) if pinned else None)
     cache_file = domain / "s1_cache.jsonl"
     data = domain / "data"
     try:
-        cat = make_categorizer(cfg.decision_model, cfg.decision_device, cfg.decision_trust_remote_code) if record else None
+        cat = make_categorizer(cfg) if record else None
         eng = Engine(cfg, live=record, replay_only=not record, categorizer=cat)
         _OPEN.append(eng)
         if not record:
@@ -618,6 +684,7 @@ def smoke(domain: Path = typer.Option(None, "--domain", help="Default: --domain 
         if record:
             rows = eng.conn.execute("SELECT key, response FROM llm_cache ORDER BY key").fetchall()
             cache_file.write_text("".join(json.dumps({"key": r["key"], "response": r["response"]}) + "\n" for r in rows))
+            write_recorded_profile(cfg, domain)
         res = run_eval(eng, domain / "gold.yaml")
         res["stats"] = query.stats(eng)
         emit(res, EXIT_OK if res["passed"] else EXIT_CHECK)
