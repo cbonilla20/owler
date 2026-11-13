@@ -10,6 +10,9 @@ those commits still says 0.1.0.
 
 ## [Unreleased]
 
+### Changed
+- The dashboard refresh after a write keeps the page's mode: a page built with `--no-checks` stays fast (decision 69).
+
 ## [0.5.0] - 2026-11-13
 
 ### Changed

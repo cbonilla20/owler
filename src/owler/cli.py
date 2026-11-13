@@ -160,7 +160,8 @@ def dashboard_hook(path: Path | str):
     def refresh(st: Store) -> None:
         from . import dashboard as dash
         try:
-            r = dash.write(st, Path(path), if_needed=True)
+            mode = dash.page_checks(Path(path))         # keep the page's mode: a --no-checks page stays fast
+            r = dash.write(st, Path(path), checks=mode is not False, if_needed=True)
             print(f"dashboard: {r['written']}" + (" (unchanged)" if r["skipped"] else ""), file=sys.stderr)
         except Exception as e:  # noqa: BLE001 - a dashboard problem must never fail the write
             print(f"warning: dashboard not refreshed: {type(e).__name__}: {e}", file=sys.stderr)

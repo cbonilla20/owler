@@ -95,4 +95,5 @@ def test_if_needed_skips_an_unchanged_store_and_rebuilds_after_a_change(golden_c
     assert r.exit_code == 0, r.output
     assert dashboard.page_fingerprint(out) not in (None, fp)
     assert "Storage choice" in out.read_text()
+    assert dashboard.page_checks(out) is False               # the refresh kept the page's --no-checks mode
     assert not list(copy.glob("*.html")) and not (copy / query.GRAPH_CHECK_FILE).exists()

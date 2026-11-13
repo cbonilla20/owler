@@ -375,6 +375,7 @@ def fingerprint(eng: Store, checks: bool = True) -> str:
 
 
 _FP = re.compile(r'<meta name="owler-fingerprint" content="([0-9a-f]+)">')
+_CHECKS = re.compile(r'<meta name="owler-checks" content="(yes|no)">')
 
 
 def page_fingerprint(path: Path) -> str | None:
@@ -387,6 +388,16 @@ def page_fingerprint(path: Path) -> str | None:
     return m.group(1) if m else None
 
 
+def page_checks(path: Path) -> bool | None:
+    """Whether a page this module wrote was built with checks (None: no such page, or one from before the tag)."""
+    try:
+        with path.open(encoding="utf-8") as f:
+            m = _CHECKS.search(f.read(4096))
+    except OSError:
+        return None
+    return (m.group(1) == "yes") if m else None
+
+
 def write(eng: Store, out: Path, checks: bool = True, limit: int = 2000, if_needed: bool = False) -> dict:
     """Build the page and write it to OUT (never into the store). With if_needed, skip when OUT already shows
     this exact store state."""
@@ -396,16 +407,17 @@ def write(eng: Store, out: Path, checks: bool = True, limit: int = 2000, if_need
     data = build(eng, checks=checks, limit=limit)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".tmp")
-    tmp.write_text(to_html(data, fingerprint=fp), encoding="utf-8")
+    tmp.write_text(to_html(data, fingerprint=fp, checks=checks), encoding="utf-8")
     tmp.replace(out)                      # a browser reloading mid-write never sees half a page
     return {"written": str(out), "skipped": False, "fingerprint": fp, "entities": len(data["entities"]),
             "facts": len(data["facts"]), "insights": len(data["insights"]),
             "provenance_completeness": data["provenance"]["completeness"], "errors": data["errors"]}
 
 
-def to_html(data: dict, title: str | None = None, fingerprint: str = "") -> str:
+def to_html(data: dict, title: str | None = None, fingerprint: str = "", checks: bool = True) -> str:
     tpl = resources.files("owler").joinpath("dashboard.html").read_text()
     blob = json.dumps(data, ensure_ascii=False, default=str).replace("</", "<\\/")
     t = title or f"Owler · {data['meta']['home']}"
     t = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    return (tpl.replace("__FINGERPRINT__", fingerprint).replace("__TITLE__", t).replace("__DATA__", blob))
+    return (tpl.replace("__FINGERPRINT__", fingerprint).replace("__CHECKS__", "yes" if checks else "no")
+            .replace("__TITLE__", t).replace("__DATA__", blob))
