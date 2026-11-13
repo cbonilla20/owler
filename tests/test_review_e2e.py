@@ -11,7 +11,7 @@ from owler.config import Config
 from owler.engine import Engine, Stats
 from owler.models import Candidate, Ref
 
-DOMAIN = Path(__file__).resolve().parents[1] / "examples" / "software"
+DOMAIN = Path(__file__).resolve().parents[1] / "examples" / "software-gold50"
 ISSUES = [{"number": 1, "title": "Login fails", "state": "open", "user": "alice", "labels": [],
            "created_at": "2026-01-01T10:00:00Z", "body": "The Storage layer is not designed to be used for logins."}]
 
@@ -85,12 +85,10 @@ def test_review_loop_accept_reject_merge_and_hard_rules(tmp_path):
 
 
 def test_mcp_review_tools_exist_only_when_enabled(tmp_path):
+    """In-process: the stdio transport is covered once, by test_e2e's MCP test."""
     import asyncio
-    import os
-    import sys
 
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
+    from owler.mcp_server import build_server
 
     cfg = Config(home=tmp_path / "h", domain=DOMAIN, embed_provider="hash", embed_dim=256)
     cfg.save()
@@ -100,26 +98,21 @@ def test_mcp_review_tools_exist_only_when_enabled(tmp_path):
     eng.commit(Candidate(Ref("Issue", key="#1"), "label", "x", quote="Login fails", chunk_id=ch["id"], modality="negated"),
                "R", Stats())
     pid = query.proposals(eng, "pending")[0]["id"]
-    eng_assertion_id = eng.conn.execute("SELECT id FROM assertion WHERE predicate='title' LIMIT 1").fetchone()["id"]
-    eng.close()
+    aid = eng.conn.execute("SELECT id FROM assertion WHERE predicate='title' LIMIT 1").fetchone()["id"]
 
-    async def go(extra, call=None):
-        params = StdioServerParameters(
-            command=sys.executable, args=["-m", "owler.cli", "--home", str(cfg.home), "--domain", str(DOMAIN), "mcp", *extra],
-            env={**os.environ, "OWLER_LLM_KEY": os.environ.get("OWLER_LLM_KEY", "x")}, cwd=str(DOMAIN.parents[1]))
-        async with stdio_client(params) as (r, w), ClientSession(r, w) as s:
-            await s.initialize()
-            tools = {t.name for t in (await s.list_tools()).tools}
-            res = await s.call_tool(*call) if call else None
-            return tools, res
+    def tools(server):
+        return {t.name for t in asyncio.run(server.list_tools())}
 
-    tools, _ = asyncio.run(asyncio.wait_for(go([]), 60))
-    assert not [t for t in tools if t.startswith("owler_review")]                     # default: read-only
-    aid = eng_assertion_id
-    _, res = asyncio.run(asyncio.wait_for(go([], ("owler_evidence", {"assertion_id": aid, "context_chars": 80})), 60))
-    ev = json.loads(res.content[0].text)["evidence"][0]
+    def call(server, name, args):
+        res = asyncio.run(server.call_tool(name, args))
+        assert not res.is_error, res
+        return json.loads(res.content[0].text)
+
+    read_only = build_server(eng)
+    assert not [t for t in tools(read_only) if t.startswith("owler_review")]          # default: read-only
+    ev = call(read_only, "owler_evidence", {"assertion_id": aid, "context_chars": 80})["evidence"][0]
     assert ev["verified"] and "Login fails" in ev["context"] and len(ev["context"]) > len(ev["quote"])
-    tools, res = asyncio.run(asyncio.wait_for(
-        go(["--allow-review"], ("owler_review_reject", {"proposal_id": pid, "note": "agent says no"})), 60))
-    assert {"owler_review_show", "owler_review_accept", "owler_review_reject"} <= tools
-    assert json.loads(res.content[0].text)["status"] == "rejected"
+    reviewer = build_server(eng, allow_review=True)
+    assert {"owler_review_show", "owler_review_accept", "owler_review_reject"} <= tools(reviewer)
+    assert call(reviewer, "owler_review_reject", {"proposal_id": pid, "note": "agent says no"})["status"] == "rejected"
+    eng.close()

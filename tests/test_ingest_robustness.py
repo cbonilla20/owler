@@ -79,9 +79,11 @@ def test_interrupted_ingest_resumes_instead_of_reporting_unchanged(tmp_path):
 
 def test_no_decision_means_no_categorizer_even_in_replay(tmp_path):
     eng = _engine(tmp_path / "h")
+    few = tmp_path / "issues.json"                                          # a few issues show it; all 54 add time only
+    few.write_text(json.dumps(json.loads((DOMAIN / "data" / "issues.json").read_text())[:5]))
     try:
         assert isinstance(eng.categorizer, NullCategorizer)
-        r = eng.ingest_file(DOMAIN / "data" / "issues.json", "github_issues")   # used to fail: no cached answer
+        r = eng.ingest_file(few, "github_issues")   # used to fail: no cached answer
         assert r["accepted"] > 0 and r.get("triage_skipped", 0) > 0
     finally:
         eng.close()
@@ -96,11 +98,14 @@ def test_closing_keywords_ignore_negation():
 
 def test_domain_saved_by_init_beats_owler_domain(tmp_path, monkeypatch):
     home = tmp_path / "h"
-    Config(home=home, domain=ROOT / "examples" / "software").save()
+    saved = tmp_path / "saved-domain"                                       # any domain other than the env's
+    saved.mkdir()
+    (saved / "schema.yaml").write_text((DOMAIN / "schema.yaml").read_text())
+    Config(home=home, domain=saved).save()
     monkeypatch.setenv("OWLER_DOMAIN", str(DOMAIN))
     monkeypatch.setattr(cli.State, "home", home)
     monkeypatch.setattr(cli.State, "domain", None)
-    assert cli.load_cfg().domain == ROOT / "examples" / "software"          # saved home wins over the env
+    assert cli.load_cfg().domain == saved                                   # saved home wins over the env
     monkeypatch.setattr(cli.State, "domain", DOMAIN)
     assert cli.load_cfg().domain == DOMAIN                                  # explicit --domain wins over both
     monkeypatch.setattr(cli.State, "home", tmp_path / "fresh")
@@ -194,7 +199,7 @@ def test_triage_truncation_is_counted(tmp_path):
         eng.close()
 
 
-def test_key_policy_strict_for_machine_ids_loose_for_handles(tmp_path):
+def test_key_policy_strict_for_machine_ids_loose_for_handles(golden_copy):
     """Decision 34: malformed machine IDs are quarantined; human handles are NFC-normalised, never rejected for
     non-ASCII letters."""
     import unicodedata
@@ -202,9 +207,8 @@ def test_key_policy_strict_for_machine_ids_loose_for_handles(tmp_path):
     from owler.engine import Stats
     from owler.models import Candidate, Ref
 
-    eng = _engine(tmp_path / "h")
+    eng = Engine(Config.load(golden_copy, DOMAIN), replay_only=True, decision=False)   # git log already ingested
     try:
-        eng.ingest_file(DOMAIN / "data" / "git_log.txt", "git_log")
         ch = eng.conn.execute("SELECT id, text FROM chunk LIMIT 1").fetchone()
         q = ch["text"][:20]
         for bad in (Ref("Issue", key="##12"), Ref("Commit", key="xyz123"), Ref("Decision", key="ADR-x")):

@@ -1,8 +1,9 @@
-"""End-to-end validation. Four scenarios, built once from the example domain; no unit tests by design.
+"""End-to-end validation on the golden store (tests/conftest.py: built once per run, shared with other modules).
 
-Offline (about 15 s): replays recorded model answers with hashing embeddings, so no server is needed.
+Offline (whole suite about 21 s): replays recorded model answers with hashing embeddings, so no server is needed.
 Live (opt-in, ~5 min):  OWLER_E2E_LIVE=1 pytest -m live   -> doctor + a full run against the real models.
 Pass/fail floors come from <domain>/gold.yaml, so they follow the dataset instead of hardcoded numbers.
+Tests that write take `golden_copy`; `home` is the shared store and stays read-only.
 """
 
 import asyncio
@@ -25,42 +26,29 @@ from owler.evaluate import evaluate
 from owler.models import Candidate, Ref
 from owler.sources import cas_path
 
+from conftest import hermetic_cfg
+
 ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = ROOT / "examples" / "software-gold50"   # reference dataset (AGENT.md)
 
 
 def _cfg(home: Path) -> Config:
-    cfg = Config(home=home, domain=DOMAIN)
-    cfg.overrides = {"embed_provider": "hash", "embed_dim": 256}      # hermetic: no embedding server
-    cfg.apply_models()
-    cfg.save()
-    return cfg
+    return hermetic_cfg(home, DOMAIN)                                # hermetic: no embedding server
 
 
 def _open(home: Path, **kw) -> Engine:
     return Engine(Config.load(home, DOMAIN), **kw)
 
 
-@pytest.fixture(scope="module")
-def home(tmp_path_factory) -> Path:
-    """Build the store once: every fixture file ingested with recorded S1 answers."""
-    home = tmp_path_factory.mktemp("e2e") / "store"
-    eng = Engine(_cfg(home), replay_only=True)
-    for line in (DOMAIN / "s1_cache.jsonl").read_text().splitlines():
-        d = json.loads(line)
-        eng.conn.execute("INSERT OR REPLACE INTO llm_cache(key, response) VALUES(?,?)", (d["key"], d["response"]))
-    data = DOMAIN / "data"
-    eng.ingest_file(data / "issues.json", "github_issues")
-    eng.ingest_file(data / "git_log.txt", "git_log")
-    for f in sorted((data / "adr").glob("*.md")):
-        eng.ingest_file(f, "adr")
-    eng.close()
-    return home
+@pytest.fixture
+def home(golden_store) -> Path:
+    """The shared golden store (tests/conftest.py), built once per run. Read-only: tests that write use `golden_copy`."""
+    return golden_store
 
 
-def test_pipeline_meets_gold_floors_and_guard_rails_hold(home):
+def test_pipeline_meets_gold_floors_and_guard_rails_hold(golden_copy):
     """Everything the gate promises, on one store: quality floors, full provenance, nothing bad gets in."""
-    eng = _open(home, replay_only=True)
+    eng = _open(golden_copy, replay_only=True)
     try:
         res = evaluate(eng, DOMAIN / "gold.yaml")
         assert res["passed"], res["threshold_failures"]
@@ -164,7 +152,7 @@ def test_mcp_server_over_stdio_serves_grounded_answers(home):
     asyncio.run(asyncio.wait_for(go(), 60))
 
 
-def test_lineage_and_evidence_scopes_return_verified_rationale(home, tmp_path):
+def test_lineage_and_evidence_scopes_return_verified_rationale(home, tmp_path, golden_copy):
     """'What did we choose and why' in one call: the supersedes chain with each decision's verified document,
     including sections no fact points into (alternatives considered). Tampered sources are flagged, not served."""
     eng = _open(home, read_only=True)
@@ -186,8 +174,7 @@ def test_lineage_and_evidence_scopes_return_verified_rationale(home, tmp_path):
     sha = eng.conn.execute("SELECT s.sha256 FROM source s WHERE s.uri LIKE '%adr-0007%'").fetchone()["sha256"]
     eng.close()
 
-    copy = tmp_path / "store"
-    shutil.copytree(home, copy)
+    copy = golden_copy
     eng = _open(copy, read_only=True)
     path = cas_path(eng.cfg, sha)
     path.write_bytes(path.read_bytes().replace(b"blocks offline", b"enables offline"))
@@ -216,7 +203,7 @@ def test_sparql_view_speaks_prov_and_dcterms(home):
     eng.close()
 
 
-def test_full_graph_check_finds_what_the_delta_gate_cannot(home, tmp_path):
+def test_full_graph_check_finds_what_the_delta_gate_cannot(home, tmp_path, golden_copy):
     """The gate sees one candidate and its 1-hop neighbours. Drift after ingest (merges joining two values,
     retractions emptying a required predicate) needs the full pass. 20 planted violations, all found, nothing else."""
     from owler.ids import new_id
@@ -225,8 +212,7 @@ def test_full_graph_check_finds_what_the_delta_gate_cannot(home, tmp_path):
     base = query.graph_check(eng)               # clean after ingest; an earlier test's retraction shows up here
     eng.close()
     assert set(base["by_kind"]) <= {"missing_required"}, base
-    copy = tmp_path / "store"
-    shutil.copytree(home, copy)
+    copy = golden_copy
     eng = _open(copy)
     live = "status='accepted' AND retracted_at IS NULL"
     titled = [r["subject"] for r in eng.conn.execute(
@@ -248,11 +234,10 @@ def test_full_graph_check_finds_what_the_delta_gate_cannot(home, tmp_path):
     assert out.exit_code == 2 and json.loads(out.stdout)["violations"] == base["violations"] + 20
 
 
-def test_scheduled_graph_check_runs_only_after_reviews_or_schema_edits(home, tmp_path):
+def test_scheduled_graph_check_runs_only_after_reviews_or_schema_edits(home, tmp_path, golden_copy):
     """Decision 59: check-graph saves its result and a fingerprint (schema, shapes_extra, accepted reviews);
     `--if-needed` skips while the fingerprint is unchanged, so a schedule can call it often."""
-    copy = tmp_path / "store"
-    shutil.copytree(home, copy)
+    copy = golden_copy
     (copy / query.GRAPH_CHECK_FILE).unlink(missing_ok=True)
     cli_args = ["--home", str(copy), "--domain", str(DOMAIN), "--json"]
     eng = _open(copy)
@@ -340,13 +325,12 @@ def test_ingestion_report_accounts_for_every_candidate(home, tmp_path):
     assert "## Refused, by reason" in out.read_text()
 
 
-def test_review_correct_and_relabel_rerun_every_check(home, tmp_path):
+def test_review_correct_and_relabel_rerun_every_check(home, tmp_path, golden_copy):
     """A refused candidate that is right in substance but wrong in form is corrected, not overridden: the corrected
     fact passes the whole commit again and is stored as origin `review`, never as model output."""
     from owler import report, review
 
-    copy = tmp_path / "store"
-    shutil.copytree(home, copy)
+    copy = golden_copy
     eng = _open(copy)
     q = "Issue #18 asked for per-team mappers, and ADR-14 answered it with the Mapper registry."
     ch = next(r for r in eng.conn.execute("SELECT id, text FROM chunk") if q in r["text"])
@@ -418,14 +402,13 @@ def test_core_schema_and_per_source_extraction_scope(tmp_path):
         load_schema(tmp_path / "schema.yaml")
 
 
-def test_discovery_mode_turns_misfits_into_schema_suggestions(home, tmp_path):
+def test_discovery_mode_turns_misfits_into_schema_suggestions(home, tmp_path, golden_copy):
     """--discover gives the extractor an exit ('other' relation, 'Other' class). Those candidates are still checked
     (quote, modality) and always go to review as schema_gap; the report groups them into suggested additions."""
     from owler import report
     from owler.s1 import DISCOVER
 
-    copy = tmp_path / "store"
-    shutil.copytree(home, copy)
+    copy = golden_copy
     eng = _open(copy)
     doc = ("# ADR-99: Try discovery\n\nStatus: Accepted\n\n## Decision\nThe Search index is part of the Storage "
            "layer. The Gate is part of the Ingestion service. The patience principle shapes the Query engine.\n")

@@ -17,24 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = ROOT / "examples" / "software-gold50"
 
 
-@pytest.fixture(scope="module")
-def home(tmp_path_factory) -> Path:
-    home = tmp_path_factory.mktemp("dash") / "store"
-    cfg = Config(home=home, domain=DOMAIN)
-    cfg.overrides = {"embed_provider": "hash", "embed_dim": 256}
-    cfg.apply_models()
-    cfg.save()
-    eng = Engine(cfg, replay_only=True)
-    for line in (DOMAIN / "s1_cache.jsonl").read_text().splitlines():
-        d = json.loads(line)
-        eng.conn.execute("INSERT OR REPLACE INTO llm_cache(key, response) VALUES(?,?)", (d["key"], d["response"]))
-    data = DOMAIN / "data"
-    eng.ingest_file(data / "issues.json", "github_issues")
-    eng.ingest_file(data / "git_log.txt", "git_log")
-    for f in sorted((data / "adr").glob("*.md")):
-        eng.ingest_file(f, "adr")
-    eng.close()
-    return home
+@pytest.fixture
+def home(golden_store) -> Path:
+    return golden_store                                   # shared, built once per run (tests/conftest.py)
 
 
 def _digest(home: Path) -> dict[str, str]:
@@ -70,14 +55,10 @@ def test_dashboard_is_read_only_and_every_fact_links_to_a_verified_quote(home, t
     assert sum(p["n"] for p in d["pairs"]) == sum(1 for f in d["facts"] if f["ent"])
 
 
-def test_dashboard_flags_a_quote_that_no_longer_verifies(home, tmp_path):
-    import shutil
-
+def test_dashboard_flags_a_quote_that_no_longer_verifies(golden_copy):
     from owler import dashboard
 
-    copy = tmp_path / "store"
-    shutil.copytree(home, copy)
-    eng = Engine(Config.load(copy, DOMAIN), decision=False)
+    eng = Engine(Config.load(golden_copy, DOMAIN), decision=False)
     aid = eng.conn.execute("SELECT assertion_id FROM evidence LIMIT 1").fetchone()[0]
     eng.conn.execute("UPDATE evidence SET quote='tampered quote' WHERE assertion_id=?", (aid,))
     d = dashboard.build(eng, checks=False)
@@ -91,21 +72,20 @@ def _cli(home: Path, *args: str):
     return CliRunner().invoke(app, ["--home", str(home), "--domain", str(DOMAIN), "--json", *args])
 
 
-def test_if_needed_skips_an_unchanged_store_and_rebuilds_after_a_change(home, tmp_path):
-    import shutil
-
+def test_if_needed_skips_an_unchanged_store_and_rebuilds_after_a_change(golden_copy, tmp_path):
     from owler import dashboard
 
-    copy = tmp_path / "store"
-    shutil.copytree(home, copy)
+    copy = golden_copy
     out = tmp_path / "dash.html"
     first = json.loads(_cli(copy, "dashboard", "--no-checks", "--out", str(out)).output)
     assert first["skipped"] is False and dashboard.page_fingerprint(out) == first["fingerprint"]
     before = _digest(copy)
     again = json.loads(_cli(copy, "dashboard", "--no-checks", "--if-needed", "--out", str(out)).output)
     assert again["skipped"] is True and _digest(copy) == before
-    other_mode = json.loads(_cli(copy, "dashboard", "--if-needed", "--out", str(out)).output)
-    assert other_mode["skipped"] is False                    # a page without checks is not the page with them
+    eng = Engine(Config.load(copy, DOMAIN), read_only=True, decision=False)
+    with_checks = dashboard.fingerprint(eng, checks=True)
+    eng.close()
+    assert with_checks != first["fingerprint"]               # a page without checks is not the page with them
 
     # post-write hook: a review decision refreshes the page; a refused one leaves it alone
     fp = dashboard.page_fingerprint(out)
