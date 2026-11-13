@@ -10,10 +10,10 @@ import yaml
 from rdflib import Dataset, Graph, Literal, URIRef
 from rdflib.namespace import RDF, RDFS, XSD
 
-from .store import Store
-from .schema import O, VOCAB, ent_iri, vocab_iri
 from .evidence import Verifier, read_verified
+from .schema import VOCAB, O, ent_iri, vocab_iri
 from .sources import chunk_text_from_locator
+from .store import Store
 
 LIVE = ("a.status='accepted' AND (CAST($t AS TIMESTAMP) IS NULL OR (a.recorded_at <= CAST($t AS TIMESTAMP) "
         "AND (a.retracted_at IS NULL OR a.retracted_at > CAST($t AS TIMESTAMP)))) "
@@ -494,7 +494,7 @@ def run_cqs(eng: Store, path: Path | None = None) -> dict:
             ok = got_set == want if "expect" in cq else len(got_set) >= cq.get("min_rows", 1)
             results.append({"id": cq["id"], "question": cq["question"], "passed": ok,
                             **({} if ok else {"got": got_set[:10], "want": want[:10]})})
-        except Exception as e:  # a broken query is a failed CQ, not a crash
+        except Exception as e:  # noqa: BLE001 - a broken query is a failed CQ, not a crash
             results.append({"id": cq["id"], "question": cq["question"], "passed": False, "error": str(e)})
     passed = sum(r["passed"] for r in results)
     return {"total": len(results), "passed": passed, "coverage": round(passed / len(results), 3) if results else 0.0,

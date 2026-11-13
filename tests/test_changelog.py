@@ -113,11 +113,11 @@ def test_owler_ingests_its_own_changelog_with_stable_release_keys(tmp_path):
     eng.llm.chat_json = lambda *a, **k: pytest.fail("a changelog source must not call the extractor")
     try:
         r = eng.ingest_bytes(log.encode(), "file:CHANGELOG.md", "changelog")
-        versions = set(re.findall(r"^## \[(\d+\.\d+\.\d+|Unreleased)\]", log, re.M))
+        versions = set(re.findall(r"^## \[(\d+\.\d+\.\d+|Unreleased)\]", log, re.MULTILINE))
         keys = {x["canonical_key"] for x in eng.conn.execute("SELECT canonical_key FROM entity").fetchall()}
         assert keys == versions and "0.5.0" in keys
         assert r["accepted"] == r["changelog_facts"] and not r.get("quarantined") and not r.get("changelog_unplaced")
-        entries = len(re.findall(r"^- ", log, re.M))
+        entries = len(re.findall(r"^- ", log, re.MULTILINE))
         assert eng.conn.execute("SELECT count(*) FROM assertion WHERE predicate='change'").fetchone()[0] == entries
         assert query.verify(eng)["provenance_completeness"] == 1.0
     finally:

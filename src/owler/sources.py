@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from itertools import pairwise
 from pathlib import Path
 
 from .config import Config
@@ -43,7 +44,7 @@ def _json_items(text: str) -> list:
     return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
-_FENCED = re.compile(r"^(```|~~~)[^\n]*\n.*?^\1[ \t]*\r?$", re.M | re.S)
+_FENCED = re.compile(r"^(```|~~~)[^\n]*\n.*?^\1[ \t]*\r?$", re.MULTILINE | re.DOTALL)
 
 
 def fenced_spans(text: str) -> list[tuple[int, int]]:
@@ -90,7 +91,7 @@ def chunk_blob(fmt: str, text: str) -> list[tuple[str, dict]]:
         fences = fenced_spans(text)
         heads = [m.start() for m in re.finditer(r"^#{1,6} ", text, flags=re.MULTILINE) if not _inside(m.start(), fences)]
         bounds = sorted(set([0] + heads + [len(text)]))
-        for s, e in zip(bounds, bounds[1:]):
+        for s, e in pairwise(bounds):
             if not text[s:e].strip():
                 continue
             first = text[s:e].splitlines()[0].lstrip("# ").strip()

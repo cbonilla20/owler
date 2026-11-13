@@ -57,7 +57,7 @@ class DecisionModelCategorizer:
         if dev != "cpu":
             try:
                 model = model.to(dev)
-            except Exception as e:   # fall back loudly, never silently
+            except Exception as e:  # noqa: BLE001 - device back-ends raise many types; fall back to cpu loudly
                 print(f"[owler] could not move the decision model to {dev} ({type(e).__name__}); using cpu", file=sys.stderr)
                 dev = "cpu"
         self.model, self.device = model, dev

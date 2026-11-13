@@ -108,6 +108,8 @@ uv run owler doctor                # checks schema, DuckDB, key, model server, e
 uv run owler demo                  # fresh store from examples/software-gold50 (the default dataset) and what it knows
 uv run owler demo --offline        # same, no servers: hash embeddings + recorded model answers
 uv run pytest                      # offline end-to-end tests on examples/software-gold50
+uv run ruff check src tests scripts examples   # lint (rules pinned in pyproject.toml)
+git config core.hooksPath scripts/hooks         # once per clone: ruff + offline tests before each commit
 uv run owler --json smoke          # hermetic end-to-end with thresholds (exit 2 if one fails)
 
 # then explore the store the demo built

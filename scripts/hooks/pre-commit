@@ -1,0 +1,11 @@
+#!/bin/sh
+# Owler pre-commit gate (roadmap step 19). Install once per clone: git config core.hooksPath scripts/hooks
+# ruff always; the offline test suite only when the commit touches code, tests, examples or pyproject.toml.
+# Skip once with `git commit --no-verify`, or the tests only with OWLER_SKIP_TESTS=1.
+set -e
+uv run --quiet ruff check src tests scripts examples
+if git diff --cached --name-only | grep -qE '^(src|tests|examples|scripts)/|^pyproject\.toml$'; then
+  if [ -z "$OWLER_SKIP_TESTS" ]; then
+    uv run --quiet pytest -q -p no:cacheprovider
+  fi
+fi

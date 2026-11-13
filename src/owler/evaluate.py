@@ -12,8 +12,8 @@ from pyshacl import validate
 from rdflib.namespace import RDF, SH
 
 from . import query
-from .store import Store
 from .schema import O, to_shacl
+from .store import Store
 
 
 def _norm(s: str) -> str:

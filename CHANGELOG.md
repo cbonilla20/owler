@@ -10,6 +10,9 @@ those commits still says 0.1.0.
 
 ## [Unreleased]
 
+### Added
+- Pinned lint rules and a pre-commit hook (`git config core.hooksPath scripts/hooks`) running ruff and the offline tests (decision 70).
+
 ### Changed
 - The dashboard refresh after a write keeps the page's mode: a page built with `--no-checks` stays fast (decision 69).
 

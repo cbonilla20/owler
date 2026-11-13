@@ -5,12 +5,11 @@ snapshot were checked once by hand: decision 67)."""
 import json
 
 import duckdb
+from conftest import DOMAIN, hermetic_cfg
 from typer.testing import CliRunner
 
 from owler.cli import app
 from owler.db import STORE_FORMAT
-
-from conftest import DOMAIN, hermetic_cfg
 
 
 def _cli(home, *args):

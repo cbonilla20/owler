@@ -10,17 +10,17 @@ from pathlib import Path
 
 import typer
 
-from . import query
+from . import (
+    paths,
+    query,
+)
 from .categorizer import make_categorizer
 from .config import Config
 from .db import STORE_FORMAT, TABLES, DatabaseLocked, StoreFormatError, migrate
 from .engine import Engine
+from .evaluate import evaluate as run_eval
 from .roles import recorded_profile, write_recorded_profile
 from .store import Store
-from .evaluate import evaluate as run_eval
-
-
-from . import paths  # noqa: E402
 
 ENV_FILES = paths.load_env()       # OWLER_* keys only; see paths.py for the search order
 
@@ -28,6 +28,7 @@ app = typer.Typer(add_completion=False, no_args_is_help=True, help="Owler: evide
 cache_app = typer.Typer(help="S1 record/replay cache")
 app.add_typer(cache_app, name="cache")
 from .review_cli import review_app  # noqa: E402  (review commands live in review_cli.py)
+
 app.add_typer(review_app, name="review")
 
 EXIT_OK, EXIT_ERR, EXIT_CHECK, EXIT_DEP = 0, 1, 2, 3
@@ -40,7 +41,7 @@ def close_all() -> None:
     while _OPEN:
         try:
             _OPEN.pop().close()
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 - closing at exit; nothing useful to report
             pass
 
 
@@ -224,7 +225,7 @@ def inspect(path: Path):
         info = {"bytes": f.stat().st_size}
         try:
             text = f.read_text(errors="strict")
-        except Exception:
+        except (OSError, UnicodeDecodeError):
             out["files"][str(f.relative_to(path))] = {**info, "type": "binary"}
             continue
         suf = f.suffix.lower()
@@ -235,7 +236,7 @@ def inspect(path: Path):
                     rows = [rows]
                 info |= {"type": "json", "rows": len(rows), "keys": sorted({k for r in rows[:50] if isinstance(r, dict) for k in r}),
                          "sample": rows[0] if rows else None}
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - inspect reports any parse problem as data, never fails
                 info |= {"type": "json?", "error": str(e)}
         elif suf in (".md", ".markdown"):
             info |= {"type": "markdown", "headings": [ln for ln in text.splitlines() if ln.startswith("#")][:8]}
@@ -267,7 +268,7 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
     try:
         for f in files:
             results.append({"file": str(f), **eng.ingest_file(f, kind, force, discover)})
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - CLI boundary: one clean error line with the type
         fail(f"{type(e).__name__}: {e}")
     warn_limits(results, eng.cfg)
     _ingest_report(eng, results, report_to)
@@ -284,7 +285,7 @@ def ingest_git(repo: Path, kind: str = "git_log", live: bool = False, replay_onl
     eng = engine(live, replay_only, decision=not no_decision)
     try:
         result = eng.ingest_git(repo, kind, force)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - CLI boundary: one clean error line with the type
         fail(f"{type(e).__name__}: {e}")
     warn_limits([result], eng.cfg)
     _ingest_report(eng, [result], report_to)
@@ -314,7 +315,7 @@ def sparql(query_text: str, as_of: str = typer.Option(None), limit: int = 200):
     eng = reader()
     try:
         result = query.sparql(eng, query_text, as_of, limit)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - CLI boundary: one clean error line
         fail(f"sparql: {e}")
     emit(result)
 
@@ -518,7 +519,7 @@ def sql(query_text: str, limit: int = 100):
             raise ValueError("only a single SELECT statement is allowed")
         eng.conn.execute("SET enable_external_access=false")      # no read_csv('/etc/..'), COPY, ATTACH, INSTALL
         rows = eng.conn.execute(query_text).fetchall()[:limit]
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - CLI boundary: one clean error line
         fail(f"sql: {e}")
     emit({"rows": [dict(r) for r in rows], "count": len(rows)})
 
@@ -601,7 +602,7 @@ def demo(offline: bool = typer.Option(False, help="Hash embeddings + recorded mo
         out = {"home": str(home), "runs": runs, "stats": query.stats(eng), "eval": res,
                "adr7": [(o["predicate"], (o["object"].get("key") or o["object"].get("label")) if isinstance(o["object"], dict) else o["object"],
                          (o["evidence"][0]["quote"][:60] if o["evidence"] else None)) for o in adr7.get("outgoing", [])]}
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - CLI boundary: one clean error line with the type
         fail(f"demo: {type(e).__name__}: {e}", EXIT_DEP)
     post_dashboard(eng, dashboard_to)
     if State.json:
@@ -681,7 +682,7 @@ def smoke(domain: Path = typer.Option(None, "--domain", help="Default: --domain 
         emit(res, EXIT_OK if res["passed"] else EXIT_CHECK)
     except typer.Exit:
         raise
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - CLI boundary: one clean error line with the type
         fail(f"smoke: {type(e).__name__}: {e}")
     finally:
         if not keep:

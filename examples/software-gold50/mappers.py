@@ -54,8 +54,8 @@ def git_log(rec: Record) -> list[Candidate]:
     return out
 
 
-_HEAD = re.compile(r"^#\s+(ADR-\d+):\s*(.+)$", re.M)
-_STATUS = re.compile(r"^Status:\s*(\w+)", re.M | re.I)
+_HEAD = re.compile(r"^#\s+(ADR-\d+):\s*(.+)$", re.MULTILINE)
+_STATUS = re.compile(r"^Status:\s*(\w+)", re.MULTILINE | re.IGNORECASE)
 
 
 def adr_entity(uri: str, first_chunk: str):
@@ -72,7 +72,7 @@ def adr(rec: Record) -> list[Candidate]:
     if s:
         # the heading may be in another chunk: use the document entity from the source uri number
         key = None
-        mk = re.search(r"adr-0*(\d+)", rec.source_uri, re.I)
+        mk = re.search(r"adr-0*(\d+)", rec.source_uri, re.IGNORECASE)
         if mk:
             key = f"ADR-{int(mk.group(1))}"
         if key:

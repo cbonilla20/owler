@@ -81,7 +81,7 @@ def test_review_loop_accept_reject_merge_and_hard_rules(tmp_path):
     out = json.loads(run(app, base + ["review", "reject-all", "--kind", "quarantine", "--note", "not worth keeping", "--by", "carol"]).stdout)
     assert out["rejected"] >= 1
     assert run(app, base + ["review", "accept", "P-does-not-exist"]).exit_code == 1
-    assert not [p for p in json.loads(run(app, base + ["review", "list", "--kind", "quarantine"]).stdout)]
+    assert not list(json.loads(run(app, base + ["review", "list", "--kind", "quarantine"]).stdout))
 
 
 def test_mcp_review_tools_exist_only_when_enabled(tmp_path):

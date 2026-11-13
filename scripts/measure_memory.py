@@ -25,7 +25,7 @@ MB = 1024 * 1024
 
 def footprint_mb(pid: int) -> float | None:
     try:
-        out = subprocess.run(["footprint", "-p", str(pid)], capture_output=True, text=True, timeout=20).stdout
+        out = subprocess.run(["footprint", "-p", str(pid)], capture_output=True, text=True, check=False, timeout=20).stdout
     except (subprocess.TimeoutExpired, OSError):
         return None
     m = re.search(r"Footprint:\s+([\d.]+)\s+(KB|MB|GB)", out)
@@ -38,7 +38,7 @@ def descendants(pid: int) -> list[int]:
     out, todo = [], [pid]
     while todo:
         p = todo.pop()
-        kids = subprocess.run(["pgrep", "-P", str(p)], capture_output=True, text=True).stdout.split()
+        kids = subprocess.run(["pgrep", "-P", str(p)], capture_output=True, text=True, check=False).stdout.split()
         for k in map(int, kids):
             out.append(k)
             todo.append(k)
@@ -46,11 +46,11 @@ def descendants(pid: int) -> list[int]:
 
 
 def pids_matching(pattern: str) -> list[int]:
-    return [int(p) for p in subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True).stdout.split()]
+    return [int(p) for p in subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True, check=False).stdout.split()]
 
 
 def vm_mb() -> dict:
-    out = subprocess.run(["vm_stat"], capture_output=True, text=True).stdout
+    out = subprocess.run(["vm_stat"], capture_output=True, text=True, check=False).stdout
     page = int(re.search(r"page size of (\d+) bytes", out).group(1))
     val = lambda k: int(re.search(rf"{k}:\s+(\d+)", out).group(1)) * page / MB
     return {"wired": val("Pages wired down"), "compressed": val("Pages occupied by compressor"), "free": val("Pages free")}
@@ -87,7 +87,7 @@ def main() -> int:
         "server_footprint": stat(series["server"]),
         "command_largest_process_footprint": stat(series["command"]),
         "system_wired": stat(series["wired"]), "system_compressed": stat(series["compressed"]),
-        "total_ram_mb": int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout) // MB,
+        "total_ram_mb": int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, check=False).stdout) // MB,
     }
     print(json.dumps(res, indent=2))
     return 0 if proc.returncode == 0 else 1

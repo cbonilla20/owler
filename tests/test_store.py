@@ -7,14 +7,13 @@ import shutil
 from pathlib import Path
 
 import pytest
+from conftest import DOMAIN
 
 from owler import contradictions, dashboard, query
 from owler.config import Config
 from owler.engine import Engine
 from owler.mcp_server import build_server
 from owler.store import Store
-
-from conftest import DOMAIN
 
 READERS = ["store", "evidence", "query", "report", "evaluate", "contradictions", "dashboard", "mcp_server"]
 

@@ -6,10 +6,9 @@ from pathlib import Path
 
 import httpx
 
-from . import paths
+from . import paths, thresholds
 from .config import Config
 from .roles import auth_headers, find_models_file, is_loopback
-from . import thresholds
 from .schema import load_schema
 
 

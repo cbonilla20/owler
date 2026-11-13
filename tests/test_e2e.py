@@ -7,15 +7,16 @@ Tests that write take `golden_copy`; `home` is the shared store and stays read-o
 """
 
 import asyncio
-from collections import Counter
 import json
 import os
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
+from conftest import hermetic_cfg
 from typer.testing import CliRunner
 
 from owler import query
@@ -25,8 +26,6 @@ from owler.engine import Engine, Stats
 from owler.evaluate import evaluate
 from owler.models import Candidate, Ref
 from owler.sources import cas_path
-
-from conftest import hermetic_cfg
 
 ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = ROOT / "examples" / "software-gold50"   # reference dataset (AGENT.md)
@@ -106,8 +105,8 @@ def test_agent_cli_contract_and_parquet_roundtrip_and_tamper(home, tmp_path):
     assert run(app, base + ["sql", "drop table entity"]).exit_code == 1
     hit = json.loads(run(app, base + ["search", "storage"]).stdout)
     assert hit["results"], "search found nothing"
-    rows = json.loads(run(app, base + ["sql", "select e.canonical_key k from entity e join assertion a on a.subject=e.id "
-                                       "where e.canonical_key is not null limit 1"]).stdout)["rows"]
+    rows = json.loads(run(app, base + ["sql", ("select e.canonical_key k from entity e join assertion a on a.subject=e.id "
+                                               "where e.canonical_key is not null limit 1")]).stdout)["rows"]
     key = rows[0]["k"]
     ent = json.loads(run(app, base + ["entity", key]).stdout)
     assert ent["entity"]["key"] == key and ent["outgoing"], "entity view has no facts"
@@ -285,7 +284,7 @@ def test_cli_works_from_any_folder(tmp_path, monkeypatch):
     assert proj / "models.yaml" not in paths.models_candidates()
 
     env = {k: v for k, v in os.environ.items() if k not in ("OWLER_HOME", "OWLER_DOMAIN", "UNRELATED_SECRET")}
-    run = lambda cwd, *a: subprocess.run([sys.executable, "-m", "owler.cli", "--json", *a], cwd=cwd, env=env,
+    run = lambda cwd, *a: subprocess.run([sys.executable, "-m", "owler.cli", "--json", *a], cwd=cwd, env=env, check=False,
                                          capture_output=True, text=True, timeout=120)
     r = run(proj, "init", "--domain", str(DOMAIN), "--embed-provider", "hash", "--embed-dim", "256",
             "--decision-model", "none")
@@ -418,9 +417,9 @@ def test_discovery_mode_turns_misfits_into_schema_suggestions(home, tmp_path, go
         seen["system"], seen["schema"] = system, schema
         if "Search index" not in user:                     # the heading chunk states nothing
             return {"facts": []}
-        f = lambda sc, s, p, oc, o, q, rel="", sk="", ok="", m="factual": dict(
-            subject_class=sc, subject=s, predicate=p, object_class=oc, object=o, quote=q, modality=m,
-            relation=rel, subject_kind=sk, object_kind=ok)
+        f = lambda sc, s, p, oc, o, q, rel="", sk="", ok="", m="factual": {
+            "subject_class": sc, "subject": s, "predicate": p, "object_class": oc, "object": o, "quote": q, "modality": m,
+            "relation": rel, "subject_kind": sk, "object_kind": ok}
         return {"facts": [
             f("Component", "Search index", "other", "Component", "Storage layer",
               "The Search index is part of the Storage layer", rel="is part of"),
@@ -539,10 +538,10 @@ def test_quote_matching_ignores_markdown_emphasis_but_stores_source_text(tmp_pat
 def test_live_stack_doctor_and_full_run(tmp_path):
     """Validation stage only: real oMLX models + Sol on the GPU. Slow by nature (reasoning-free S1, ~4 min)."""
     env = {**os.environ}
-    doc = subprocess.run([sys.executable, "-m", "owler.cli", "--json", "doctor"], capture_output=True, text=True,
+    doc = subprocess.run([sys.executable, "-m", "owler.cli", "--json", "doctor"], capture_output=True, text=True, check=False,
                          cwd=ROOT, env=env, timeout=120)
     assert doc.returncode == 0, doc.stdout[-800:]
     out = subprocess.run([sys.executable, "-m", "owler.cli", "--json", "--home", str(tmp_path), "demo", "--live"],
-                         capture_output=True, text=True, cwd=ROOT, env=env, timeout=1500)
+                         capture_output=True, text=True, cwd=ROOT, env=env, timeout=1500, check=False)
     d = json.loads(out.stdout)
     assert d["eval"]["passed"], d["eval"]["threshold_failures"]

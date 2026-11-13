@@ -2,7 +2,7 @@
 
 from owler.config import Config
 from owler.engine import Engine
-from owler.schema import PredicateDef, Schema
+from owler.schema import PredicateDef
 
 SCHEMA = """version: t1
 extends: [core]

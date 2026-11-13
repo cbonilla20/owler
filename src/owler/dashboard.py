@@ -20,11 +20,10 @@ from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 
-from . import query
+from . import query, thresholds
 from . import report as rep
-from . import thresholds
-from .store import Store
 from .evidence import Verifier
+from .store import Store
 
 LIVE = "a.status='accepted' AND a.retracted_at IS NULL"
 _IDENT = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")
@@ -67,7 +66,7 @@ def build(eng: Store, checks: bool = True, limit: int = 2000) -> dict:
         chunk_src[r["id"]] = r["source_id"]
         try:
             chunk_sec[r["id"]] = json.loads(r["locator"]).get("slug")
-        except Exception:
+        except (ValueError, AttributeError):
             chunk_sec[r["id"]] = None
         if r["source_id"] in sources:
             sources[r["source_id"]]["chunks"] += 1
@@ -176,18 +175,18 @@ def build(eng: Store, checks: bool = True, limit: int = 2000) -> dict:
     if checks:
         try:
             gc = query.graph_check(eng, limit=limit, save=False)
-        except Exception as e:                                         # a broken shape must not hide the rest
+        except Exception as e:  # noqa: BLE001 - a broken check must not hide the rest of the page (decision 62)
             errors["graph_check"] = f"{type(e).__name__}: {e}"
         try:
             from . import contradictions
             con = contradictions.find(eng, limit=limit)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - a broken check must not hide the rest of the page (decision 62)
             errors["contradictions"] = f"{type(e).__name__}: {e}"
         try:
             cqs = query.run_cqs(eng)
             if cqs.get("error"):
                 cqs = None
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - a broken check must not hide the rest of the page (decision 62)
             errors["cqs"] = f"{type(e).__name__}: {e}"
 
     data = {
