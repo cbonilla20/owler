@@ -129,6 +129,25 @@ def reader() -> Engine:
     return engine(decision=False, read_only=True)
 
 
+DASHBOARD_HELP = ("After the write, refresh this dashboard page (same as `owler dashboard --if-needed --out PATH`). "
+                  "Env OWLER_DASHBOARD sets it for every writing command")
+DASHBOARD_OPT = typer.Option(None, "--dashboard", envvar="OWLER_DASHBOARD", help=DASHBOARD_HELP)
+
+
+def post_dashboard(eng: Engine, path: Path | None) -> None:
+    """Post-write hook (decision 63): rebuild the dashboard from the store the command just changed. Runs only after
+    the write succeeded, in the same process (no second DuckDB opener), and reads only. A dashboard error never fails
+    the write: it is reported on stderr."""
+    if path is None:
+        return
+    from . import dashboard as dash
+    try:
+        r = dash.write(eng, Path(path), if_needed=True)
+        print(f"dashboard: {r['written']}" + (" (unchanged)" if r["skipped"] else ""), file=sys.stderr)
+    except Exception as e:
+        print(f"warning: dashboard not refreshed: {type(e).__name__}: {e}", file=sys.stderr)
+
+
 @app.command()
 def init(domain: Path = typer.Option(..., "--domain"),
          embed_provider: str = typer.Option(None, help="Override the models profile: openai | hash"),
@@ -213,7 +232,8 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
            report_to: Path = typer.Option(None, "--report", help="Write an ingestion report (markdown) for these files"),
            discover: bool = typer.Option(False, help="First run on new material: let the extractor name relations and "
                                                      "kinds the schema lacks; they go to review as schema_gap and the "
-                                                     "report groups them into suggested schema additions")):
+                                                     "report groups them into suggested schema additions"),
+           dashboard_to: Path = DASHBOARD_OPT):
     """Ingest a file or directory under a frozen schema. Unknowns go to proposals, never to the schema."""
     eng = engine(live, replay_only, decision=not no_decision)
     files = sorted(p for p in path.glob(glob) if p.is_file()) if path.is_dir() else [path]
@@ -225,13 +245,15 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
         fail(f"{type(e).__name__}: {e}")
     warn_limits(results, eng.cfg)
     _ingest_report(eng, results, report_to)
+    post_dashboard(eng, dashboard_to)
     emit({"ingested": results, "llm_calls": eng.llm.calls, "llm_cache_hits": eng.llm.hits})
 
 
 @app.command("ingest-git")
 def ingest_git(repo: Path, kind: str = "git_log", live: bool = False, replay_only: bool = False,
                no_decision: bool = False, force: bool = False,
-               report_to: Path = typer.Option(None, "--report", help="Write an ingestion report (markdown) for this log")):
+               report_to: Path = typer.Option(None, "--report", help="Write an ingestion report (markdown) for this log"),
+               dashboard_to: Path = DASHBOARD_OPT):
     """Ingest a git repository's commit log."""
     eng = engine(live, replay_only, decision=not no_decision)
     try:
@@ -240,6 +262,7 @@ def ingest_git(repo: Path, kind: str = "git_log", live: bool = False, replay_onl
         fail(f"{type(e).__name__}: {e}")
     warn_limits([result], eng.cfg)
     _ingest_report(eng, [result], report_to)
+    post_dashboard(eng, dashboard_to)
     emit(result)
 
 
@@ -345,22 +368,21 @@ def dashboard(out: Path = typer.Option(None, "--out", help="HTML file to write (
                                        "current folder; never inside the store)"),
               checks: bool = typer.Option(True, "--checks/--no-checks",
                                           help="Run the full SHACL check, contradictions and CQs (slower on big stores)"),
+              if_needed: bool = typer.Option(False, "--if-needed",
+                                             help="Skip when OUT already shows this exact store state (for schedules "
+                                                  "and loops; the page carries a fingerprint of what it shows)"),
               open_browser: bool = typer.Option(False, "--open", help="Open the page in the default browser"),
               limit: int = typer.Option(2000, help="Refused candidates, violations and contradictions kept per list")):
     """One self-contained HTML page to check a built ontology (decision 62): schema map, entity graph with every
     fact's verified quote, refusals and proposals, SHACL, contradictions, CQs and computed insights. Read-only:
     opens the store read-only, saves no check result, needs no model server."""
     from . import dashboard as dash
-    eng = reader()
-    data = dash.build(eng, checks=checks, limit=limit)
     out = out or Path("owler-dashboard.html")
-    out.write_text(dash.to_html(data))
+    r = dash.write(reader(), out, checks=checks, limit=limit, if_needed=if_needed)
     if open_browser:
         import webbrowser
         webbrowser.open(out.resolve().as_uri())
-    emit({"written": str(out), "entities": len(data["entities"]), "facts": len(data["facts"]),
-          "insights": len(data["insights"]), "provenance_completeness": data["provenance"]["completeness"],
-          "errors": data["errors"]})
+    emit(r)
 
 
 @app.command()
@@ -590,7 +612,8 @@ def doctor():
 @app.command()
 def demo(offline: bool = typer.Option(False, help="Hash embeddings + recorded model answers only (no servers)"),
          live: bool = typer.Option(False, help="Ignore recorded model answers; call the models"),
-         no_decision: bool = typer.Option(False, help="Skip the categorizer")):
+         no_decision: bool = typer.Option(False, help="Skip the categorizer"),
+         dashboard_to: Path = DASHBOARD_OPT):
     """One command: build a fresh store from the example fixtures and show what it knows."""
     domain = default_domain()
     home = State.home / "demo"
@@ -624,6 +647,7 @@ def demo(offline: bool = typer.Option(False, help="Hash embeddings + recorded mo
                          (o["evidence"][0]["quote"][:60] if o["evidence"] else None)) for o in adr7.get("outgoing", [])]}
     except Exception as e:
         fail(f"demo: {type(e).__name__}: {e}", EXIT_DEP)
+    post_dashboard(eng, dashboard_to)
     if State.json:
         emit(out, EXIT_OK if res["passed"] else EXIT_CHECK)
     print(f"Built store at {home}/owler.db from {domain}/data\n")

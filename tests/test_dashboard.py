@@ -85,3 +85,34 @@ def test_dashboard_flags_a_quote_that_no_longer_verifies(home, tmp_path):
     assert d["provenance"]["completeness"] < 1.0
     bad = [i for i in d["insights"] if i["level"] == "bad"]
     assert bad and "no longer verifies" in bad[0]["title"]
+
+
+def _cli(home: Path, *args: str):
+    return CliRunner().invoke(app, ["--home", str(home), "--domain", str(DOMAIN), "--json", *args])
+
+
+def test_if_needed_skips_an_unchanged_store_and_rebuilds_after_a_change(home, tmp_path):
+    import shutil
+
+    from owler import dashboard
+
+    copy = tmp_path / "store"
+    shutil.copytree(home, copy)
+    out = tmp_path / "dash.html"
+    first = json.loads(_cli(copy, "dashboard", "--no-checks", "--out", str(out)).output)
+    assert first["skipped"] is False and dashboard.page_fingerprint(out) == first["fingerprint"]
+    before = _digest(copy)
+    again = json.loads(_cli(copy, "dashboard", "--no-checks", "--if-needed", "--out", str(out)).output)
+    assert again["skipped"] is True and _digest(copy) == before
+    other_mode = json.loads(_cli(copy, "dashboard", "--if-needed", "--out", str(out)).output)
+    assert other_mode["skipped"] is False                    # a page without checks is not the page with them
+
+    # post-write hook: a review decision refreshes the page; a refused one leaves it alone
+    fp = dashboard.page_fingerprint(out)
+    bad = _cli(copy, "review", "relabel", "Decision:NO-SUCH", "x", "--dashboard", str(out))
+    assert bad.exit_code != 0 and dashboard.page_fingerprint(out) == fp
+    r = _cli(copy, "review", "relabel", "Decision:ADR-7", "Storage choice", "--note", "t", "--dashboard", str(out))
+    assert r.exit_code == 0, r.output
+    assert dashboard.page_fingerprint(out) not in (None, fp)
+    assert "Storage choice" in out.read_text()
+    assert not list(copy.glob("*.html")) and not (copy / query.GRAPH_CHECK_FILE).exists()

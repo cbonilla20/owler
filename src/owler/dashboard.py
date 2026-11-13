@@ -18,6 +18,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from importlib import resources
+from pathlib import Path
 
 from . import query
 from . import report as rep
@@ -378,9 +379,60 @@ def insights(d: dict) -> list[dict]:
     return sorted(out, key=lambda x: order[x["level"]])
 
 
-def to_html(data: dict, title: str | None = None) -> str:
+def fingerprint(eng: Engine, checks: bool = True) -> str:
+    """Everything the page shows: the graph-check fingerprint (schema, shapes_extra.ttl, accepted reviews), every
+    write to assertions, proposals, sources and entities, cqs.yaml, the check mode and the page template. Equal
+    fingerprint, equal page; `--if-needed` skips the rebuild then."""
+    import hashlib
+
+    q = eng.conn.execute
+    rows = [q("SELECT count(*), max(recorded_at), max(retracted_at), count(*) FILTER (WHERE status='accepted') "
+              "FROM assertion").fetchone(),
+            q("SELECT count(*), max(created_at), max(decided_at), count(*) FILTER (WHERE status='pending') "
+              "FROM proposal").fetchone(),
+            q("SELECT count(*), max(ingested_at) FROM source").fetchone(),
+            q("SELECT count(*), max(created_at) FROM entity").fetchone(),
+            q("SELECT count(*) FROM alias").fetchone(),
+            q("SELECT count(*) FROM evidence").fetchone()]
+    cqs = eng.cfg.domain / "cqs.yaml"
+    tpl = resources.files("owler").joinpath("dashboard.html").read_text()
+    parts = [query.graph_fingerprint(eng), *(str(tuple(r)) for r in rows), cqs.read_text() if cqs.exists() else "",
+             str(checks), hashlib.sha256(tpl.encode()).hexdigest()]
+    return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:16]
+
+
+_FP = re.compile(r'<meta name="owler-fingerprint" content="([0-9a-f]+)">')
+
+
+def page_fingerprint(path: Path) -> str | None:
+    """The fingerprint stamped into a page this module wrote, or None."""
+    try:
+        with path.open(encoding="utf-8") as f:
+            m = _FP.search(f.read(4096))
+    except OSError:
+        return None
+    return m.group(1) if m else None
+
+
+def write(eng: Engine, out: Path, checks: bool = True, limit: int = 2000, if_needed: bool = False) -> dict:
+    """Build the page and write it to OUT (never into the store). With if_needed, skip when OUT already shows
+    this exact store state."""
+    fp = fingerprint(eng, checks)
+    if if_needed and page_fingerprint(out) == fp:
+        return {"written": str(out), "skipped": True, "fingerprint": fp}
+    data = build(eng, checks=checks, limit=limit)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + ".tmp")
+    tmp.write_text(to_html(data, fingerprint=fp), encoding="utf-8")
+    tmp.replace(out)                      # a browser reloading mid-write never sees half a page
+    return {"written": str(out), "skipped": False, "fingerprint": fp, "entities": len(data["entities"]),
+            "facts": len(data["facts"]), "insights": len(data["insights"]),
+            "provenance_completeness": data["provenance"]["completeness"], "errors": data["errors"]}
+
+
+def to_html(data: dict, title: str | None = None, fingerprint: str = "") -> str:
     tpl = resources.files("owler").joinpath("dashboard.html").read_text()
     blob = json.dumps(data, ensure_ascii=False, default=str).replace("</", "<\\/")
     t = title or f"Owler · {data['meta']['home']}"
     t = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    return tpl.replace("__TITLE__", t).replace("__DATA__", blob)
+    return (tpl.replace("__FINGERPRINT__", fingerprint).replace("__TITLE__", t).replace("__DATA__", blob))
