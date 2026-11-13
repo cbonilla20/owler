@@ -316,10 +316,23 @@ def _ingest_report(eng: Engine, results: list[dict], path: Path | None) -> None:
 
 
 @app.command("check-graph")
-def check_graph(limit: int = 200):
-    """Full-graph SHACL pass (gate shapes + required predicates). Exit 2 on any violation. Read-only."""
-    r = query.graph_check(reader(), limit)
+def check_graph(limit: int = 200,
+                if_needed: bool = typer.Option(False, "--if-needed",
+                                               help="Skip when no schema edit or accepted review happened since the "
+                                                    "last check (for schedules); the exit code repeats the last result")):
+    """Full-graph SHACL pass (gate shapes + required predicates). Exit 2 on any violation. Read-only on the store;
+    the result is saved next to it (graph-check.json) and shown by `owler stats`."""
+    r = query.graph_check(reader(), limit, if_needed)
     emit(r, EXIT_OK if r["conforms"] else EXIT_CHECK)
+
+
+@app.command()
+def contradictions(limit: int = 200):
+    """Facts another document denies, facts only a replaced document states, and one-value predicates with two
+    values, each with its quotes (decision 60). Exit 2 when any is found. Read-only."""
+    from . import contradictions as con
+    r = con.find(reader(), limit)
+    emit(r, EXIT_OK if not r["contradictions"] else EXIT_CHECK)
 
 
 @app.command()

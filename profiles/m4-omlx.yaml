@@ -64,6 +64,6 @@ engines:
 
 roles:
   s1_extractor: nemotron
-  s1_discoverer: qwen             # `ingest --discover` on new material: 9x the candidates of nemotron, no invented ids (decision 48)
+  s1_discoverer: nemotron        # `ingest --discover`; nemotron for now (2026-11-12), switch to a more capable model later (decision 48 measured qwen: 9x the candidates)
   embedder: gemma_embed
   categorizer: sol_mlx_http

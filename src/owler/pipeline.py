@@ -7,6 +7,7 @@ The expensive, stateful steps (entity resolution, SHACL delta gate, categorizer 
 
 from __future__ import annotations
 
+import re
 from typing import Protocol
 
 from .models import Candidate, Ref
@@ -37,6 +38,43 @@ class SelfLoopFilter:
             b = (cand.object.key or cand.object.label or "").strip().lower()
             if a and a == b and cand.subject.cls == cand.object.cls:
                 return "self_reference"
+        return None
+
+
+_SEP = re.compile(r"\s*(?:[,;|/+&\u2022\u00b7]|\s(?:and|or|y|e|o)\s)\s*", re.IGNORECASE)
+
+
+def _item(s: str) -> str:
+    s = re.sub(r"\([^)]*\)", " ", s)                         # "(note)"
+    s = re.sub(r"^[\s>*\-+#\d.)\[\]]*", "", s)                  # bullets, numbering, headings
+    return " ".join(s.replace("`", "").replace("*", "").replace("_", " ").replace('"', "").lower().split())
+
+
+def listed_items(quote: str) -> list[set[str]]:
+    """Per line of the quote, the items of the list it holds (the part after the last colon), normalised."""
+    out = []
+    for line in quote.splitlines():
+        tail = line.rsplit(":", 1)[-1] if ":" in line else line
+        items = {i for i in (_item(x) for x in _SEP.split(tail)) if i}
+        if len(items) > 1:
+            out.append(items)
+    return out
+
+
+class CoListedFilter:
+    """A relation between two names the quote only lists side by side is not stated (decision 58): "tools: a, b, c"
+    says nothing about how a and c relate. Refuses an S1 entity-to-entity fact when, on one line of its quote, both
+    names are whole items of the same list (separated by commas, slashes, pipes, `and`, `or` ...)."""
+
+    name = "co_listed"
+
+    def check(self, cand: Candidate, chunk_text: str) -> str | None:
+        if cand.origin != "s1" or not isinstance(cand.object, Ref) or not cand.quote:
+            return None
+        a = _item(cand.subject.label or cand.subject.key or "")
+        b = _item(cand.object.label or cand.object.key or "")
+        if a and b and any(a in items and b in items for items in listed_items(cand.quote)):
+            return "co_listed"
         return None
 
 

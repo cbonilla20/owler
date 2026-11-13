@@ -15,12 +15,32 @@ Names are the labels, never the node IDs. Every fact quotes the block line it co
 
 from __future__ import annotations
 
+import itertools
 import re
 from dataclasses import dataclass
 
-FENCE = re.compile(r"^(?P<fence>```|~~~)[ \t]*(?P<lang>[\w-]*)[^\n]*\n(?P<body>.*?)^(?P=fence)[ \t]*\r?$", re.M | re.S)
+FENCE = re.compile(r"^(?P<fence>```|~~~)[ \t]*(?P<lang>[\w-]*)[^\n]*\n(?P<body>.*?)^(?P=fence)[ \t]*\r?$", re.MULTILINE | re.DOTALL)
 _TREE = re.compile(r"[├└]──")
-_ARROW = re.compile(r"\s*(?:-->|==>|-\.->|-\.\s*\"[^\"]*\"\s*\.->|-->\|[^|]*\||==>\|[^|]*\||-\.->\|[^|]*\|)\s*")
+# An arrow, its style and its label: `-->`, `-.->`, `==>`, each with an optional `|label|`, or the inline forms
+# `-- label -->`, `-. label .->`, `== label ==>`.
+_ARROW = re.compile(r"""\s*(?:
+      -\.\s*(?P<dl>"[^"]*"|[^.>|]*?)\s*\.->              # -. label .->
+    | --\s+(?P<sl>"[^"]*"|[^->|][^>|]*?)\s+-->           # -- label -->
+    | ==\s+(?P<tl>"[^"]*"|[^=>|][^>|]*?)\s+==>           # == label ==>
+    | (?P<a>-->|==>|-\.->)(?:\|(?P<pl>[^|]*)\|)?        # --> / ==> / -.-> with optional |label|
+    )\s*""", re.VERBOSE)
+_STYLE = {"-->": "solid", "==>": "thick", "-.->": "dotted"}
+
+
+def _arrow(m: re.Match) -> tuple[str, str | None]:
+    """(style, label or None) of an arrow match."""
+    if m.group("a"):
+        style, label = _STYLE[m.group("a")], m.group("pl")
+    else:
+        style = "dotted" if m.group("dl") is not None else "thick" if m.group("tl") is not None else "solid"
+        label = m.group("dl") if m.group("dl") is not None else m.group("tl") if m.group("tl") is not None else m.group("sl")
+    label = (label or "").strip().strip('"').strip()
+    return style, label or None
 _NODE = re.compile(r"""^\s*([A-Za-z_][\w-]*)\s*(\[\[|\[\(|\[/|\[\\|\(\(|\(\[|\[|\(|\{\{|\{|>)(.*)$""")
 _CLOSE = {"[[": "]]", "[(": ")]", "[/": "/]", "[\\": "\\]", "((": "))", "([": "])", "[": "]", "(": ")",
           "{{": "}}", "{": "}", ">": "]"}
@@ -57,10 +77,11 @@ def hide(text: str) -> str:
     return "".join(chars)
 
 
-def facts(text: str) -> list[BlockFact]:
+def facts(text: str, arrows=None) -> list[BlockFact]:
+    """`arrows` (schema.ArrowsDef) says what each arrow states; None: every arrow is dependsOn."""
     out = []
     for kind, a, b in find_blocks(text):
-        out += (_mermaid if kind == "mermaid" else _tree)(text[a:b])
+        out += _mermaid(text[a:b], arrows) if kind == "mermaid" else _tree(text[a:b])
     return out
 
 
@@ -104,9 +125,9 @@ def _node(tok: str, labels: dict) -> str | None:
     return nid
 
 
-def _mermaid(body: str) -> list[BlockFact]:
+def _mermaid(body: str, arrows=None) -> list[BlockFact]:
     labels: dict[str, str] = {}
-    edges: list[tuple[str, str, str]] = []
+    edges: list[tuple[str, str, str, str, str | None]] = []     # (src, dst, line, style, label)
     member: dict[str, str] = {}             # node -> enclosing subgraph id
     stack: list[str] = []
     sub_labels: dict[str, str] = {}
@@ -126,15 +147,18 @@ def _mermaid(body: str) -> list[BlockFact]:
                 member.setdefault(sid, stack[-1])
             stack.append(sid)
             continue
-        parts = _ARROW.split(line)
-        if len(parts) > 1:                          # an edge line, maybe a chain with & groups
+        found = list(_ARROW.finditer(line))
+        if found:                                   # an edge line, maybe a chain with & groups
+            cuts = [0] + [x for m in found for x in (m.start(), m.end())] + [len(line)]
+            parts = [line[cuts[i]:cuts[i + 1]] for i in range(0, len(cuts), 2)]
             groups = [[n for n in (_node(t, labels) for t in p.split("&")) if n] for p in parts]
             for g in groups:
                 for n in g:
                     if stack:
                         member.setdefault(n, stack[-1])
-            for src, dst in zip(groups, groups[1:]):
-                edges += [(s, d, line) for s in src for d in dst]
+            for (src, dst), m in zip(itertools.pairwise(groups), found, strict=False):
+                style, label = _arrow(m)
+                edges += [(s, d, line, style, label) for s in src for d in dst]
             continue
         n = _node(line, labels)
         if n:
@@ -143,11 +167,17 @@ def _mermaid(body: str) -> list[BlockFact]:
                 member.setdefault(n, stack[-1])
 
     name = lambda i: _clean(sub_labels.get(i) or labels.get(i) or i)
-    in_edge = {x for s, d, _ in edges for x in (s, d)}
+    in_edge = {x for s, d, *_ in edges for x in (s, d)}
     out: list[BlockFact] = []
-    for s, d, q in edges:
-        if s != d and name(s) != name(d):
-            out.append(BlockFact(name(s), "dependsOn", name(d), q))
+    for s, d, q, style, label in edges:
+        if s == d or name(s) == name(d):
+            continue
+        rule = arrows.rule(label, style) if arrows is not None else None
+        pred = rule.predicate if rule else "dependsOn"
+        if pred == "none":
+            continue
+        a, b = (d, s) if rule and rule.reverse else (s, d)
+        out.append(BlockFact(name(a), pred, name(b), q))
     for n, sid in member.items():
         lab = labels.get(n, "")
         items = _items(lab)

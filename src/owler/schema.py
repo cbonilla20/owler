@@ -31,6 +31,14 @@ def ent_iri(entity_id: str) -> URIRef:
     return URIRef(ENT + entity_id)
 
 
+class MergeDef(BaseModel):
+    """How unkeyed names of a class are joined by embedding similarity (decision 55). Exact keys and normalised
+    aliases always join; this only governs the embedding step."""
+    embedding: bool = True              # false: never join or propose by embedding (only key / alias)
+    propose: float | None = None        # similarity for a merge proposal; None = the config value
+    auto: float | None = None           # similarity for an automatic join; None = the config value
+
+
 class ClassDef(BaseModel):
     description: str = ""
     parent: str | None = None
@@ -42,6 +50,7 @@ class ClassDef(BaseModel):
     required: list[str] = Field(default_factory=list)
     triage: dict | None = None          # {predicate, question, options{name: description}}
     same_as: list[str] = Field(default_factory=list)   # standard classes for the SPARQL view, e.g. prov:Agent
+    merge: MergeDef = Field(default_factory=MergeDef)
 
 
 class PredicateDef(BaseModel):
@@ -61,6 +70,38 @@ class PredicateDef(BaseModel):
         return [self.range] if isinstance(self.range, str) else list(self.range)
 
 
+class ArrowRule(BaseModel):
+    predicate: str                      # a predicate with Component in domain and range, or "none" (skip the arrow)
+    reverse: bool = False               # true: `A --> B` states `B <predicate> A` (e.g. "contains" -> partOf)
+
+
+class ArrowsDef(BaseModel):
+    """What a Mermaid arrow states (decision 57). First match wins: the arrow's label (case-insensitive, exact), then
+    its style (solid `-->`, dotted `-.->`, thick `==>`), then `default`."""
+    default: str | ArrowRule = "dependsOn"
+    styles: dict[typing.Literal["solid", "dotted", "thick"], str | ArrowRule] = Field(default_factory=dict)
+    labels: dict[str, str | ArrowRule] = Field(default_factory=dict)
+
+    @staticmethod
+    def _rule(r: str | ArrowRule) -> ArrowRule:
+        return r if isinstance(r, ArrowRule) else ArrowRule(predicate=r)
+
+    def rule(self, label: str | None, style: str) -> ArrowRule:
+        if label:
+            key = " ".join(label.lower().split())
+            for k, v in self.labels.items():
+                if " ".join(k.lower().split()) == key:
+                    return self._rule(v)
+        return self._rule(self.styles.get(style, self.default))
+
+    def rules(self) -> list[ArrowRule]:
+        return [self._rule(r) for r in (self.default, *self.styles.values(), *self.labels.values())]
+
+
+class BlocksDef(BaseModel):
+    arrows: ArrowsDef = Field(default_factory=ArrowsDef)
+
+
 class SourceDef(BaseModel):
     format: str                         # json | markdown | text | gitlog
     mapper: str | None = None           # function name in mappers.py
@@ -69,7 +110,11 @@ class SourceDef(BaseModel):
     s1: bool | list[str] = False
     # Parse Mermaid flowcharts and folder trees deterministically (S0) and hide them from S1 (decision 49).
     # Needs Component, partOf and dependsOn (extends: [core]).
-    blocks: bool = False
+    # `true` or {arrows: ...} to say what each arrow means (decision 57; default: every arrow is dependsOn).
+    blocks: bool | BlocksDef = False
+    # Parse the source as a changelog (Keep a Changelog headings and bullets) into Release facts (decision 56).
+    # Needs Release, releasedOn, follows and change (extends: [changelog]).
+    changelog: bool = False
     doc_entity: str | None = None       # function name returning the document's entity
 
 
@@ -98,6 +143,12 @@ class Schema(BaseModel):
             for r in d.required:
                 if r not in self.predicates:
                     errs.append(f"class {c}: required predicate {r} undefined")
+            m = d.merge
+            for name, v in (("propose", m.propose), ("auto", m.auto)):
+                if v is not None and not 0 < v <= 1:
+                    errs.append(f"class {c}: merge.{name} must be in (0, 1]")
+            if m.propose is not None and m.auto is not None and m.auto < m.propose:
+                errs.append(f"class {c}: merge.auto is below merge.propose")
             for v in d.same_as:
                 try:
                     vocab_iri(v)
@@ -106,6 +157,23 @@ class Schema(BaseModel):
         for k, s in self.sources.items():
             if s.blocks and not ({"partOf", "dependsOn"} <= set(self.predicates) and "Component" in self.classes):
                 errs.append(f"source {k}: blocks: true needs Component, partOf and dependsOn (add extends: [core])")
+            if isinstance(s.blocks, BlocksDef):
+                for r in s.blocks.arrows.rules():
+                    d = self.predicates.get(r.predicate)
+                    if r.predicate == "none":
+                        continue
+                    if d is None:
+                        errs.append(f"source {k}: arrow predicate {r.predicate} undefined")
+                    elif "Component" not in d.domains() or "Component" not in d.ranges():
+                        errs.append(f"source {k}: arrow predicate {r.predicate} must link Component to Component")
+            if s.changelog and not ({"releasedOn", "follows", "change"} <= set(self.predicates)
+                                    and "Release" in self.classes):
+                errs.append(f"source {k}: changelog: true needs Release, releasedOn, follows and change "
+                            "(add extends: [changelog])")
+            if s.changelog and s.format not in ("markdown", "text"):
+                errs.append(f"source {k}: changelog: true needs format markdown or text")
+            if s.changelog and "mentions" in self.predicates and "Release" not in self.predicates["mentions"].domains():
+                errs.append(f"source {k}: predicate mentions must have Release in its domain")
             if isinstance(s.s1, list):
                 for p in s.s1:
                     if p not in self.predicates:

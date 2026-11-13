@@ -28,3 +28,8 @@ predicates:
     domain: Concept
     range: Component
     s1: true
+  linksTo:
+    description: A diagram draws an arrow from the first component to the second; the diagram does not say what the arrow means (decision 57).
+    verb: '{s} is linked to {o}'
+    domain: Component
+    range: Component

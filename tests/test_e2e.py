@@ -248,6 +248,31 @@ def test_full_graph_check_finds_what_the_delta_gate_cannot(home, tmp_path):
     assert out.exit_code == 2 and json.loads(out.stdout)["violations"] == base["violations"] + 20
 
 
+def test_scheduled_graph_check_runs_only_after_reviews_or_schema_edits(home, tmp_path):
+    """Decision 59: check-graph saves its result and a fingerprint (schema, shapes_extra, accepted reviews);
+    `--if-needed` skips while the fingerprint is unchanged, so a schedule can call it often."""
+    copy = tmp_path / "store"
+    shutil.copytree(home, copy)
+    (copy / query.GRAPH_CHECK_FILE).unlink(missing_ok=True)
+    cli_args = ["--home", str(copy), "--domain", str(DOMAIN), "--json"]
+    eng = _open(copy)
+    assert query.stats(eng)["graph_check"] == {"checked": False, "stale": True}
+    first = query.graph_check(eng, if_needed=True)
+    assert "skipped" not in first and query.graph_check_state(eng)["stale"] is False
+    again = query.graph_check(eng, if_needed=True)
+    assert again["skipped"] and again["violations"] == first["violations"]
+    pid = eng.conn.execute("SELECT id FROM proposal WHERE status='pending' LIMIT 1").fetchone()["id"]
+    eng.conn.execute("UPDATE proposal SET status='accepted', decided_at=now() WHERE id=?", (pid,))   # a review
+    assert query.graph_check_state(eng)["stale"] is True
+    assert "skipped" not in query.graph_check(eng, if_needed=True)
+    eng.schema.classes["Component"].description += " (edited)"                                  # a schema edit
+    assert query.graph_check_state(eng)["stale"] is True
+    eng.close()
+    out = CliRunner().invoke(app, [*cli_args, "check-graph", "--if-needed"])  # the edit was in memory only
+    r = json.loads(out.stdout)
+    assert r["skipped"] and out.exit_code == (0 if r["conforms"] else 2)
+
+
 def test_cli_works_from_any_folder(tmp_path, monkeypatch):
     """The CLI does not depend on the Owler checkout or the current folder: the project you are in decides WHERE
     (store, domain), the user config decides HOW (key, models). Only OWLER_* keys are read from any .env."""

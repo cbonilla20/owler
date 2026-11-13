@@ -73,6 +73,34 @@ owler report --source ARCHITECTURE        # the same report later, for the whole
    (`sources.<kind>.s1: [partOf, dependsOn]`), so the extractor's prompt stays small.
 4. Re-ingest without `--discover`, or keep the refused candidates with `owler review correct`.
 
+### Structured parts are parsed, not guessed
+
+Some text has a grammar; a parser reads it exactly and the model never sees it. Per source in `schema.yaml`:
+
+```yaml
+extends: [core, changelog]
+classes:
+  Component:
+    merge: {embedding: false}        # optional: never join two names of this class by embedding (decision 55)
+sources:
+  doc:
+    format: markdown
+    s1: [dependsOn, partOf]
+    blocks:                          # Mermaid flowcharts and folder trees (decision 49); `true` = every arrow dependsOn
+      arrows:                        # what an arrow states (decision 57): label, then style, then default
+        default: linksTo             # core predicate: "the diagram draws an arrow", meaning not stated
+        styles: {dotted: none}       # solid | dotted | thick; none = skip the arrow
+        labels:
+          reads: dependsOn
+          contains: {predicate: partOf, reverse: true}
+  changelog:
+    format: markdown
+    changelog: true                  # Keep a Changelog -> Release, releasedOn, follows, change (decision 56)
+```
+
+Define `mentions` (domain `Release`, range your keyed classes, e.g. `[Issue, Decision]`) to link changelog entries
+to the issues and decisions they cite.
+
 ## Test it
 
 ```bash
@@ -90,6 +118,7 @@ uv run owler --home $H sparql 'SELECT ?k WHERE { ?d a o:Decision ; o:status "acc
 uv run owler --home $H sql "select predicate, origin, count(*) from assertion group by all"
 uv run owler --home $H evidence <assertion_id>   # re-verified against the stored source
 uv run owler --home $H cq                        # competency questions
+uv run owler --home $H contradictions            # denied facts, facts only a replaced document states, one-value conflicts
 uv run owler --home $H eval                      # precision/recall, categorizer AUC, provenance
 uv run owler --home $H proposals                 # quarantined candidates (what the gate refused, and why)
 uv run owler --home $H export --format parquet --out /tmp/snap     # portable snapshot incl. raw sources
@@ -163,3 +192,18 @@ uv run owler review reject <id> --note "why"
 uv run owler review reject-all --kind quarantine --reason low_support --note "categorizer was right"
 ```
 Agents get the same through MCP when started with `owler mcp --allow-review` (read-only otherwise).
+
+### Checking the whole graph after reviews
+
+The gate checks each fact with its neighbours at write time. A merge, a retraction or a tightened shape can still
+break a rule later (two titles, a missing required field). `owler check-graph` checks the whole store (exit 2 on
+violations) and saves its result next to the store; `owler stats` shows it under `graph_check`, with `stale: true`
+once a review was accepted or the schema or `shapes_extra.ttl` changed. `--if-needed` skips when nothing changed,
+so a schedule can call it often (decision 59):
+
+```
+# cron: every hour; the log shows the last result, exit 2 means violations to review
+0 * * * *  cd ~/some-project && owler --json check-graph --if-needed >> .owler/check-graph.log 2>&1
+```
+
+With launchd, run the same command from a `StartInterval` job; in CI, run it after the step that applies reviews.

@@ -40,6 +40,7 @@ For the review tools add `--allow-review` at the end (the store then opens read-
 | `owler_sparql(query_text, as_of?, limit?)` | SPARQL over the accepted graph (`o:`, `rdf:`, `rdfs:`, `xsd:`, `prov:`, `dcterms:`, `schema:` prefixes; facts are also `prov:Entity` linked to their quote and source); `SERVICE` is refused |
 | `owler_report(source?, examples?)` | ingestion report: accepted S1 facts with quote and file, refused candidates by reason with examples, hints (schema fit, paraphrased quotes, invented identifiers, low yield) |
 | `owler_check_graph(limit?)` | full-graph SHACL check: conflicts on one-value predicates, missing required predicates, shape breaks. Read-only |
+| `owler_contradictions(limit?)` | facts another document denies, facts only a replaced document states (with what the newer one says), one-value conflicts; quotes on both sides. Read-only |
 | `owler_competency()` | runs the domain's competency questions |
 | `owler_proposals(kind?, limit?)` | pending quarantine / merge / schema items |
 | `owler_schema()`, `owler_stats()` | classes and predicates; counts |

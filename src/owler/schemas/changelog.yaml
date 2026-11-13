@@ -1,0 +1,27 @@
+# Owler changelog schema (decision 56): releases and their changes, read by a parser from a changelog in the
+# Keep a Changelog layout. A domain uses it with `extends: [changelog]` and a source with `changelog: true`.
+# To link entries to issues or other keyed entities, define `mentions` in the domain with domain Release and the
+# keyed classes as range: the parser links every key of those classes an entry contains.
+version: "changelog-1"
+classes:
+  Release:
+    description: A released (or unreleased) version of a project, identified by its version number such as 1.2.0.
+    key_pattern: 'Unreleased|\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.\-+]+)?'
+    key_case: keep
+    merge:
+      embedding: false
+predicates:
+  releasedOn:
+    description: The date the release was published.
+    domain: Release
+    range: date
+    functional: true
+  follows:
+    description: The release comes right after the other one in the changelog.
+    domain: Release
+    range: Release
+    functional: true
+  change:
+    description: One changelog entry of the release, prefixed by its type (Added, Changed, Fixed, ...).
+    domain: Release
+    range: string

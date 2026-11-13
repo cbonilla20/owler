@@ -12,19 +12,25 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import blocks, changelog
 from .align import Resolver, norm_alias
 from .categorizer import CachingCategorizer, Categorizer, NullCategorizer, yes_prob
 from .config import Config
 from .db import connect, init_db
 from .embed import Embedder, make_embedder
 from .ids import new_id
-from . import blocks
 from .llm import LLM
 from .models import Candidate, Outcome, Record, Ref
-from .pipeline import ModalityFilter, Pipeline, QuoteGroundingFilter, SelfLoopFilter
+from .pipeline import (
+    CoListedFilter,
+    ModalityFilter,
+    Pipeline,
+    QuoteGroundingFilter,
+    SelfLoopFilter,
+)
 from .s1 import S1Extractor
 from .s2 import Gate
-from .schema import Schema, load_schema
+from .schema import BlocksDef, Schema, load_schema
 from .sources import store_source
 
 
@@ -100,7 +106,8 @@ class Engine:
         self._ctx_prefix = ""
         self._in_tx = False
         self._jsonl_pending: list[tuple[str, str, dict]] = []
-        self.pipeline = Pipeline([ModalityFilter(), SelfLoopFilter(), QuoteGroundingFilter(locate_quote, cfg.thresholds.s1_min_quote_len)])
+        self.pipeline = Pipeline([ModalityFilter(), SelfLoopFilter(),
+                                  QuoteGroundingFilter(locate_quote, cfg.thresholds.s1_min_quote_len), CoListedFilter()])
 
     def discoverer(self) -> S1Extractor:
         """Extractor for `ingest --discover`: the s1_discoverer role (a larger model finds categories better), or the
@@ -352,14 +359,16 @@ class Engine:
         # coreference context for the categorizer: "This decision ..." only makes sense with the document title
         head = next((ln.strip() for ln in chunks[0]["text"].splitlines() if ln.strip()), "") if chunks else ""
         self._ctx_prefix = f"Document: {head}\n\n" if (doc_ref and head) else ""
+        log_facts = self._changelog_candidates(data, chunks, stats) if spec.changelog else {}
         for ch in chunks:
             stats.c["chunks"] += 1
             rec = Record(kind, ch["text"], ch["ord"], uri,
                          data=json.loads(ch["text"]) if spec.format in ("json", "csv") else None)
             cands: list[Candidate] = list(mapper(rec)) if mapper else []
+            cands += log_facts.get(ch["id"], [])
             s1_text = ch["text"]
             if spec.blocks:
-                bf = blocks.facts(ch["text"])
+                bf = blocks.facts(ch["text"], spec.blocks.arrows if isinstance(spec.blocks, BlocksDef) else None)
                 cands += [Candidate(Ref("Component", label=f.subject), f.predicate, Ref("Component", label=f.object),
                                     quote=f.quote, origin="s0") for f in bf]
                 stats.c["block_facts"] += len(bf)
@@ -390,6 +399,28 @@ class Engine:
         self.conn.execute("UPDATE run SET stats=? WHERE id=?", (json.dumps(stats.as_dict()), run_id))
         return {"source_id": source_id, "run_id": run_id, "status": "resumed" if resumed else "ingested",
                 **stats.as_dict()}
+
+    def _changelog_candidates(self, data: bytes, chunks, stats: Stats) -> dict[str, list[Candidate]]:
+        """Changelog facts (decision 56) grouped by the chunk that holds each quote line."""
+        sc = self.schema
+        refs = {}
+        if "mentions" in sc.predicates:
+            refs = {c: sc.classes[c].key_pattern for c in sc.predicates["mentions"].ranges()
+                    if c in sc.classes and sc.classes[c].key_pattern}
+        spans = [(json.loads(ch["locator"]), ch["id"]) for ch in chunks]
+        out: dict[str, list[Candidate]] = {}
+        for f in changelog.facts(data.decode("utf-8"), refs):
+            cid = next((i for loc, i in spans if loc["type"] == "span" and loc["start"] <= f.pos
+                        and f.pos + len(f.quote) <= loc["end"]), None)
+            if cid is None:
+                stats.c["changelog_unplaced"] += 1
+                continue
+            rel = Ref("Release", key=f.release)
+            obj = (Ref("Release", key=f.value) if f.predicate == "follows"
+                   else Ref(f.cls, key=f.value) if f.predicate == "mentions" else f.value)
+            out.setdefault(cid, []).append(Candidate(rel, f.predicate, obj, quote=f.quote, origin="s0"))
+            stats.c["changelog_facts"] += 1
+        return out
 
     def _ingest_finished(self, source_id: str, uri: str, kind: str) -> bool:
         """True when an ingest run for this source wrote its stats (runs are only finished at the very end).

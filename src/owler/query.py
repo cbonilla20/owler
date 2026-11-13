@@ -29,6 +29,7 @@ def stats(eng: Engine) -> dict:
             "SELECT origin, count(*) FROM assertion WHERE status='accepted' GROUP BY origin")},
         "proposals_pending": q("SELECT count(*) FROM proposal WHERE status='pending'"),
         "schema_version": eng.schema.version,
+        "graph_check": graph_check_state(eng),
     }
 
 
@@ -394,7 +395,33 @@ def projection(eng: Engine, as_of: str | None = None) -> Graph:
     return g
 
 
-def graph_check(eng: Engine, limit: int = 200) -> dict:
+GRAPH_CHECK_FILE = "graph-check.json"
+
+
+def graph_fingerprint(eng: Engine) -> str:
+    """What a full-graph check depends on beyond ingest (decision 59): the schema as loaded (with what it extends),
+    shapes_extra.ttl, and every accepted review decision (merges, corrections, relabels, accepted quarantines; a
+    merge also retracts duplicates). Ingest is checked at write time by the delta gate, so it is not included."""
+    import hashlib
+
+    extra = eng.cfg.domain / "shapes_extra.ttl"
+    row = eng.conn.execute("SELECT count(*) AS n, max(decided_at) AS last FROM proposal WHERE status='accepted' "
+                           "AND namespace=?", (eng.cfg.namespace,)).fetchone()
+    parts = [eng.schema.model_dump_json(), extra.read_text() if extra.exists() else "", str(row["n"]), str(row["last"])]
+    return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:16]
+
+
+def graph_check_state(eng: Engine) -> dict:
+    """The last full-graph check of this store and whether something it depends on changed since."""
+    f = eng.cfg.home / GRAPH_CHECK_FILE
+    if not f.exists():
+        return {"checked": False, "stale": True}
+    last = json.loads(f.read_text())
+    return {"checked": True, "stale": last.get("fingerprint") != graph_fingerprint(eng),
+            **{k: last.get(k) for k in ("at", "conforms", "violations", "by_kind")}}
+
+
+def graph_check(eng: Engine, limit: int = 200, if_needed: bool = False) -> dict:
     """Full-graph SHACL pass: the gate shapes plus completeness (required predicates) over the whole live view.
 
     The ingest gate checks each candidate with its 1-hop neighbours only, so a few rules can still break later:
@@ -402,10 +429,17 @@ def graph_check(eng: Engine, limit: int = 200) -> dict:
     predicate empty, and a shape tightened in schema.yaml applies only to new writes. Run this after merges,
     reviews or schema edits, or on a schedule. It reads only; fixing is a review action.
     """
+    from datetime import UTC, datetime
+
     from pyshacl import validate
     from rdflib.namespace import SH
 
     from .schema import schema_graph, to_shacl
+
+    state = graph_check_state(eng)
+    if if_needed and not state["stale"]:
+        return {"skipped": True, "reason": "nothing changed since the last check", **state}
+    fingerprint = graph_fingerprint(eng)
 
     g = projection(eng) + schema_graph(eng.schema)
     shapes = to_shacl(eng.schema) + to_shacl(eng.schema, completeness=True)
@@ -432,7 +466,10 @@ def graph_check(eng: Engine, limit: int = 200) -> dict:
     by_kind = {}
     for v in out:
         by_kind[v["kind"]] = by_kind.get(v["kind"], 0) + 1
-    return {"conforms": bool(conforms) and not out, "violations": len(out), "by_kind": by_kind, "results": out[:limit]}
+    res = {"conforms": bool(conforms) and not out, "violations": len(out), "by_kind": by_kind}
+    (eng.cfg.home / GRAPH_CHECK_FILE).write_text(json.dumps(
+        {"fingerprint": fingerprint, "at": datetime.now(UTC).isoformat(timespec="seconds"), **res}))
+    return {**res, "results": out[:limit]}
 
 
 def sparql(eng: Engine, query: str, as_of: str | None = None, limit: int = 200) -> dict:

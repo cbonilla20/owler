@@ -71,6 +71,14 @@ def build_server(eng: Engine, allow_review: bool = False) -> FastMCP:
     def owler_check_graph(limit: int = 100) -> dict:
         return query.graph_check(eng, limit)
 
+    @mcp.tool(name="owler_contradictions", description="Facts another document explicitly denies, facts stated only "
+                                                       "by a document a newer one replaces (with what the newer one "
+                                                       "says), and one-value predicates with two values. Each with "
+                                                       "its quotes. Read-only; a reviewer decides.")
+    def owler_contradictions(limit: int = 50) -> dict:
+        from . import contradictions
+        return contradictions.find(eng, limit)
+
     @mcp.tool(name="owler_sparql", description="Read-only SPARQL over the accepted graph. Prefixes o:, rdf:, rdfs:, xsd:, prov:, "
                                                "dcterms:, schema: are bound. Entities have o:key (= dcterms:identifier) "
                                                "and rdfs:label. Each fact is also an rdf:Statement / prov:Entity that "
