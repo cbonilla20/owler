@@ -10,7 +10,7 @@ Three extraction stages feed one gate and one store:
 3. **Filter chain** (`pipeline.py`: modality, self-loop, quote grounding) -> alignment / entity resolution -> **S2 gate** (structural + SHACL on the 1-hop delta)
 4. **Store** - one DuckDB file plus content-addressed sources; Parquet snapshots for export/import; an `rdflib` view for SPARQL
 
-The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single source of truth; SHACL is compiled from it), `mappers.py`, optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. Two software domains share one schema: **`examples/software-gold50/` is the default for demo, smoke, tests and evaluation** (54 issues, 20 ADRs, 63 S1 / 324 S0 gold facts, negatives, 25 CQs); `examples/software/` is the original small fixture set. Domain precedence: `--domain` > domain saved by `owler init` > `OWLER_DOMAIN` > `examples/software-gold50`.
+The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single source of truth; SHACL is compiled from it), `mappers.py`, optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. **`examples/software-gold50/` is the reference domain for demo, smoke, tests and evaluation** (54 issues, 20 ADRs, 63 S1 / 324 S0 gold facts, negatives, 25 CQs). Tests share one golden store built from it (`tests/conftest.py`). Domain precedence: `--domain` > domain saved by `owler init` > `OWLER_DOMAIN` > `examples/software-gold50`.
 
 ## Tech Stack
 - **Python 3.12 + uv** - core, behind small typed interfaces

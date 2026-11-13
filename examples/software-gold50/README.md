@@ -1,26 +1,27 @@
 # software-gold50: a larger gold set for the software domain
 
-This is the same fictional project as `examples/software/`, with more data. It is a drop-in domain directory:
-`schema.yaml` and `mappers.py` are byte-for-byte copies of `examples/software/`, so the engine runs on it unchanged.
-It exists because the original gold set is too small to trust (see `docs/open-decisions.md`, D-4 and D-10). That set
-has 8 S1 gold facts in the README table, 19 CQs, and 5 vs 8 categorizer samples.
+The default domain for demo, smoke, tests and evaluation. It grew out of an original, smaller fixture set of the
+same fictional project (`examples/software/`: 8 S1 gold facts, 19 CQs, 5 vs 8 categorizer samples), too small to
+trust (see `docs/archive/open-decisions-first-draft.md`, D-4 and D-10). That set was removed on 2026-11-13 (review
+2026-11-13, T5; it is in git history): its issues #1-#26, commits and ADRs live on here unchanged.
 
 ## What is in it
 
 | File | Content |
 |---|---|
-| `schema.yaml`, `mappers.py` | copied unchanged from `examples/software/` |
+| `schema.yaml`, `mappers.py` | the software schema (extends `core`, decision 45) and its S0 mappers |
 | `data/issues.json` | 70 tracker records: **54 issues** + 16 pull requests. #1-#26 are the original fixtures (unchanged); #27-#70 are new |
 | `data/git_log.txt` | **27 commits** (13 original + 14 new), `\x1e`/`\x1f` format as `ingest-git` writes it |
 | `data/adr/*.md` | **20 ADRs**: the 9 originals (ADR-3, 7-14, unchanged) + 11 new (ADR-15 to ADR-25) |
 | `gold.yaml` | gold facts in the format `evaluate.py` reads (`s0`, `s1`, `triage`, `thresholds`) |
 | `s1_evidence.yaml` | the verbatim quote, source ADR and an explicit/implicit flag for every S1 gold fact |
 | `negatives.yaml` | statements that look like facts but must NOT be accepted (format is described in the file header) |
-| `cqs.yaml` | 25 competency questions, same format as `examples/software/cqs.yaml` |
+| `cqs.yaml` | 25 competency questions (format read by `query.run_cqs`) |
 | `check_gold.py` | offline consistency checks, and an audit of a store built live from this domain |
 
-There is deliberately **no `s1_cache.jsonl`**. Offline replay (`demo --offline`, `smoke`) needs one, and it can only
-come from a live run (see below).
+`s1_cache.jsonl` holds recorded model answers and `recorded-with.yaml` the profile they were recorded with. They make
+`pytest`, `smoke` and `demo --offline` run with no server. Any change to `schema.yaml`, the prompt or the model makes
+them miss: re-record from a live run (see below and AGENT.md).
 
 ### What the new data covers
 - **Issues**: bugs, features and questions. Some are terse one-liners (#38 "crash", #61, #68, #69 with an empty body).
@@ -96,9 +97,8 @@ cq21-cq24 failed, so the CQs do detect leaked negatives.
 
 ## Run it live (only when the model server is free)
 
-The repo's `.env` sets `OWLER_DOMAIN=examples/software`. The global `--domain` option reads that env var, and it
-**overrides the domain saved by `init`**. Pass `--domain examples/software-gold50` on every command. If you do not,
-`eval` and `cq` silently use the original domain's gold and CQs.
+This domain is the fallback when no `--domain`, saved domain or `OWLER_DOMAIN` is set, and `.env.example` sets it.
+The commands below still pass `--domain` so they work with any `.env`.
 
 ```bash
 D=examples/software-gold50
@@ -122,8 +122,7 @@ A replay only works for the model that was recorded (decision 25). Recording wit
 `OWLER_LLM_MODEL=...` on both runs.
 
 ## Known gaps
-- **The issues are not S1 sources.** In `schema.yaml` only `adr` has `s1: true`, and the schema was copied
-  unchanged. So the hypothetical and negated prose in issue bodies (#57, #35, #50) is never extracted. It only tests
+- **The issues are not S1 sources.** In `schema.yaml` only `adr` has an `s1` predicate list. So the hypothetical and negated prose in issue bodies (#57, #35, #50) is never extracted. It only tests
   triage robustness. To test the modality filter on issues, the schema would need a change, which is out of scope.
 - **Known S0 false positive.** `mappers.py` `CLOSING` has no negation check, so "This does not fix #31" (PR#32)
   becomes `PR#32 fixes #31`. This is listed in `negatives.yaml` with `mapper_emits: true`. No CQ depends on it.

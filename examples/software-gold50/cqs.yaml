@@ -1,4 +1,4 @@
-# Competency questions for examples/software-gold50 (format: examples/software/cqs.yaml; read by query.run_cqs).
+# Competency questions for examples/software-gold50 (read by query.run_cqs).
 # Component names are matched case-insensitively (LCASE) because the stored label is whatever surface form
 # the extractor wrote first; keys (#n, PR#n, ADR-n, @handle) are canonical and matched exactly.
 - id: cq01
