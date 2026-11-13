@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root {
+  --ink: #0F172A; --paper: #F8FAFC; --card: #FFFFFF; --muted: #64748B; --line: #E2E8F0; --soft: #F1F5F9;
+  --cyan: #06B6D4; --cyan-ink: #0E7490; --amber: #F59E0B;
+  --o-s0: #6366F1; --o-s1: #0891B2; --o-review: #D97706;          /* origin series (validated, light) */
+  --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b;
+  --r: 10px; --shadow: 0 10px 15px -3px rgba(0,0,0,.08), 0 4px 6px -4px rgba(0,0,0,.06);
+  --sans: Inter, "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Fira Code", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.45 var(--sans); }
+a { color: var(--cyan-ink); cursor: pointer; text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+header { background: var(--ink); color: var(--paper); padding: 14px 24px 0; position: sticky; top: 0; z-index: 20; }
+header .top { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+header h1 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -.01em; }
+header h1 span { color: var(--cyan); }
+header .meta { color: #94A3B8; font-size: 12px; font-family: var(--mono); }
+nav { display: flex; gap: 2px; margin-top: 10px; overflow-x: auto; }
+nav button { background: none; border: 0; color: #CBD5E1; font: 600 13px var(--sans); padding: 9px 14px;
+  border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap; }
+nav button:hover { color: #fff; }
+nav button.on { color: #fff; border-bottom-color: var(--cyan); }
+nav button .n { font-family: var(--mono); font-weight: 400; color: #94A3B8; margin-left: 4px; font-size: 11px; }
+main { padding: 20px 24px 60px; max-width: 1500px; margin: 0 auto; }
+section.tab { display: none; }
+section.tab.on { display: block; }
+h2 { font-size: 17px; font-weight: 800; margin: 26px 0 10px; }
+h2:first-child { margin-top: 0; }
+h3 { font-size: 14px; font-weight: 700; margin: 18px 0 8px; }
+.sub { color: var(--muted); font-size: 13px; margin: -4px 0 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 16px; }
+.grid { display: grid; gap: 14px; }
+.kpis { grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); }
+.kpi { padding: 12px 14px; }
+.kpi .v { font: 700 24px var(--mono); letter-spacing: -.02em; }
+.kpi .l { color: var(--muted); font-size: 12px; font-weight: 500; }
+.kpi .d { color: var(--muted); font-size: 11.5px; font-family: var(--mono); margin-top: 2px; }
+.two { grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); }
+.status { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-size: 12px; padding: 2px 8px;
+  border-radius: 999px; border: 1px solid; white-space: nowrap; }
+.status .i { font-family: var(--mono); font-weight: 700; }
+.st-good { color: #087a08; border-color: #b6e3b6; background: #effaef; }
+.st-warn { color: #8a5a00; border-color: #f7d98c; background: #fff8e6; }
+.st-bad { color: #a32828; border-color: #f0b8b8; background: #fdf0f0; }
+.st-info { color: #334155; border-color: #CBD5E1; background: #F8FAFC; }
+.insight { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
+.insight:first-child { border-top: 0; }
+.insight b { display: block; }
+.insight p { margin: 3px 0 0; color: #334155; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; background: var(--soft); border: 1px solid var(--line);
+  border-radius: 999px; padding: 1px 8px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.chip:hover { border-color: var(--cyan); }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 6px 8px; border-bottom: 2px solid var(--line);
+  white-space: nowrap; position: sticky; top: 0; background: var(--card); }
+td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:hover td { background: #F8FAFC; }
+td.num, th.num { text-align: right; font-family: var(--mono); font-size: 12.5px; }
+.scroll { max-height: 560px; overflow: auto; }
+.quote { font-family: var(--mono); font-size: 12px; background: var(--soft); border-left: 3px solid var(--cyan);
+  padding: 6px 9px; border-radius: 0 6px 6px 0; white-space: pre-wrap; word-break: break-word; margin: 4px 0; color: #1E293B; }
+.quote.bad { border-left-color: var(--critical); }
+.ok { color: #087a08; font-weight: 700; } .nok { color: var(--critical); font-weight: 700; }
+.badge { font: 600 11px var(--mono); padding: 1px 6px; border-radius: 4px; color: #fff; }
+.b-s0 { background: var(--o-s0); } .b-s1 { background: var(--o-s1); } .b-review { background: var(--o-review); }
+.b-other { background: var(--muted); }
+.muted { color: var(--muted); } .small { font-size: 12px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+input[type=search], select { font: 13px var(--sans); padding: 6px 9px; border: 1px solid #CBD5E1; border-radius: 8px; background: #fff; color: var(--ink); }
+input[type=search]:focus, select:focus { outline: 2px solid var(--cyan); outline-offset: 0; border-color: var(--cyan); }
+button.btn { font: 600 12.5px var(--sans); padding: 6px 11px; border-radius: 8px; border: 1px solid #CBD5E1; background: #fff; cursor: pointer; color: var(--ink); }
+button.btn:hover { border-color: var(--cyan); }
+label.tg { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; user-select: none; }
+/* graph */
+#gwrap { display: grid; grid-template-columns: 250px 1fr 400px; gap: 12px; height: calc(100vh - 140px); min-height: 520px; }
+#gside, #gpanel { overflow: auto; }
+#gside h3 { margin: 4px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+#gside .row { display: flex; align-items: center; gap: 7px; padding: 2px 0; font-size: 12.5px; }
+#gside .row .c { margin-left: auto; font-family: var(--mono); color: var(--muted); font-size: 11.5px; }
+#gcanvas-wrap { position: relative; padding: 0; overflow: hidden; }
+#gcanvas { width: 100%; height: 100%; display: block; cursor: grab; }
+#gcanvas.drag { cursor: grabbing; }
+#ghud { position: absolute; left: 10px; bottom: 8px; font: 11.5px var(--mono); color: var(--muted); pointer-events: none; }
+#gtools { position: absolute; right: 10px; top: 10px; display: flex; gap: 6px; }
+#gpanel h3 { margin: 0 0 4px; font-size: 16px; }
+.fact { padding: 8px 0; border-top: 1px solid var(--line); }
+.fact .h { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.fact .p { font-family: var(--mono); font-weight: 600; color: var(--cyan-ink); font-size: 12.5px; }
+.src { font-size: 11.5px; color: var(--muted); font-family: var(--mono); }
+details { border-top: 1px solid var(--line); padding: 8px 0; }
+details summary { cursor: pointer; font-weight: 600; }
+#tip { position: fixed; pointer-events: none; z-index: 50; background: var(--ink); color: var(--paper); font-size: 12px;
+  padding: 6px 9px; border-radius: 8px; max-width: 360px; box-shadow: var(--shadow); display: none; white-space: pre-line; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: #334155; margin-bottom: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.sw { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+svg text { font-family: var(--sans); }
+.side { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.empty { color: var(--muted); font-style: italic; padding: 10px 0; }
+@media (max-width: 1100px) { #gwrap { grid-template-columns: 1fr; height: auto; } #gcanvas-wrap { height: 70vh; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>Owler <span>·</span> ontology dashboard</h1><div class="meta" id="hmeta"></div></div>
+  <nav id="nav"></nav>
+</header>
+<main>
+  <section class="tab" id="t-overview"></section>
+  <section class="tab" id="t-graph">
+    <div id="gwrap">
+      <div id="gside" class="card"></div>
+      <div id="gcanvas-wrap" class="card"><canvas id="gcanvas"></canvas>
+        <div id="gtools"><button class="btn" id="gfit" title="Fit the graph to the view">Fit</button>
+          <button class="btn" id="gshake" title="Run the layout again">Re-layout</button></div>
+        <div id="ghud"></div></div>
+      <div id="gpanel" class="card"></div>
+    </div>
+  </section>
+  <section class="tab" id="t-schema"></section>
+  <section class="tab" id="t-facts"></section>
+  <section class="tab" id="t-sources"></section>
+  <section class="tab" id="t-refused"></section>
+  <section class="tab" id="t-checks"></section>
+</main>
+<div id="tip"></div>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const fmt = n => (n ?? 0).toLocaleString("en-US");
+const pct = x => (x * 100).toFixed(x === 1 ? 0 : 1) + "%";
+
+// ---------- indexes
+const E = new Map(D.entities.map(e => [e.id, e]));
+const SRC = new Map(D.sources.map(s => [s.id, s]));
+const F = new Map(D.facts.map(f => [f.id, f]));
+const OUT = new Map(), IN = new Map();
+for (const f of D.facts) {
+  (OUT.get(f.s) || OUT.set(f.s, []).get(f.s)).push(f);
+  if (f.ent) (IN.get(f.o) || IN.set(f.o, []).get(f.o)).push(f);
+}
+// categorical slots (validated reference order); classes keep their schema order, never re-colored by a filter
+const SLOTS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
+const OTHER = "#94A3B8";
+const CLS_COLOR = {};
+D.classes.filter(c => c.entities).forEach((c, i) => CLS_COLOR[c.name] = i < SLOTS.length ? SLOTS[i] : OTHER);
+D.classes.filter(c => !c.entities).forEach(c => CLS_COLOR[c.name] = OTHER);
+const ccol = c => CLS_COLOR[c] || OTHER;
+const ORIGINS = ["s0", "s1", "review"];
+const OCOL = {s0: "#6366F1", s1: "#0891B2", review: "#D97706"};
+const ONAME = {s0: "S0 mapper", s1: "S1 model", review: "review"};
+const ename = id => { const e = E.get(id); return e ? (e.key || e.label) : id; };
+const elink = id => { const e = E.get(id);
+  return e ? `<a data-ent="${esc(id)}"><span class="dot" style="background:${ccol(e.cls)}"></span> ${esc(e.key || e.label)}</a>`
+           : `<span class="muted">${esc(id)}</span>`; };
+const obadge = o => `<span class="badge b-${ORIGINS.includes(o) ? o : "other"}">${esc(o)}</span>`;
+const LV = {good: ["✓", "good", "st-good"], warn: ["!", "warning", "st-warn"], bad: ["✕", "problem", "st-bad"], info: ["i", "note", "st-info"]};
+const status = (lv, text) => { const [i, l, c] = LV[lv]; return `<span class="status ${c}"><span class="i">${i}</span>${esc(text || l)}</span>`; };
+
+// ---------- tooltip: any element with data-tip
+const tip = $("#tip");
+document.addEventListener("mousemove", ev => {
+  const t = ev.target.closest && ev.target.closest("[data-tip]");
+  if (!t) { if (!tip.dataset.canvas) tip.style.display = "none"; return; }
+  showTip(t.getAttribute("data-tip"), ev.clientX, ev.clientY);
+});
+function showTip(text, x, y) {
+  tip.textContent = text; tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(x + 14, innerWidth - w - 8) + "px"; tip.style.top = Math.min(y + 14, innerHeight - h - 8) + "px";
+}
+document.addEventListener("click", ev => {
+  const a = ev.target.closest && ev.target.closest("[data-ent]");
+  if (a) { ev.preventDefault(); openEntity(a.getAttribute("data-ent")); return; }
+  const t = ev.target.closest && ev.target.closest("[data-tab]");
+  if (t) { ev.preventDefault(); show(t.getAttribute("data-tab")); }
+  const fsrc = ev.target.closest && ev.target.closest("[data-src]");
+  if (fsrc) { ev.preventDefault(); factFilter.src = fsrc.getAttribute("data-src"); show("facts"); renderFacts(); }
+});
+
+// ---------- header + nav
+const cqs = D.cqs, gc = D.graph_check, con = D.contradictions;
+$("#hmeta").textContent = `${D.meta.home} · domain ${D.meta.domain.split("/").slice(-2).join("/")} · schema v${D.meta.schema_version} · ${D.meta.generated_at.replace("T", " ")} UTC · read-only`;
+const TABS = [["overview", "Overview", ""], ["graph", "Graph", D.entities.length], ["schema", "Schema", D.classes.length + D.predicates.length],
+  ["facts", "Facts", D.facts.length], ["sources", "Sources", D.sources.length], ["refused", "Refused & proposals", D.refused_total + D.merges.length],
+  ["checks", "Checks", (gc ? gc.violations : 0) + (con ? con.contradictions : 0) + (cqs ? cqs.total - cqs.passed : 0)]];
+$("#nav").innerHTML = TABS.map(([id, l, n]) => `<button id="nb-${id}" onclick="show('${id}')">${l}${n !== "" ? `<span class="n">${n}</span>` : ""}</button>`).join("");
+let graphStarted = false;
+function show(id) {
+  document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("on", s.id === "t-" + id));
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.id === "nb-" + id));
+  if (location.hash.slice(1).split("=")[0] !== id) history.replaceState(null, "", "#" + id);
+  if (id === "graph") { if (!graphStarted) { graphStarted = true; G.init(); } else G.resize(); }
+  window.scrollTo(0, 0);
+}
+
+// ---------- small SVG charts
+function hbars(rows, {width = 460, unit = "", stack = null, colorOf = null, label = r => r.label, onclick = null} = {}) {
+  // rows: {label, value} or {label, parts: {key: n}} when stack = [keys]
+  if (!rows.length) return `<div class="empty">Nothing to show.</div>`;
+  const lw = 150, bh = 16, gap = 8, vw = 46, W = width, plot = W - lw - vw;
+  const total = r => stack ? stack.reduce((a, k) => a + (r.parts[k] || 0), 0) : r.value;
+  const max = Math.max(1, ...rows.map(total));
+  let y = 0, out = "";
+  for (const r of rows) {
+    let x = lw, segs = "";
+    const parts = stack ? stack.map(k => [k, r.parts[k] || 0]).filter(p => p[1]) : [[null, r.value]];
+    parts.forEach(([k, v], i) => {
+      const w = Math.max(v ? 2 : 0, v / max * plot - (i < parts.length - 1 ? 2 : 0));
+      const col = k ? OCOL[k] : (colorOf ? colorOf(r) : "#0891B2");
+      const last = i === parts.length - 1;
+      segs += `<rect x="${x}" y="${y}" width="${w}" height="${bh}" rx="${last ? 4 : 0}" fill="${col}" data-tip="${esc(label(r))}${k ? " · " + ONAME[k] : ""}: ${fmt(v)}${unit}"/>`;
+      if (!last) segs += ""; x += w + 2;
+    });
+    const name = label(r);
+    out += `<g ${onclick ? `style="cursor:pointer" onclick="${onclick(r)}"` : ""}><text x="${lw - 8}" y="${y + bh - 4}" text-anchor="end" font-size="12" fill="#334155">${esc(name.length > 22 ? name.slice(0, 21) + "…" : name)}</text>${segs}
+      <text x="${x + 4}" y="${y + bh - 4}" font-size="11.5" fill="#64748B" style="font-family:var(--mono)">${fmt(total(r))}</text>
+      <rect x="0" y="${y - gap / 2}" width="${W}" height="${bh + gap}" fill="transparent" data-tip="${esc(name)}: ${fmt(total(r))}${unit}${stack ? "\n" + stack.map(k => `${ONAME[k]}: ${fmt(r.parts[k] || 0)}`).join("\n") : ""}"/></g>`;
+    y += bh + gap;
+  }
+  return `<svg viewBox="0 0 ${W} ${y}" width="100%" style="max-width:${W}px">${out}</svg>`;
+}
+function histogram(values, {color, threshold, title, width = 460, height = 110, bins = 20}) {
+  const counts = Array(bins).fill(0);
+  values.forEach(v => counts[Math.min(bins - 1, Math.max(0, Math.floor(v * bins)))]++);
+  const max = Math.max(1, ...counts), pl = 30, pb = 18, W = width, H = height, bw = (W - pl) / bins;
+  let s = `<line x1="${pl}" x2="${W}" y1="${H - pb}" y2="${H - pb}" stroke="#CBD5E1"/>`;
+  counts.forEach((c, i) => { if (!c) return; const h = c / max * (H - pb - 14);
+    s += `<rect x="${pl + i * bw + 1}" y="${H - pb - h}" width="${bw - 2}" height="${h}" rx="3" fill="${color}" data-tip="${title}\nP(yes) ${(i / bins).toFixed(2)}–${((i + 1) / bins).toFixed(2)}: ${c}"/>`; });
+  for (const t of [0, .25, .5, .75, 1]) s += `<text x="${pl + t * (W - pl)}" y="${H - 4}" font-size="10.5" fill="#64748B" text-anchor="middle">${t}</text>`;
+  s += `<text x="${pl - 6}" y="12" font-size="10.5" fill="#64748B" text-anchor="end">${max}</text>`;
+  if (threshold != null) { const x = pl + threshold * (W - pl);
+    s += `<line x1="${x}" x2="${x}" y1="4" y2="${H - pb}" stroke="#0F172A" stroke-dasharray="3 3"/><text x="${x + 4}" y="12" font-size="10.5" fill="#0F172A">support_min ${threshold}</text>`; }
+  return `<div class="small" style="font-weight:600">${esc(title)} <span class="muted">(${values.length})</span></div><svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px">${s}</svg>`;
+}
+
+// ---------- evidence and fact rendering
+function evHTML(ev) {
+  if (!ev.length) return `<div class="nok small">✕ no evidence</div>`;
+  return ev.map(e => { const s = SRC.get(e.src);
+    return `<div class="quote ${e.ok ? "" : "bad"}">${esc(e.q)}</div>
+      <div class="src">${e.ok ? `<span class="ok" title="Quote re-read from the source blob and matched at its anchor">✓ verified</span>` : `<span class="nok">✕ not verified</span>`}
+      · <a data-src="${esc(e.src)}" title="Facts from this source">${esc(s ? s.name : e.src)}</a>${e.sec ? " § " + esc(e.sec) : ""}</div>`; }).join("");
+}
+function factHTML(f, from) {
+  const obj = f.ent ? elink(f.o) : `<span class="mono">${esc(f.o)}</span>`;
+  const head = from === f.s ? `<span class="p">${esc(f.p)}</span> → ${obj}`
+             : from && from === f.o ? `${elink(f.s)} <span class="p">${esc(f.p)}</span> → <i>this</i>`
+             : `${elink(f.s)} <span class="p">${esc(f.p)}</span> → ${obj}`;
+  return `<div class="fact"><div class="h">${head} ${obadge(f.origin)}${f.rank != null ? `<span class="src" title="Categorizer P(yes)">P ${f.rank.toFixed(2)}</span>` : ""}
+    ${f.kind !== "fact" ? `<span class="src">${esc(f.kind)}</span>` : ""}</div>${evHTML(f.ev)}</div>`;
+}
+
+// ================= OVERVIEW =================
+function renderOverview() {
+  const byO = {}; D.facts.forEach(f => byO[f.origin] = (byO[f.origin] || 0) + 1);
+  const p = D.provenance;
+  const tiles = [
+    ["Entities", fmt(D.entities.length), `${D.classes.filter(c => c.entities).length} classes`],
+    ["Live facts", fmt(D.facts.length), ORIGINS.filter(o => byO[o]).map(o => `${o} ${byO[o]}`).join(" · ")],
+    ["Sources", fmt(D.sources.length), `${D.sources.reduce((a, s) => a + s.chunks, 0)} chunks`],
+    ["Verified quotes", pct(p.completeness), `${p.verified}/${p.evidence_rows} evidence rows`, p.completeness === 1 ? "good" : "bad"],
+    ["Refused candidates", fmt(D.refused_total), Object.entries(D.refused_review_status).map(([k, v]) => `${k} ${v}`).join(" · ") || "none"],
+    ["SHACL (full graph)", gc ? (gc.conforms ? "passes" : fmt(gc.violations)) : "skipped", gc ? (gc.conforms ? "no violations" : Object.entries(gc.by_kind).map(([k, v]) => `${k} ${v}`).join(" · ")) : "run without --no-checks", gc ? (gc.conforms ? "good" : "warn") : "info"],
+    ["Contradictions", con ? fmt(con.contradictions) : "skipped", con ? Object.entries(con.by_kind).map(([k, v]) => `${k} ${v}`).join(" · ") || "none found" : "", con ? (con.contradictions ? "warn" : "good") : "info"],
+    ["Competency questions", cqs ? `${cqs.passed}/${cqs.total}` : "none", cqs ? pct(cqs.coverage) + " pass" : "no cqs.yaml in the domain", cqs ? (cqs.passed === cqs.total ? "good" : "warn") : "info"],
+  ];
+  const tileHTML = tiles.map(([l, v, d, lv]) => `<div class="card kpi"><div class="l">${l} ${lv ? status(lv, lv === "good" ? "ok" : lv === "bad" ? "check" : lv === "warn" ? "look" : "n/a") : ""}</div><div class="v">${v}</div><div class="d">${esc(d)}</div></div>`).join("");
+  const ins = D.insights.map(i => `<div class="insight"><div>${status(i.level)}</div><div><b>${esc(i.title)}</b><p>${esc(i.detail)}</p>
+    ${i.refs.length ? `<div class="chips">${[...new Set(i.refs)].slice(0, 24).map(r => E.has(r) ? `<span class="chip" data-ent="${esc(r)}"><span class="dot" style="background:${ccol(E.get(r).cls)}"></span>${esc(ename(r))}</span>` : "").join("")}</div>` : ""}
+    ${i.tab ? `<div class="small" style="margin-top:4px"><a data-tab="${i.tab}">Open ${i.tab} →</a></div>` : ""}</div></div>`).join("");
+  const cls = D.classes.filter(c => c.entities).sort((a, b) => b.entities - a.entities).map(c => ({label: c.name, value: c.entities}));
+  const preds = D.predicates.filter(p => p.live).sort((a, b) => b.live - a.live).map(p => ({label: p.name, parts: p.by_origin}));
+  const kinds = Object.entries(D.by_source_kind);
+  $("#t-overview").innerHTML = `
+    <div class="grid kpis">${tileHTML}</div>
+    <h2>What to look at</h2><div class="sub">Findings computed from the store, worst first. Chips open the entity in the graph.</div>
+    <div class="card">${ins || '<div class="empty">No findings.</div>'}</div>
+    <div class="grid two" style="margin-top:14px">
+      <div class="card"><h3 style="margin-top:0">Entities by class</h3>${hbars(cls, {colorOf: r => ccol(r.label), onclick: r => `G.onlyClass('${esc(r.label)}')`})}<div class="small muted">Click a class to see only it in the graph.</div></div>
+      <div class="card"><h3 style="margin-top:0">Live facts by predicate and origin</h3>
+        <div class="legend">${ORIGINS.map(o => `<span><i class="sw" style="background:${OCOL[o]}"></i>${ONAME[o]}</span>`).join("")}</div>
+        ${hbars(preds, {stack: ORIGINS})}</div>
+      <div class="card"><h3 style="margin-top:0">Model confidence (categorizer P(yes)) for S1 candidates</h3>
+        <div class="sub">Accepted facts above, candidates refused as <code>low_support</code> below; the dashed line is the threshold. Mass just above the line is where wrong facts hide.</div>
+        ${histogram(D.ranks.accepted, {color: "#0891B2", threshold: D.meta.support_min, title: "Accepted S1 facts"})}
+        ${histogram(D.ranks.low_support, {color: "#D97706", threshold: D.meta.support_min, title: "Refused: low_support"})}</div>
+      <div class="card"><h3 style="margin-top:0">Ingestion by source kind</h3>
+        ${kinds.length ? `<table><tr><th>Kind</th><th class="num">Sources</th><th class="num">Chunks</th><th class="num">S0 cand.</th><th class="num">S1 cand.</th><th class="num">Accepted</th><th class="num">Refused</th><th class="num">Seconds</th></tr>
+        ${kinds.map(([k, v]) => `<tr><td class="mono">${esc(k)}</td><td class="num">${v.sources || 0}</td><td class="num">${v.chunks || 0}</td><td class="num">${v.candidates_s0 || 0}</td><td class="num">${v.candidates_s1 || 0}</td><td class="num">${v.accepted || 0}</td><td class="num">${v.quarantined || 0}</td><td class="num">${Math.round(v.seconds || 0)}</td></tr>`).join("")}</table>` : '<div class="empty">No ingest runs recorded.</div>'}
+        <div class="small muted" style="margin-top:8px">Extractor: <code>${esc(D.meta.extractor)}</code></div></div>
+    </div>
+    ${Object.keys(D.errors).length ? `<h2>Errors</h2><div class="card">${Object.entries(D.errors).map(([k, v]) => `<div>${status("bad", k)} <code>${esc(v)}</code></div>`).join("")}</div>` : ""}`;
+}
+
+// ================= GRAPH =================
+const G = (() => {
+  const cv = $("#gcanvas"), wrap = $("#gcanvas-wrap"), ctx = cv.getContext("2d");
+  const st = { cls: new Set(D.classes.filter(c => c.entities).map(c => c.name)), preds: new Set(D.predicates.filter(p => p.live && !isLit(p)).map(p => p.name)),
+    origins: new Set(ORIGINS), unlinked: false, q: "", sel: null, selFact: null, hood: false, depth: 1 };
+  function isLit(p) { return p.range.every(r => r === "string" || r === "date"); }
+  const N = new Map();       // id -> node (positions persist across filters)
+  let nodes = [], edges = [], k = 1, tx = 0, ty = 0, W = 0, H = 0, alpha = 1, raf = 0, hover = null, hoverEdge = null;
+  D.entities.forEach((e, i) => { const a = i * 2.39996, r = 12 * Math.sqrt(i + 1);
+    N.set(e.id, {id: e.id, e, x: r * Math.cos(a), y: r * Math.sin(a), vx: 0, vy: 0, r: 4 + Math.min(14, Math.sqrt(e.deg) * 2.2)}); });
+
+  function side() {
+    const cls = D.classes.filter(c => c.entities);
+    const pr = D.predicates.filter(p => p.live && !isLit(p));
+    const oc = {}; D.facts.forEach(f => { if (f.ent) oc[f.origin] = (oc[f.origin] || 0) + 1; });
+    $("#gside").innerHTML = `
+      <input type="search" id="gq" placeholder="Find entity…" style="width:100%" value="${esc(st.q)}">
+      <div id="gqres" class="small" style="margin:4px 0 10px"></div>
+      <label class="tg"><input type="checkbox" id="ghood" ${st.hood ? "checked" : ""}> Only the selection's neighbourhood</label>
+      <div class="row" style="padding-left:22px">depth <select id="gdepth">${[1, 2, 3].map(d => `<option ${d === st.depth ? "selected" : ""}>${d}</option>`).join("")}</select></div>
+      <label class="tg" style="margin-bottom:10px"><input type="checkbox" id="gunl" ${st.unlinked ? "checked" : ""}> Show unlinked entities</label>
+      <h3>Classes <a class="small" id="gcall" style="float:right;text-transform:none">all</a></h3>
+      ${cls.map(c => `<label class="row tg"><input type="checkbox" data-gcls="${esc(c.name)}" ${st.cls.has(c.name) ? "checked" : ""}><span class="dot" style="background:${ccol(c.name)}"></span>${esc(c.name)}<span class="c">${c.entities}</span></label>`).join("")}
+      <h3 style="margin-top:12px">Relations <a class="small" id="gpall" style="float:right;text-transform:none">all</a></h3>
+      ${pr.map(p => `<label class="row tg"><input type="checkbox" data-gp="${esc(p.name)}" ${st.preds.has(p.name) ? "checked" : ""}><span class="mono">${esc(p.name)}</span><span class="c">${p.live}</span></label>`).join("") || '<div class="empty">No entity-to-entity predicates.</div>'}
+      <h3 style="margin-top:12px">Origin</h3>
+      ${ORIGINS.filter(o => oc[o]).map(o => `<label class="row tg"><input type="checkbox" data-go="${o}" ${st.origins.has(o) ? "checked" : ""}><i class="sw" style="background:${OCOL[o]}"></i>${ONAME[o]}<span class="c">${oc[o]}</span></label>`).join("")}
+      <div class="small muted" style="margin-top:12px">Node colour = class, size = links. Edges from the model (S1) are dashed. Click a node or an edge for its facts and quotes; drag to move; wheel to zoom.</div>`;
+    $("#gq").oninput = ev => { st.q = ev.target.value.trim().toLowerCase(); searchList(); draw(); };
+    $("#ghood").onchange = ev => { st.hood = ev.target.checked; rebuild(); };
+    $("#gdepth").onchange = ev => { st.depth = +ev.target.value; rebuild(); };
+    $("#gunl").onchange = ev => { st.unlinked = ev.target.checked; rebuild(); };
+    $("#gcall").onclick = () => { st.cls = new Set(cls.map(c => c.name)); side(); rebuild(); };
+    $("#gpall").onclick = () => { st.preds = new Set(pr.map(p => p.name)); side(); rebuild(); };
+    document.querySelectorAll("[data-gcls]").forEach(i => i.onchange = () => { i.checked ? st.cls.add(i.dataset.gcls) : st.cls.delete(i.dataset.gcls); rebuild(); });
+    document.querySelectorAll("[data-gp]").forEach(i => i.onchange = () => { i.checked ? st.preds.add(i.dataset.gp) : st.preds.delete(i.dataset.gp); rebuild(); });
+    document.querySelectorAll("[data-go]").forEach(i => i.onchange = () => { i.checked ? st.origins.add(i.dataset.go) : st.origins.delete(i.dataset.go); rebuild(); });
+    searchList();
+  }
+  function searchList() {
+    const box = $("#gqres"); if (!st.q) { box.innerHTML = ""; return; }
+    const hits = D.entities.filter(e => [e.key, e.label, ...e.aliases].some(x => x && x.toLowerCase().includes(st.q))).slice(0, 12);
+    box.innerHTML = hits.length ? hits.map(e => `<div>${elink(e.id)} <span class="muted">${esc(e.cls)}</span></div>`).join("") : '<span class="muted">No match.</span>';
+  }
+  function rebuild() {
+    let ef = D.facts.filter(f => f.ent && st.preds.has(f.p) && st.origins.has(f.origin) && N.has(f.s) && N.has(f.o)
+      && st.cls.has(E.get(f.s).cls) && st.cls.has(E.get(f.o).cls));
+    let ids = new Set();
+    if (st.hood && st.sel) {
+      ids.add(st.sel); let frontier = [st.sel];
+      for (let d = 0; d < st.depth; d++) { const nx = [];
+        for (const f of ef) { if (frontier.includes(f.s) && !ids.has(f.o)) { ids.add(f.o); nx.push(f.o); }
+          if (frontier.includes(f.o) && !ids.has(f.s)) { ids.add(f.s); nx.push(f.s); } }
+        frontier = nx; }
+      ef = ef.filter(f => ids.has(f.s) && ids.has(f.o));
+    } else {
+      ef.forEach(f => { ids.add(f.s); ids.add(f.o); });
+      if (st.unlinked) D.entities.forEach(e => { if (st.cls.has(e.cls)) ids.add(e.id); });
+      if (st.sel) ids.add(st.sel);
+    }
+    nodes = [...ids].map(id => N.get(id));
+    // parallel edges between one pair are bent apart
+    const pairCount = new Map();
+    edges = ef.map(f => { const key = [f.s, f.o].sort().join("|"); const i = pairCount.get(key) || 0; pairCount.set(key, i + 1);
+      return {f, a: N.get(f.s), b: N.get(f.o), i}; });
+    $("#ghud").textContent = `${nodes.length} entities · ${edges.length} relations shown`;
+    kick(0.6);
+  }
+  function kick(a = 1) { alpha = Math.max(alpha, a); if (!raf) raf = requestAnimationFrame(loop); }
+  function tick() {
+    const cell = 90, grid = new Map(), rep = 900;
+    for (const n of nodes) { const key = Math.floor(n.x / cell) + "," + Math.floor(n.y / cell); (grid.get(key) || grid.set(key, []).get(key)).push(n); }
+    for (const n of nodes) {
+      const cx = Math.floor(n.x / cell), cy = Math.floor(n.y / cell);
+      for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+        const bucket = grid.get((cx + dx) + "," + (cy + dy)); if (!bucket) continue;
+        for (const m of bucket) { if (m === n) continue;
+          let x = n.x - m.x, y = n.y - m.y, d2 = x * x + y * y;
+          if (d2 < 0.01) { x = Math.random() - .5; y = Math.random() - .5; d2 = 0.5; }
+          if (d2 > 40000) continue;
+          const f = rep * alpha / d2; n.vx += x * f / Math.sqrt(d2); n.vy += y * f / Math.sqrt(d2); } }
+    }
+    for (const {a, b} of edges) { if (a === b) continue;
+      const x = b.x - a.x, y = b.y - a.y, d = Math.sqrt(x * x + y * y) || 1, f = (d - 60) * 0.04 * alpha;
+      const fx = x / d * f, fy = y / d * f; a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy; }
+    for (const n of nodes) { n.vx -= n.x * 0.004 * alpha; n.vy -= n.y * 0.004 * alpha;
+      if (n.fixed) { n.vx = n.vy = 0; continue; }
+      n.vx *= 0.82; n.vy *= 0.82; n.x += Math.max(-30, Math.min(30, n.vx)); n.y += Math.max(-30, Math.min(30, n.vy)); }
+    alpha *= 0.985;
+  }
+  let fitted = false;
+  function warm() { // settle the first layout before showing it, then fit (no jumpy start, same picture every time)
+    const t0 = performance.now(); alpha = 1;
+    while (alpha > 0.04 && performance.now() - t0 < 1500) tick();
+    fit(); fitted = true; }
+  function loop() { raf = 0; for (let i = 0; i < (fitted ? 2 : 6); i++) tick();
+    if (!fitted && alpha < 0.35) { fit(); fitted = true; }
+    draw(); if (alpha > 0.02) raf = requestAnimationFrame(loop); }
+  function resize() { const r = wrap.getBoundingClientRect(), dpr = devicePixelRatio || 1; W = r.width; H = r.height;
+    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); draw(); }
+  function fit() { if (!nodes.length) return; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const n of nodes) { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x); y1 = Math.max(y1, n.y); }
+    k = Math.min(2.2, Math.min(W / (x1 - x0 + 80), H / (y1 - y0 + 80))); tx = W / 2 - k * (x0 + x1) / 2; ty = H / 2 - k * (y0 + y1) / 2; draw(); }
+  const sx = x => x * k + tx, sy = y => y * k + ty;
+  function ctrl(e) { // control point of a (possibly bent) edge, in world space
+    const mx = (e.a.x + e.b.x) / 2, my = (e.a.y + e.b.y) / 2; if (!e.i) return [mx, my];
+    const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, off = 18 * Math.ceil(e.i / 2) * (e.i % 2 ? 1 : -1) * (e.a.id < e.b.id ? 1 : -1);
+    return [mx - dy / d * off, my + dx / d * off]; }
+  function neighbours(id) { const s = new Set([id]); for (const e of edges) { if (e.a.id === id) s.add(e.b.id); if (e.b.id === id) s.add(e.a.id); } return s; }
+  function draw() {
+    if (!W) return; ctx.clearRect(0, 0, W, H);
+    const nb = st.sel ? neighbours(st.sel) : null, q = st.q;
+    const match = n => q && [n.e.key, n.e.label, ...n.e.aliases].some(x => x && x.toLowerCase().includes(q));
+    for (const e of edges) {
+      const on = !nb || (e.a.id === st.sel || e.b.id === st.sel), selE = st.selFact === e.f.id, hov = hoverEdge === e;
+      ctx.strokeStyle = selE ? "#06B6D4" : hov ? "#0F172A" : on ? (nb ? "#475569" : "#94A3B8") : "rgba(148,163,184,.18)";
+      ctx.lineWidth = selE || hov ? 2.5 : on && nb ? 1.6 : 1;
+      ctx.setLineDash(e.f.origin === "s1" ? [5, 4] : e.f.origin === "review" ? [1, 3] : []);
+      const [cx, cy] = ctrl(e);
+      ctx.beginPath(); ctx.moveTo(sx(e.a.x), sy(e.a.y));
+      if (e.a === e.b) { const r = e.a.r * k + 14; ctx.arc(sx(e.a.x) + r * .7, sy(e.a.y) - r * .7, r * .7, 0, 7); }
+      else ctx.quadraticCurveTo(sx(cx), sy(cy), sx(e.b.x), sy(e.b.y));
+      ctx.stroke(); ctx.setLineDash([]);
+      if (e.a !== e.b) { // arrowhead at the target's rim
+        const ang = Math.atan2(e.b.y - cy, e.b.x - cx), rr = e.b.r * k + 2, ax = sx(e.b.x) - Math.cos(ang) * rr, ay = sy(e.b.y) - Math.sin(ang) * rr, s = 5 + (selE ? 2 : 0);
+        ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.moveTo(ax, ay);
+        ctx.lineTo(ax - s * Math.cos(ang - .45), ay - s * Math.sin(ang - .45)); ctx.lineTo(ax - s * Math.cos(ang + .45), ay - s * Math.sin(ang + .45)); ctx.fill(); }
+      if ((selE || hov || (nb && on && k > 0.9)) && e.a !== e.b) { ctx.font = "11px " + getComputedStyle(document.body).getPropertyValue("--mono");
+        ctx.fillStyle = "#0E7490"; ctx.textAlign = "center"; ctx.fillText(e.f.p, sx(cx), sy(cy) - 3); }
+    }
+    for (const n of nodes) {
+      const dim = nb && !nb.has(n.id), r = n.r * Math.max(0.6, Math.min(k, 1.6));
+      ctx.globalAlpha = dim ? 0.18 : 1; ctx.beginPath(); ctx.arc(sx(n.x), sy(n.y), r, 0, 7); ctx.fillStyle = ccol(n.e.cls); ctx.fill();
+      ctx.lineWidth = n.id === st.sel ? 3 : match(n) ? 3 : 1.5; ctx.strokeStyle = n.id === st.sel ? "#0F172A" : match(n) ? "#F59E0B" : "#fff"; ctx.stroke();
+      const showLabel = n.id === st.sel || n === hover || match(n) || (nb && nb.has(n.id)) || (!nb && (k * n.r > 9 || (k > 1.3)));
+      if (showLabel && !dim) { const t = n.e.key || n.e.label; ctx.font = (n.id === st.sel ? "700 " : "500 ") + "12px " + getComputedStyle(document.body).getPropertyValue("--sans");
+        ctx.textAlign = "left"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,.9)"; const lx = sx(n.x) + r + 3, ly = sy(n.y) + 4;
+        const tt = t.length > 34 ? t.slice(0, 33) + "…" : t; ctx.strokeText(tt, lx, ly); ctx.fillStyle = "#0F172A"; ctx.fillText(tt, lx, ly); }
+      ctx.globalAlpha = 1;
+    }
+    if (!nodes.length) { ctx.fillStyle = "#64748B"; ctx.font = "14px sans-serif"; ctx.textAlign = "center"; ctx.fillText("Nothing matches the filters.", W / 2, H / 2); }
+  }
+  // ---- picking
+  const world = (px, py) => [(px - tx) / k, (py - ty) / k];
+  function nodeAt(px, py) { const [x, y] = world(px, py); let best = null, bd = Infinity;
+    for (const n of nodes) { const d = Math.hypot(n.x - x, n.y - y), r = n.r * Math.max(0.6, Math.min(k, 1.6)) / k + 3 / k; if (d < r && d < bd) { bd = d; best = n; } } return best; }
+  function edgeAt(px, py) { let best = null, bd = 6;
+    for (const e of edges) { if (e.a === e.b) continue; const [cx, cy] = ctrl(e);
+      for (let t = 0; t <= 1; t += 0.05) { const x = (1 - t) * (1 - t) * e.a.x + 2 * (1 - t) * t * cx + t * t * e.b.x, y = (1 - t) * (1 - t) * e.a.y + 2 * (1 - t) * t * cy + t * t * e.b.y;
+        const d = Math.hypot(sx(x) - px, sy(y) - py); if (d < bd) { bd = d; best = e; } } } return best; }
+  let drag = null, pan = null, moved = false;
+  cv.addEventListener("mousedown", ev => { const r = cv.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top; moved = false;
+    const n = nodeAt(px, py); if (n) { drag = n; n.fixed = true; } else pan = [px - tx, py - ty]; cv.classList.add("drag"); });
+  addEventListener("mousemove", ev => { const r = cv.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top;
+    if (drag) { moved = true; const [x, y] = world(px, py); drag.x = x; drag.y = y; kick(0.25); return; }
+    if (pan) { moved = true; tx = px - pan[0]; ty = py - pan[1]; draw(); return; }
+    if (ev.target !== cv) { if (tip.dataset.canvas) { delete tip.dataset.canvas; tip.style.display = "none"; } return; }
+    const n = nodeAt(px, py), e = n ? null : edgeAt(px, py);
+    if (n !== hover || e !== hoverEdge) { hover = n; hoverEdge = e; draw(); }
+    cv.style.cursor = n || e ? "pointer" : "grab";
+    if (n) { tip.dataset.canvas = 1; showTip(`${n.e.cls}: ${n.e.key || n.e.label}\n${n.e.deg} links · ${n.e.facts} facts`, ev.clientX, ev.clientY); }
+    else if (e) { tip.dataset.canvas = 1; showTip(`${ename(e.f.s)} ${e.f.p} ${ename(e.f.o)}\n${ONAME[e.f.origin] || e.f.origin}${e.f.rank != null ? " · P " + e.f.rank.toFixed(2) : ""}\n“${(e.f.ev[0] || {}).q?.slice(0, 160) || ""}”`, ev.clientX, ev.clientY); }
+    else { delete tip.dataset.canvas; tip.style.display = "none"; } });
+  addEventListener("mouseup", ev => { cv.classList.remove("drag");
+    if ((drag || pan) && !moved && ev.target === cv) { const r = cv.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top;
+      const n = nodeAt(px, py), e = n ? null : edgeAt(px, py);
+      if (n) select(n.id); else if (e) selectFact(e.f.id); else { st.sel = null; st.selFact = null; panel(); if (st.hood) rebuild(); else draw(); } }
+    if (drag) drag.fixed = false; drag = null; pan = null; });
+  cv.addEventListener("wheel", ev => { ev.preventDefault(); const r = cv.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top;
+    const f = Math.exp(-ev.deltaY * 0.0015), nk = Math.max(0.05, Math.min(8, k * f)); tx = px - (px - tx) * nk / k; ty = py - (py - ty) * nk / k; k = nk; draw(); }, {passive: false});
+  // ---- panel
+  function panel() {
+    const p = $("#gpanel");
+    if (st.selFact) { const f = F.get(st.selFact);
+      p.innerHTML = `<div class="small muted">Relation</div><h3 class="mono" style="font-size:14px">${esc(f.p)}</h3>
+        <div class="small">${esc((D.predicates.find(x => x.name === f.p) || {}).description || "")}</div>${factHTML(f)}`; return; }
+    if (!st.sel) { p.innerHTML = `<div class="muted">Select an entity or a relation to see its facts, each with the quote it rests on and whether that quote still verifies against the source.</div>
+      <h3 style="margin-top:14px;font-size:13px">Most connected</h3>${D.entities.filter(e => e.deg).sort((a, b) => b.deg - a.deg).slice(0, 15).map(e => `<div>${elink(e.id)} <span class="src">${e.deg}</span></div>`).join("")}`; return; }
+    const e = E.get(st.sel), out = OUT.get(e.id) || [], inc = IN.get(e.id) || [];
+    const rel = out.filter(f => f.ent), lit = out.filter(f => !f.ent);
+    const cdef = D.classes.find(c => c.name === e.cls) || {};
+    const have = new Set(out.map(f => f.p)), missing = (cdef.required || []).filter(r => !have.has(r));
+    p.innerHTML = `<div class="small"><span class="dot" style="background:${ccol(e.cls)}"></span> ${esc(e.cls)}${e.key ? ` · key <code>${esc(e.key)}</code>` : ""}</div>
+      <h3>${esc(e.label)}</h3>
+      ${e.aliases.length ? `<div class="small muted">Also called: ${e.aliases.map(esc).join(", ")}</div>` : ""}
+      <div class="small muted">${e.deg} links · ${e.facts} facts · <span class="mono">${esc(e.id)}</span></div>
+      ${missing.length ? `<div style="margin-top:6px">${status("warn", "missing required: " + missing.join(", "))}</div>` : ""}
+      <div class="controls" style="margin-top:8px"><button class="btn" onclick="G.focus()">Neighbourhood only</button><button class="btn" onclick="G.center(true)">Zoom to it</button></div>
+      ${lit.length ? `<h3 style="font-size:13px">Attributes (${lit.length})</h3>${lit.map(f => factHTML(f, e.id)).join("")}` : ""}
+      <h3 style="font-size:13px">Outgoing (${rel.length})</h3>${rel.map(f => factHTML(f, e.id)).join("") || '<div class="empty">None.</div>'}
+      <h3 style="font-size:13px">Incoming (${inc.length})</h3>${inc.map(f => factHTML(f, e.id)).join("") || '<div class="empty">None.</div>'}`;
+  }
+  function select(id) { st.sel = id; st.selFact = null; if (!nodes.includes(N.get(id)) || st.hood) rebuild(); else draw(); panel(); history.replaceState(null, "", "#graph=" + id); }
+  function selectFact(id) { st.selFact = id; panel(); draw(); }
+  function center(zoom) { const n = N.get(st.sel); if (!n) return; k = zoom ? Math.max(k, 2.2) : Math.max(k, 1.2); tx = W / 2 - n.x * k; ty = H / 2 - n.y * k; draw(); }
+  return {
+    st, init() { side(); resize(); rebuild(); warm(); panel(); addEventListener("resize", resize); $("#gfit").onclick = fit; $("#gshake").onclick = () => { warm(); kick(0.1); }; },
+    resize, select, center,
+    focus() { st.hood = true; side(); rebuild(); warm(); },
+    open(id) { if (!st.cls.has(E.get(id).cls)) { st.cls.add(E.get(id).cls); side(); } select(id); center(); },
+    onlyClass(c) { st.cls = new Set([c]); st.unlinked = true; st.sel = null; show("graph"); side(); rebuild(); warm(); panel(); },
+  };
+})();
+function openEntity(id) { if (!E.has(id)) return; show("graph"); G.open(id); }
+
+// ================= SCHEMA =================
+function renderSchema() {
+  const cls = D.classes, n = cls.length, W = 1000, H = 640, cx = W / 2, cy = H / 2 + 6, R = Math.min(W, H) / 2 - 110;
+  const pos = {}; cls.forEach((c, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / n; pos[c.name] = [cx + R * Math.cos(a), cy + R * Math.sin(a)]; });
+  const maxE = Math.max(1, ...cls.map(c => c.entities)), byName = Object.fromEntries(cls.map(c => [c.name, c]));
+  const rad = c => 9 + 17 * Math.sqrt(c.entities / maxE);
+  // one arrow per (predicate, domain class, range class): from the schema, plus pairs only the data shows (subclasses)
+  const arrows = new Map(), PD = Object.fromEntries(D.predicates.map(p => [p.name, p]));
+  for (const p of D.predicates) for (const d of p.domain) for (const r of p.range) if (pos[d] && pos[r]) arrows.set(`${p.name}|${d}|${r}`, {p: p.name, d, r, n: 0});
+  for (const x of D.pairs) if (pos[x.d] && pos[x.r]) (arrows.get(`${x.p}|${x.d}|${x.r}`) || arrows.set(`${x.p}|${x.d}|${x.r}`, {p: x.p, d: x.d, r: x.r, n: 0}).get(`${x.p}|${x.d}|${x.r}`)).n = x.n;
+  const maxL = Math.max(1, ...[...arrows.values()].map(a => a.n));
+  let edges = "", labels = "";
+  const pairIdx = {}, loops = {};
+  for (const ar of arrows.values()) if (ar.d === ar.r) loops[ar.d] = (loops[ar.d] || 0) + 1;
+  for (const ar of arrows.values()) {
+    const {p, d, r, n: cnt} = ar, pd = PD[p] || {description: ""}, used = cnt > 0;
+    const key = d === r ? d : [d, r].sort().join("|"), i = pairIdx[key] = (pairIdx[key] ?? -1) + 1;
+    const w = used ? 1.2 + 4 * Math.sqrt(cnt / maxL) : 1.2, col = used ? "#475569" : "#CBD5E1", dash = used ? "" : 'stroke-dasharray="4 4"';
+    const tipTxt = `${p}: ${d} → ${r}\n${cnt} live facts between these classes${pd.s1 ? " · S1 may propose it" : ""}${pd.functional ? " · one value" : ""}\n${pd.description}`;
+    const lab = (x, y) => `<text x="${x}" y="${y}" font-size="11.5" text-anchor="middle" fill="${used ? "#0E7490" : "#94A3B8"}" style="font-family:var(--mono)" paint-order="stroke" stroke="#fff" stroke-width="4" stroke-linejoin="round" data-tip="${esc(tipTxt)}">${esc(p)}${used ? " " + cnt : ""}</text>`;
+    const [x1, y1] = pos[d], [x2, y2] = pos[r];
+    if (d === r) { // loops fan out away from the centre, one direction per predicate
+      const nL = loops[d], base = Math.atan2(y1 - cy, x1 - cx), ang = base + (i - (nL - 1) / 2) * 0.75;
+      const ux = Math.cos(ang), uy = Math.sin(ang), rr = rad(byName[d]), L = rr + 62, s = 24;
+      const ax = x1 + Math.cos(ang - .35) * rr, ay = y1 + Math.sin(ang - .35) * rr, bx = x1 + Math.cos(ang + .35) * (rr + 2), by = y1 + Math.sin(ang + .35) * (rr + 2);
+      const tx_ = x1 + ux * L, ty_ = y1 + uy * L;
+      edges += `<path d="M${ax} ${ay} C ${tx_ + uy * s} ${ty_ - ux * s}, ${tx_ - uy * s} ${ty_ + ux * s}, ${bx} ${by}" fill="none" stroke="${col}" stroke-width="${w}" ${dash} marker-end="url(#ar${used ? 1 : 0})" data-tip="${esc(tipTxt)}"/>`;
+      labels += lab(x1 + ux * (L + 14) + (ux < -0.3 ? -20 : ux > 0.3 ? 20 : 0), y1 + uy * (L + 12) + 4); continue; }
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1;
+    const sign = d < r ? 1 : -1, off = sign * (18 + 30 * i);
+    const qx = mx - dy / L * off, qy = my + dx / L * off;
+    const rs = rad(byName[d]) + 2, re = rad(byName[r]) + 3;
+    const a0 = Math.atan2(qy - y1, qx - x1), a1 = Math.atan2(y2 - qy, x2 - qx);
+    edges += `<path d="M${x1 + Math.cos(a0) * rs} ${y1 + Math.sin(a0) * rs} Q ${qx} ${qy} ${x2 - Math.cos(a1) * re} ${y2 - Math.sin(a1) * re}" fill="none" stroke="${col}" stroke-width="${w}" ${dash} marker-end="url(#ar${used ? 1 : 0})" data-tip="${esc(tipTxt)}"/>`;
+    labels += lab((x1 + 2 * qx + x2) / 4, (y1 + 2 * qy + y2) / 4 + 4); }
+  const litByCls = {}; D.predicates.filter(p => !p.range.some(r => pos[r])).forEach(p => p.domain.forEach(d => (litByCls[d] = litByCls[d] || []).push(p)));
+  const nodes = cls.map(c => { const [x, y] = pos[c.name], r = rad(c), lits = litByCls[c.name] || [];
+    const out = (y - cy) / R, ly = out > 0.3 ? y + r + 16 : out < -0.3 ? y - r - 22 : y + r + 16;
+    const tipTxt = `${c.name}${c.parent ? " ⊂ " + c.parent : ""}: ${c.entities} entities\n${c.description}${c.key_pattern ? "\nkey: " + c.key_pattern : ""}${c.required.length ? "\nrequired: " + c.required.join(", ") : ""}${lits.length ? "\nattributes: " + lits.map(p => `${p.name} (${p.live})`).join(", ") : ""}`;
+    return `<g style="cursor:pointer" onclick="G.onlyClass('${esc(c.name)}')" data-tip="${esc(tipTxt)}"><circle cx="${x}" cy="${y}" r="${r}" fill="${c.entities ? ccol(c.name) : "#fff"}" stroke="${c.entities ? "#fff" : "#94A3B8"}" stroke-width="2" ${c.entities ? "" : 'stroke-dasharray="3 3"'}/>
+      <text x="${x}" y="${ly}" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A" paint-order="stroke" stroke="#fff" stroke-width="4">${esc(c.name)}</text>
+      <text x="${x}" y="${ly + 13}" text-anchor="middle" font-size="11" fill="#64748B" style="font-family:var(--mono)" paint-order="stroke" stroke="#fff" stroke-width="4">${c.entities} ent${lits.length ? " · " + lits.length + " attr" : ""}</text></g>`; }).join("");
+  const maxP = Math.max(1, ...D.predicates.map(p => p.live + p.refused));
+  const bar = (v, col) => `<span style="display:inline-block;height:9px;border-radius:0 3px 3px 0;background:${col};width:${v / maxP * 120}px;vertical-align:middle"></span>`;
+  $("#t-schema").innerHTML = `
+    <h2>Schema map</h2><div class="sub">Classes sized by entities; arrows are predicates from domain to range, thickness by live facts, dashed when no fact uses them. Hover for details; click a class to show it in the graph. Schema version ${esc(D.meta.schema_version)}.</div>
+    <div class="card" style="text-align:center"><svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;max-height:78vh">
+      <defs>${[0, 1].map(u => `<marker id="ar${u}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="${u ? "#475569" : "#CBD5E1"}"/></marker>`).join("")}</defs>
+      ${edges}${nodes}${labels}</svg></div>
+    <h2>Predicates</h2>
+    <div class="card scroll"><table><tr><th>Predicate</th><th>Domain → range</th><th>Flags</th><th class="num">Live</th><th>by origin</th><th class="num">Refused</th><th></th><th>Description</th></tr>
+      ${D.predicates.slice().sort((a, b) => b.live - a.live).map(p => `<tr><td class="mono">${esc(p.name)}</td><td class="small">${p.domain.map(esc).join(" | ")} → ${p.range.map(esc).join(" | ")}${p.enum ? `<div class="muted">{${p.enum.map(esc).join(", ")}}</div>` : ""}</td>
+        <td class="small">${[p.s1 ? "S1" : "", p.functional ? "one value" : "", p.same_as ? esc(p.same_as) : ""].filter(Boolean).join(" · ")}</td>
+        <td class="num">${p.live}</td><td class="small">${ORIGINS.filter(o => p.by_origin[o]).map(o => `${obadge(o)} ${p.by_origin[o]}`).join(" ")}</td><td class="num">${p.refused}</td>
+        <td>${bar(p.live, "#0891B2")}<br>${bar(p.refused, "#D97706")}</td><td class="small muted">${esc(p.description)}</td></tr>`).join("")}</table>
+      <div class="legend" style="margin-top:8px"><span><i class="sw" style="background:#0891B2"></i>live facts</span><span><i class="sw" style="background:#D97706"></i>refused candidates</span></div></div>
+    <div class="grid two" style="margin-top:14px">
+    <div class="card scroll"><h3 style="margin-top:0">Classes</h3><table><tr><th>Class</th><th class="num">Entities</th><th>Key</th><th>Required</th></tr>
+      ${D.classes.map(c => `<tr><td><span class="dot" style="background:${ccol(c.name)}"></span> <b>${esc(c.name)}</b>${c.parent ? ` <span class="muted small">⊂ ${esc(c.parent)}</span>` : ""}<div class="small muted">${esc(c.description)}</div></td>
+        <td class="num">${c.entities}</td><td class="mono small">${esc(c.key_pattern || "")}</td><td class="small">${c.required.map(esc).join(", ")}${c.triage ? " · triage" : ""}</td></tr>`).join("")}</table></div>
+    <div class="card scroll"><h3 style="margin-top:0">Source kinds</h3><table><tr><th>Kind</th><th>Format</th><th>Mapper</th><th>S1</th><th>Parsers</th><th class="num">Ingested</th></tr>
+      ${D.source_kinds.map(s => `<tr><td class="mono">${esc(s.name)}</td><td>${esc(s.format)}</td><td class="mono small">${esc(s.mapper || "")}</td><td class="small">${Array.isArray(s.s1) ? s.s1.map(esc).join(", ") : s.s1 ? "all S1 predicates" : "—"}</td>
+        <td class="small">${[s.blocks ? "diagrams" : "", s.changelog ? "changelog" : ""].filter(Boolean).join(", ")}</td><td class="num">${s.ingested}</td></tr>`).join("")}</table></div></div>`;
+}
+
+// ================= FACTS =================
+const factFilter = {q: "", p: "", origin: "", src: "", only: "", limit: 200};
+function renderFacts() {
+  const root = $("#t-facts");
+  if (!root.dataset.ready) {
+    root.dataset.ready = 1;
+    root.innerHTML = `<h2>Facts</h2><div class="sub">Every live fact with its quote. ✓ means the quote was re-read from the stored source and matches its anchor now.</div>
+      <div class="controls"><input type="search" id="fq" placeholder="Search subject, object, quote…" style="min-width:280px">
+      <select id="fp"><option value="">all predicates</option>${D.predicates.filter(p => p.live).map(p => `<option>${esc(p.name)}</option>`).join("")}</select>
+      <select id="fo"><option value="">all origins</option>${ORIGINS.map(o => `<option value="${o}">${ONAME[o]}</option>`).join("")}</select>
+      <select id="fs"><option value="">all sources</option>${D.sources.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select>
+      <select id="fonly"><option value="">all facts</option><option value="near">near the support threshold</option><option value="bad">quote not verified</option><option value="multi">stated in 2+ sources</option></select>
+      <span id="fcount" class="muted small"></span></div><div class="card"><div id="ftable"></div></div>`;
+    const bind = (id, k) => $(id).oninput = ev => { factFilter[k] = ev.target.value; factFilter.limit = 200; renderFacts(); };
+    bind("#fq", "q"); bind("#fp", "p"); bind("#fo", "origin"); bind("#fs", "src"); bind("#fonly", "only");
+  }
+  $("#fs").value = factFilter.src;
+  const q = factFilter.q.toLowerCase(), thr = D.meta.support_min + 0.1;
+  const rows = D.facts.filter(f => (!factFilter.p || f.p === factFilter.p) && (!factFilter.origin || f.origin === factFilter.origin)
+    && (!factFilter.src || f.ev.some(e => e.src === factFilter.src))
+    && (!factFilter.only || (factFilter.only === "near" ? f.origin === "s1" && f.rank != null && f.rank < thr : factFilter.only === "bad" ? (!f.ev.length || f.ev.some(e => !e.ok)) : new Set(f.ev.map(e => e.src)).size > 1))
+    && (!q || ename(f.s).toLowerCase().includes(q) || (f.ent ? ename(f.o) : f.o).toLowerCase().includes(q) || f.ev.some(e => e.q.toLowerCase().includes(q))));
+  $("#fcount").textContent = `${rows.length} of ${D.facts.length}`;
+  $("#ftable").innerHTML = rows.length ? `<table><tr><th>Subject</th><th>Predicate</th><th>Object</th><th>Origin</th><th>Quote and source</th></tr>
+    ${rows.slice(0, factFilter.limit).map(f => `<tr><td>${elink(f.s)}</td><td class="mono">${esc(f.p)}</td><td>${f.ent ? elink(f.o) : `<span class="mono small">${esc(f.o.length > 80 ? f.o.slice(0, 79) + "…" : f.o)}</span>`}</td>
+      <td>${obadge(f.origin)}${f.rank != null ? `<div class="src">P ${f.rank.toFixed(2)}</div>` : ""}</td><td style="max-width:560px">${evHTML(f.ev)}</td></tr>`).join("")}</table>
+    ${rows.length > factFilter.limit ? `<div style="padding:10px"><button class="btn" onclick="factFilter.limit+=500;renderFacts()">Show more (${rows.length - factFilter.limit} left)</button></div>` : ""}` : '<div class="empty">No fact matches.</div>';
+}
+
+// ================= SOURCES =================
+function renderSources() {
+  const s = D.sources.slice().sort((a, b) => (b.facts + b.refused) - (a.facts + a.refused));
+  const max = Math.max(1, ...s.map(x => Math.max(x.facts, x.refused)));
+  const bar = (v, col, t) => `<span data-tip="${t}: ${v}" style="display:inline-block;height:10px;border-radius:0 3px 3px 0;background:${col};width:${Math.max(v ? 2 : 0, v / max * 160)}px;vertical-align:middle"></span>`;
+  $("#t-sources").innerHTML = `<h2>Sources</h2><div class="sub">What each document contributed. A source with chunks but no facts is either off-schema or missed by the extractor; click a name to see its facts.</div>
+    <div class="card scroll" style="max-height:none"><table><tr><th>Source</th><th>Kind</th><th class="num">Chunks</th><th class="num">Facts</th><th class="num">of them S1</th><th class="num">Refused</th><th>facts / refused</th><th>Ingested</th></tr>
+    ${s.map(x => `<tr><td><a data-src="${esc(x.id)}" title="${esc(x.uri)}">${esc(x.name)}</a>${x.facts ? "" : " " + status("warn", "no facts")}<div class="src">${esc(x.sha256.slice(0, 12))} · ${fmt(x.size)} bytes</div></td>
+      <td class="mono small">${esc(x.kind)}</td><td class="num">${x.chunks}</td><td class="num">${x.facts}</td><td class="num">${x.s1_facts}</td><td class="num">${x.refused}</td>
+      <td>${bar(x.facts, "#0891B2", "facts")}<br>${bar(x.refused, "#D97706", "refused")}</td><td class="small muted">${esc(x.ingested_at)}</td></tr>`).join("")}</table>
+    <div class="legend" style="margin-top:8px"><span><i class="sw" style="background:#0891B2"></i>facts with evidence here</span><span><i class="sw" style="background:#D97706"></i>refused candidates</span></div></div>`;
+}
+
+// ================= REFUSED & PROPOSALS =================
+function renderRefused() {
+  const R = D.refused, sg = D.suggestions || {};
+  $("#t-refused").innerHTML = `<h2>Refused candidates by reason</h2><div class="sub">The gate refuses to protect precision. A big group with good quotes points at a schema, prompt or threshold gap; review with <code>owler review list</code>.</div>
+    <div class="grid two"><div class="card">${hbars(R.map(r => ({label: r.reason, value: r.count})), {colorOf: () => "#D97706"})}</div>
+    <div class="card"><h3 style="margin-top:0">Refused by predicate</h3>${hbars(D.predicates.filter(p => p.refused).sort((a, b) => b.refused - a.refused).map(p => ({label: p.name, value: p.refused})), {colorOf: () => "#D97706"})}</div></div>
+    <div class="card" style="margin-top:14px">${R.map(r => `<details><summary>${esc(r.reason)} <span class="muted">(${r.count})</span> <span class="small muted">${Object.entries(r.by_predicate).map(([k, v]) => `${esc(k)} ${v}`).join(" · ")}</span></summary>
+      ${r.top_details.length ? `<div class="small muted" style="margin:6px 0">Most common detail: ${r.top_details.map(d => `${esc(d.detail)} (${d.count})`).join("; ")}</div>` : ""}
+      <div class="scroll"><table><tr><th>Candidate</th><th>Quote</th><th>Source</th><th class="num">P(yes)</th><th>Review</th></tr>
+      ${r.examples.map(x => `<tr><td class="mono small">${esc(x.candidate)}${x.detail ? `<div class="muted">${esc(x.detail)}</div>` : ""}</td><td class="small" style="max-width:520px">${esc(x.quote)}</td>
+        <td class="src">${esc(x.source)}</td><td class="num">${x.rank ?? ""}</td><td class="small">${esc(x.status)}</td></tr>`).join("")}</table></div></details>`).join("") || '<div class="empty">Nothing refused.</div>'}</div>
+    ${(sg.predicates || []).length || (sg.classes || []).length ? `<h2>Possible schema additions (discovery)</h2><div class="sub">Relations and kinds of thing the extractor found but the schema cannot hold.</div>
+      <div class="grid two"><div class="card scroll"><table><tr><th>Relation</th><th class="num">Candidates</th><th>Between</th><th>Example</th></tr>
+      ${(sg.predicates || []).map(p => `<tr><td class="mono">${esc(p.relation)}</td><td class="num">${p.count}</td><td class="small">${Object.keys(p.between).map(esc).join("<br>")}</td><td class="small">${esc((p.examples[0] || {}).quote || "")}</td></tr>`).join("")}</table></div>
+      <div class="card scroll"><table><tr><th>Kind of thing</th><th class="num">Mentions</th><th>Names</th></tr>
+      ${(sg.classes || []).map(c => `<tr><td class="mono">${esc(c.kind)}</td><td class="num">${c.count}</td><td class="small">${c.names.map(esc).join(", ")}</td></tr>`).join("")}</table></div></div>` : ""}
+    <h2>Merge proposals</h2><div class="sub">Two names the embedding found similar but not similar enough to join automatically.</div>
+    <div class="card scroll">${D.merges.length ? `<table><tr><th>New name</th><th></th><th>Existing entity</th><th class="num">Similarity</th><th>Status</th></tr>
+      ${D.merges.map(m => `<tr><td>${elink(m.new.id)} <span class="muted small">${esc(m.new.cls)}</span></td><td>↔</td><td>${elink(m.near.id)} <span class="muted small">${esc(m.near.cls)}</span></td>
+        <td class="num">${m.similarity != null ? m.similarity.toFixed(3) : ""}</td><td class="small">${esc(m.status)}</td></tr>`).join("")}</table>` : '<div class="empty">No merge proposals.</div>'}
+      ${Object.keys(D.other_proposals).length ? `<div class="small muted" style="margin-top:8px">Other proposals: ${Object.entries(D.other_proposals).map(([k, v]) => `${esc(k)} ${v}`).join(" · ")}</div>` : ""}</div>`;
+}
+
+// ================= CHECKS =================
+function renderChecks() {
+  const saved = D.graph_check_saved;
+  const gcHTML = !gc ? `<div class="empty">Not run (dashboard built with --no-checks).</div>` : `
+    <div>${gc.conforms ? status("good", "conforms") : status("bad", gc.violations + " violations")} <span class="small muted">run now, not saved.
+      Last saved <code>owler check-graph</code>: ${saved.checked ? `${esc(saved.at)}, ${saved.conforms ? "conformed" : saved.violations + " violations"}${saved.stale ? " (stale: reviews or schema changed since)" : ""}` : "never"}.</span></div>
+    ${gc.results && gc.results.length ? `<div class="scroll" style="margin-top:8px"><table><tr><th>Kind</th><th>Entity</th><th>Predicate</th><th>Message</th></tr>
+      ${gc.results.map(v => `<tr><td>${status(v.kind === "conflict" ? "bad" : "warn", v.kind)}</td><td>${v.entity.id ? elink(v.entity.id) : esc(v.entity.iri)}</td><td class="mono">${esc(v.predicate || "")}</td><td class="small muted">${esc(v.message)}</td></tr>`).join("")}</table></div>` : ""}`;
+  const side = (title, items) => `<div><div class="small" style="font-weight:600">${title}</div>${items.map(e => `<div class="quote">${esc(e.quote)}</div><div class="src">${esc((e.source || "").split("/").pop())}${e.document ? " · " + esc(e.document) : ""}</div>`).join("") || '<div class="empty">—</div>'}</div>`;
+  const fl = r => `${esc(r.subject)} <span class="p mono">${esc(r.predicate)}</span> ${esc(r.object ?? "")}`;
+  const conHTML = !con ? `<div class="empty">Not run.</div>` : !con.results.length ? `<div>${status("good", "none found")}</div>` : con.results.map(r => `<div class="fact">
+      <div class="h">${status("warn", r.kind.replace(/_/g, " "))} <span>${fl(r)}</span>${r.verdict ? `<span class="small muted">· ${esc(r.verdict)}</span>` : ""}${r.assertion_id && F.has(r.assertion_id) ? ` <a data-ent="${esc(F.get(r.assertion_id).s)}" class="small">open</a>` : ""}</div>
+      ${r.kind === "negated" ? `<div class="side">${side("Stated", r.stated)}${side("Denied", [r.denied])}</div>`
+      : r.kind === "superseded_source" ? `<div class="small muted">Replaced by ${r.replaced_by.map(esc).join(", ")}</div><div class="side">${side("Stated only in the replaced document", r.stated)}${side("What the newer documents say", r.newer.flatMap(n => n.evidence.map(e => ({...e, document: (e.document || "") + " → " + n.object}))))}</div>`
+      : `<div class="side">${r.values.map(v => side(esc(String(v.object)), v.evidence)).join("")}</div>`}</div>`).join("");
+  const cqHTML = !cqs ? `<div class="empty">No cqs.yaml in the domain, or not run.</div>` : cqs.results.map(r => `<div class="fact"><div class="h">${r.passed ? status("good", "pass") : status("bad", "fail")} <code>${esc(r.id)}</code> ${esc(r.question)}</div>
+      ${r.passed ? "" : r.error ? `<div class="small nok">${esc(r.error)}</div>` : `<div class="side small"><div><b>Expected</b><pre class="quote">${esc(JSON.stringify(r.want, null, 1))}</pre></div><div><b>Got</b><pre class="quote">${esc(JSON.stringify(r.got, null, 1))}</pre></div></div>`}</div>`).join("");
+  $("#t-checks").innerHTML = `
+    <h2>Full-graph SHACL check</h2><div class="sub">Gate shapes plus required predicates over the whole live graph. Merges, retractions and schema edits can break rules that held at write time.</div><div class="card">${gcHTML}</div>
+    <h2>Contradictions and stale documents</h2><div class="sub">Facts another passage denies, facts only a replaced document states, and one-value predicates with two values.</div><div class="card">${conHTML}</div>
+    <h2>Competency questions ${cqs ? `<span class="muted small">${cqs.passed}/${cqs.total}</span>` : ""}</h2><div class="sub">The questions this ontology must answer (cqs.yaml), run as SPARQL against the live graph.</div><div class="card">${cqHTML}</div>`;
+}
+
+// ---------- boot
+renderOverview(); renderSchema(); renderFacts(); renderSources(); renderRefused(); renderChecks();
+const [h0, h1] = location.hash.slice(1).split("=");
+if (h0 === "graph" && h1 && E.has(h1)) openEntity(h1); else show(TABS.some(t => t[0] === h0) ? h0 : "overview");
+</script>
+</body>
+</html>

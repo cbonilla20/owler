@@ -421,13 +421,14 @@ def graph_check_state(eng: Engine) -> dict:
             **{k: last.get(k) for k in ("at", "conforms", "violations", "by_kind")}}
 
 
-def graph_check(eng: Engine, limit: int = 200, if_needed: bool = False) -> dict:
+def graph_check(eng: Engine, limit: int = 200, if_needed: bool = False, save: bool = True) -> dict:
     """Full-graph SHACL pass: the gate shapes plus completeness (required predicates) over the whole live view.
 
     The ingest gate checks each candidate with its 1-hop neighbours only, so a few rules can still break later:
     an entity merge can join two values of a one-value predicate, a fact retracted on review can leave a required
     predicate empty, and a shape tightened in schema.yaml applies only to new writes. Run this after merges,
-    reviews or schema edits, or on a schedule. It reads only; fixing is a review action.
+    reviews or schema edits, or on a schedule. It reads only; fixing is a review action. `save=False` (the
+    dashboard) also leaves the saved result alone, so looking at a store changes nothing next to it.
     """
     from datetime import UTC, datetime
 
@@ -467,8 +468,9 @@ def graph_check(eng: Engine, limit: int = 200, if_needed: bool = False) -> dict:
     for v in out:
         by_kind[v["kind"]] = by_kind.get(v["kind"], 0) + 1
     res = {"conforms": bool(conforms) and not out, "violations": len(out), "by_kind": by_kind}
-    (eng.cfg.home / GRAPH_CHECK_FILE).write_text(json.dumps(
-        {"fingerprint": fingerprint, "at": datetime.now(UTC).isoformat(timespec="seconds"), **res}))
+    if save:
+        (eng.cfg.home / GRAPH_CHECK_FILE).write_text(json.dumps(
+            {"fingerprint": fingerprint, "at": datetime.now(UTC).isoformat(timespec="seconds"), **res}))
     return {**res, "results": out[:limit]}
 
 

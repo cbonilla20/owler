@@ -119,6 +119,7 @@ uv run owler --home $H sql "select predicate, origin, count(*) from assertion gr
 uv run owler --home $H evidence <assertion_id>   # re-verified against the stored source
 uv run owler --home $H cq                        # competency questions
 uv run owler --home $H contradictions            # denied facts, facts only a replaced document states, one-value conflicts
+uv run owler --home $H dashboard --out /tmp/owler.html --open   # one read-only HTML page: graph, quotes, schema, checks
 uv run owler --home $H eval                      # precision/recall, categorizer AUC, provenance
 uv run owler --home $H proposals                 # quarantined candidates (what the gate refused, and why)
 uv run owler --home $H export --format parquet --out /tmp/snap     # portable snapshot incl. raw sources

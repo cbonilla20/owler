@@ -341,6 +341,29 @@ def stats():
 
 
 @app.command()
+def dashboard(out: Path = typer.Option(None, "--out", help="HTML file to write (default: owler-dashboard.html in the "
+                                       "current folder; never inside the store)"),
+              checks: bool = typer.Option(True, "--checks/--no-checks",
+                                          help="Run the full SHACL check, contradictions and CQs (slower on big stores)"),
+              open_browser: bool = typer.Option(False, "--open", help="Open the page in the default browser"),
+              limit: int = typer.Option(2000, help="Refused candidates, violations and contradictions kept per list")):
+    """One self-contained HTML page to check a built ontology (decision 62): schema map, entity graph with every
+    fact's verified quote, refusals and proposals, SHACL, contradictions, CQs and computed insights. Read-only:
+    opens the store read-only, saves no check result, needs no model server."""
+    from . import dashboard as dash
+    eng = reader()
+    data = dash.build(eng, checks=checks, limit=limit)
+    out = out or Path("owler-dashboard.html")
+    out.write_text(dash.to_html(data))
+    if open_browser:
+        import webbrowser
+        webbrowser.open(out.resolve().as_uri())
+    emit({"written": str(out), "entities": len(data["entities"]), "facts": len(data["facts"]),
+          "insights": len(data["insights"]), "provenance_completeness": data["provenance"]["completeness"],
+          "errors": data["errors"]})
+
+
+@app.command()
 def export(out: Path = typer.Option(None, help="File (nquads) or directory (parquet)"),
            fmt: str = typer.Option("parquet", "--format", help="parquet | nquads"),
            blobs: bool = typer.Option(True, help="Include raw source blobs in the parquet snapshot")):
