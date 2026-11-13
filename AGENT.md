@@ -27,7 +27,7 @@ The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single so
 - **`src/owler/s1.py` / `llm.py`** - extraction prompt and model client; answers are cached by hash of (model, prompt, schema, input)
 - **`src/owler/evaluate.py`** - precision/recall, categorizer AUC, provenance completeness, CQ coverage against `gold.yaml`
 - **`src/owler/mcp_server.py`** - read-only MCP tools (`owler_search`, `owler_entity`, `owler_evidence`, `owler_lineage`, `owler_sparql`, ..., plus `find_<class>` / `get_<class>` generated from the schema)
-- **`docs/decisions.md`** - every decision taken, numbered. **`docs/open-questions.md`** - what is still open
+- **`docs/decisions.md`** - every decision about Owler itself, numbered. **`docs/open-questions.md`** - what is still open. **`docs/environment/`** - the same two files for runtime: inference server, which model fills each role, benchmarks, memory on this machine
 
 ## How to Use
 ```bash
@@ -42,7 +42,7 @@ uv run owler --home .owler/demo eval     # quality metrics against gold.yaml
 Exit codes: 0 ok, 1 error, 2 check failed, 3 dependency missing. Full command list in `README.md`.
 
 ## Rules for agents working here
-- **Decisions are delegated.** Pick, then record a numbered entry in `docs/decisions.md`. Reversing one needs a new entry. Report measured results honestly: the fixture sample is small, so say so next to any metric.
+- **Decisions are delegated.** Pick, then record a numbered entry in `docs/decisions.md`, or in `docs/environment/decisions.md` when it only holds for one machine or model build (server, model choice, thresholds for a build, benchmarks). Numbers are shared across both files; a decision with a product part and a runtime part is split under one number. Reversing one needs a new entry. Report measured results honestly: the fixture sample is small, so say so next to any metric.
 - **Secrets.** `OWLER_LLM_KEY` comes from `.env` (gitignored) only. Never write it to a file, log, test, commit or error message.
 - **One DuckDB writer.** Stop `owler mcp` (or any other writer) before `ingest`/`demo`. Use a separate `--home /tmp/...` for experiments; do not write to someone else's `.owler/demo` while it is in use.
 - **One heavy model job at a time.** Benchmarks and live runs share oMLX and 36 GB of unified memory. Do not run live S1 calls or a second benchmark while one is running; it skews timings and can swap. Offline work (`--offline`, `pytest`, docs, gold labelling) is always safe.

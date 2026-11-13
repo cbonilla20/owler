@@ -13,7 +13,7 @@ S1 categorizer (Decision-2.0)┘                                                
                                                                                             └─ rdflib SPARQL view
 ```
 
-Decisions: `docs/decisions.md`. Open items: `docs/open-questions.md`. Next steps and scenarios: `docs/roadmap.md`. Doc index: `docs/README.md`. Council adjudication: `docs/adjudication.md`.
+Decisions: `docs/decisions.md`. Open items: `docs/open-questions.md`. Runtime and benchmarks (server, models, memory): `docs/environment/`. Next steps and scenarios: `docs/roadmap.md`. Doc index: `docs/README.md`. Council adjudication: `docs/adjudication.md`.
 
 ## Setup
 

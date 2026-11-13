@@ -237,7 +237,7 @@ Labelling effort is about 1.5 days.
 
 ## 7. Open questions and quarantine
 
-Answered since: model size and runtime (decisions 2, 19-21), S1 confidence (decision 15, 18), graph engine (decision 5), delta size (decision 6). Still open items are in `open-questions.md`.
+Answered since: model size and runtime (decisions 2, 19-21, in `environment/decisions.md`), S1 confidence (decision 15, 18), graph engine (decision 5), delta size (decision 6). Still open items are in `open-questions.md`.
 
 **Quarantine.**
 - All unsourced numbers (F, G, H savings figures; "zero discard rate").
