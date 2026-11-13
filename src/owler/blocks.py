@@ -8,6 +8,8 @@ items into pairwise dependencies. These blocks have a grammar, so a parser reads
 - a box with no arrows whose label lists several items (`t3["a, b<br/>c"]`)                 -> each item partOf
   the enclosing subgraph (the box is a list, not a component)
 - folder tree line `├── child` under `parent/`                                              -> child partOf parent
+  (only in a block that is a tree: no box corners, most lines are branches; a drawn box-and-arrow diagram is left to
+  the extractor as text)
 
 Names are the labels, never the node IDs. Every fact quotes the block line it comes from, verbatim.
 `hide()` blanks the blocks out of the text the extractor reads, keeping every other offset unchanged.
@@ -21,6 +23,20 @@ from dataclasses import dataclass
 
 FENCE = re.compile(r"^(?P<fence>```|~~~)[ \t]*(?P<lang>[\w-]*)[^\n]*\n(?P<body>.*?)^(?P=fence)[ \t]*\r?$", re.MULTILINE | re.DOTALL)
 _TREE = re.compile(r"[├└]──")
+_TREE_LINE = re.compile(r"^[ \t│]*[├└]──")
+# Box-drawing corners and junctions a folder tree never has: a block with them is a drawn diagram (boxes and arrows),
+# whose `├──` are box edges, not tree branches.
+_BOX = re.compile(r"[┌┐┘┬┴┼┤╭╮╯╰╔╗╚╝═║]")
+_DRAWN = re.compile(r"[\u2500-\u257f\u2190-\u21ff\u25b2-\u25c4]")       # box lines, arrows, triangles
+
+
+def is_tree(body: str) -> bool:
+    """A folder tree: no box corners, and most lines are `├──` / `└──` branches (prose or a flow sketch with a few
+    branch marks is not)."""
+    lines = [ln for ln in body.splitlines() if ln.strip()]
+    if not lines or _BOX.search(body):
+        return False
+    return sum(bool(_TREE_LINE.match(ln)) for ln in lines) >= 0.6 * len(lines)
 # An arrow, its style and its label: `-->`, `-.->`, `==>`, each with an optional `|label|`, or the inline forms
 # `-- label -->`, `-. label .->`, `== label ==>`.
 _ARROW = re.compile(r"""\s*(?:
@@ -62,7 +78,7 @@ def find_blocks(text: str) -> list[tuple[str, int, int]]:
         body, lang = m.group("body"), m.group("lang").lower()
         if lang == "mermaid" and re.match(r"\s*(flowchart|graph)\b", body):
             out.append(("mermaid", m.start("body"), m.end("body")))
-        elif lang in ("", "text", "txt", "tree", "plain") and _TREE.search(body):
+        elif lang in ("", "text", "txt", "tree", "plain") and is_tree(body):
             out.append(("tree", m.start("body"), m.end("body")))
     return out
 
@@ -210,7 +226,7 @@ def _tree(body: str) -> list[BlockFact]:
             depth, entry = 0, raw.strip()
         entry = re.sub(r"\s+#.*$", "", entry).strip()
         nm = entry.rstrip("/").strip()
-        if not nm:
+        if not nm or _DRAWN.search(nm):
             continue
         while stack and stack[-1][0] >= depth:
             stack.pop()

@@ -236,7 +236,8 @@ class Engine:
                 if rank is None:
                     self.support_batch(chunk["text"], [cand])
                     rank = cand.s1_rank
-                if rank < self.cfg.support_min:
+                pmin = self.schema.predicates[cand.predicate].support_min
+                if rank < (pmin if pmin is not None else self.cfg.support_min):
                     return self._quarantine(cand, "low_support", run_id, stats)
             else:
                 stats.c["support_check_skipped"] += 1
@@ -307,9 +308,9 @@ class Engine:
             return
         qs = {}
         for i, c in enumerate(todo):
-            verb = self.schema.predicates[c.predicate].verb or "{s} " + c.predicate + " {o}"
             o = c.object.display if isinstance(c.object, Ref) else c.object
-            qs[f"q{i}"] = {"type": "noul", "instructions": f"Does the text state that {verb.format(s=c.subject.display, o=o)}?"}
+            claim = self.schema.predicates[c.predicate].sentence(c.predicate, c.subject.display, o)
+            qs[f"q{i}"] = {"type": "noul", "instructions": f"Does the text state that {claim}?"}
         ans = self.categorizer.decide(self._ctx_prefix + text, qs)
         for i, c in enumerate(todo):
             c.s1_rank = yes_prob(ans[f"q{i}"])

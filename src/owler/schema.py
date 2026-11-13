@@ -62,6 +62,17 @@ class PredicateDef(BaseModel):
     s1: bool = False                    # may S1 propose this predicate from prose?
     verb: str | None = None             # sentence template for yes/no checks: "{s} supersedes {o}"
     same_as: str | None = None          # standard property for the SPARQL view, e.g. dcterms:title
+    support_min: float | None = None    # S1 only: this predicate's own support threshold (None: the engine's)
+
+    def sentence(self, name: str, s: str, o: str) -> str:
+        """The claim the support check asks about: the `verb` template, else a readable default (decision 64).
+        Never "X partOf Y" or "X definition Z": the categorizer answers yes to ungrammatical claims far too often."""
+        if self.verb:
+            return self.verb.format(s=s, o=o)
+        words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name).replace("_", " ").lower()
+        if all(r in ("string", "date") for r in self.ranges()):
+            return f'the {words} of {s} is "{o}"'
+        return f"{s} {words} {o}"
 
     def domains(self) -> list[str]:
         return [self.domain] if isinstance(self.domain, str) else list(self.domain)
@@ -137,6 +148,9 @@ class Schema(BaseModel):
 
     def validate_self(self) -> list[str]:
         errs = []
+        for p, d in self.predicates.items():
+            if d.support_min is not None and not 0 < d.support_min <= 1:
+                errs.append(f"predicate {p}: support_min must be in (0, 1]")
         for c, d in self.classes.items():
             if d.parent and d.parent not in self.classes:
                 errs.append(f"class {c}: unknown parent {d.parent}")
