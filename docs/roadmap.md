@@ -12,11 +12,11 @@ What to build next, in order, and the scenarios Owler must serve. Written 2026-1
   the categorizer is an HTTP endpoint by default; torch/mlx are optional extras.
 - One real-data trial (on a private project, not in the repository). It produced most of the open items.
 - **The weak spot:** precision on real prose is 0.53 with Nemotron. Qwen3.6-35B reaches 0.75 but is parked (memory, step 3).
-- **Anchor for feature work (user direction, 2026-11-12):** Nemotron **without thinking** is the default extractor
-  and the baseline every new feature is measured against (golden set with the 4-bit MLX categorizer: S1 precision
-  0.944, recall 0.810, CQs 21/25). It also serves `ingest --discover` (`s1_discoverer`) for now; discovery should
-  move to a more capable model later. Thinking (decision 54) and Qwen stay optional engines; extractor-quality work
-  (steps 2-4, 10, 12) waits.
+- **Anchor for feature work (user direction, 2026-11-12, confirmed 2026-11-13 by decision 61):** Nemotron
+  **without thinking** is the default extractor and the baseline every new feature is measured against (golden set
+  with the 4-bit MLX categorizer: S1 precision 0.944, recall 0.810, CQs 21/25). Qwen serves `ingest --discover`.
+  Spark, thinking (decision 54) and Qwen as extractor stay optional engines; choosing the extractor waits for a
+  bigger labelled real-data set (step 2): on 4 docs, run-to-run noise was as large as the gaps between models.
 
 ## Next steps
 

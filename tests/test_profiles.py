@@ -58,3 +58,15 @@ def test_chat_template_kwargs_only_on_chat_engines():
     with pytest.raises(ValueError, match="chat_template_kwargs"):
         ModelsFile.model_validate({"engines": {"e": {"kind": "hash", "dim": 8, "chat_template_kwargs": {"x": 1}}},
                                    "roles": {"embedder": "e"}})
+
+
+def test_thinking_that_runs_out_of_tokens_is_a_bad_output_not_a_crash(tmp_path):
+    """A reasoning model can spend its whole budget thinking: no `content` at all (seen with Spark-X2.6-4B)."""
+    from owler.llm import BadModelOutput
+
+    llm = _llm(tmp_path, _profile(tmp_path, json_mode="free"), [])
+    msg = {"role": "assistant", "reasoning_content": "thinking..."}
+    llm.client = httpx.Client(base_url="http://localhost:9/v1", transport=httpx.MockTransport(
+        lambda req: httpx.Response(200, json={"choices": [{"message": msg, "finish_reason": "length"}]})))
+    with pytest.raises(BadModelOutput, match="empty answer"):
+        llm.chat_json("s", "u", SCHEMA)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-
 import re
 
 import httpx
@@ -67,9 +66,14 @@ class LLM:
         self.calls += 1
         r = self.client.post("/chat/completions", json=body)
         r.raise_for_status()
-        content = r.json()["choices"][0]["message"]["content"] or ""
+        choice = r.json()["choices"][0]
+        # A reasoning model can spend the whole token budget thinking: no `content`, finish_reason "length".
+        # That is a bad output for this chunk (counted, skipped), not a crash of the run.
+        content = (choice.get("message") or {}).get("content") or ""
         import jsonschema
         try:
+            if not content.strip():
+                raise ValueError(f"empty answer (finish_reason={choice.get('finish_reason')})")
             out = _parse_json(content) if self.cfg.llm_json == "free" else json.loads(content)
             jsonschema.validate(out, schema)
         except (ValueError, jsonschema.ValidationError) as e:
@@ -80,7 +84,7 @@ class LLM:
 
 def _parse_json(text: str) -> dict:
     """Pull the first JSON object out of a model answer (handles ```json fences and stray prose)."""
-    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
+    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
     try:
         return json.loads(text)
     except json.JSONDecodeError:

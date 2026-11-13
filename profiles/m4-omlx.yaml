@@ -14,7 +14,7 @@
 version: 1
 
 engines:
-  nemotron:                       # default: 5.3 GB on disk, equal quality to Qwen on our fixtures
+  nemotron:                       # default extractor: 5.3 GB on disk, golden 0.944 / 0.810, fast
     kind: openai_chat
     base_url: http://localhost:8999/v1
     model: NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e
@@ -25,7 +25,25 @@ engines:
     model: NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e
     json_mode: free               # required: schema-constrained decoding suppresses thinking (0 reasoning tokens)
     chat_template_kwargs: {enable_thinking: true}
-  qwen:                           # higher recall on ADRs, 20 GB on disk
+  spark:                          # Spark-X2.6-4B, bf16 7.7 GB: golden 1.00 / 0.825 but finds almost nothing in long real docs (decision 61)
+    kind: openai_chat
+    base_url: http://localhost:8999/v1
+    model: Spark-X2.6-4B
+    json_mode: schema
+    chat_template_kwargs: {enable_thinking: false}   # its template thinks by default
+  spark_low:                      # Spark thinking budget low (template default is high); free JSON: constrained decoding stops thinking
+    kind: openai_chat
+    base_url: http://localhost:8999/v1
+    model: Spark-X2.6-4B
+    json_mode: free
+    chat_template_kwargs: {enable_thinking: true, reasoning_effort: low}
+  spark_high:
+    kind: openai_chat
+    base_url: http://localhost:8999/v1
+    model: Spark-X2.6-4B
+    json_mode: free
+    chat_template_kwargs: {enable_thinking: true, reasoning_effort: high}
+  qwen:                           # 20 GB; answers vary run to run on oMLX (mtp build, decision 61)
     kind: openai_chat
     base_url: http://localhost:8999/v1
     model: Qwen3.6-35B-A3B-oQ4e-mtp
@@ -63,7 +81,7 @@ engines:
     kind: none
 
 roles:
-  s1_extractor: nemotron
-  s1_discoverer: nemotron        # `ingest --discover`; nemotron for now (2026-11-12), switch to a more capable model later (decision 48 measured qwen: 9x the candidates)
+  s1_extractor: nemotron         # default extractor everywhere (decision 61)
+  s1_discoverer: qwen            # `ingest --discover` (decision 48); qwen + categorizer do not fit together: use --no-decision or scripts/phased-ingest.sh
   embedder: gemma_embed
   categorizer: sol_mlx_http

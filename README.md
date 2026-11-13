@@ -182,6 +182,11 @@ Tasks ask for a role; the profile says which engine serves it. Roles: `s1_extrac
 resolves to and warns if an endpoint is not on this machine. A replay of recorded answers only works for the models
 that were recorded (decision 25), which is why replay loads `recorded-with.yaml`.
 
+The shipped M4 profile extracts with Nemotron (thinking off) and discovers with Qwen. Spark-X2.6-4B, Nemotron with
+thinking and Qwen as extractor are optional engines in it. Decision 61 has the comparison: the golden set alone does
+not predict yield on long real documents, and Qwen's answers vary from run to run on oMLX, so repeat a live
+comparison before trusting it.
+
 ## Reviewing proposals
 
 ```
