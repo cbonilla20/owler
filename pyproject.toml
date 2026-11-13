@@ -1,6 +1,6 @@
 [project]
 name = "owler"
-version = "0.1.0"
+dynamic = ["version"]          # from src/owler/__init__.py (docs/versioning.md)
 description = "Local-first evidence-grounded ontology engine (S0/S1/S2) with MCP and CLI access"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -34,6 +34,9 @@ owler = "owler.cli:app"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/owler/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/owler"]

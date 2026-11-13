@@ -23,6 +23,9 @@ def run_checks(cfg: Config, env_files: list[str]) -> list[dict]:
         except Exception as e:  # noqa: BLE001 - every failure is reported as a failed check, never a crash
             checks.append({"check": name, "ok": False, "detail": f"{type(e).__name__}: {e}", "required": required})
 
+    from . import __version__
+    from .db import STORE_FORMAT
+    chk("version", lambda: f"owler {__version__}, store format {STORE_FORMAT}", required=False)
     chk("config_files", lambda: (f"home={cfg.home.resolve()} domain={cfg.domain.resolve()}; user config dir "
                                  f"{paths.config_dir()}; .env read: {env_files or 'none'}; "
                                  f"models profile: {cfg.models_file or find_models_file() or 'none (offline mode)'}"), required=False)

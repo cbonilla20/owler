@@ -98,3 +98,27 @@ def test_changelog_source_ingests_without_model_and_links_issues(tmp_path):
                                        "sources: {d: {format: markdown, changelog: true}}\n")
     with pytest.raises(ValueError, match="changelog: true needs"):
         load_schema(tmp_path / "bad.yaml")
+
+
+def test_owler_ingests_its_own_changelog_with_stable_release_keys(tmp_path):
+    """Roadmap step 17: CHANGELOG.md is in the layout Owler parses; every version is a Release, nothing is invented."""
+    import re
+
+    log = (DOMAIN.parents[1] / "CHANGELOG.md").read_text()
+    dom = tmp_path / "dom"
+    dom.mkdir()
+    (dom / "schema.yaml").write_text("version: c1\nextends: [changelog]\nclasses: {}\npredicates: {}\n"
+                                     "sources: {changelog: {format: markdown, changelog: true}}\n")
+    eng = Engine(Config(home=tmp_path / "h", domain=dom, embed_provider="hash", embed_dim=256))
+    eng.llm.chat_json = lambda *a, **k: pytest.fail("a changelog source must not call the extractor")
+    try:
+        r = eng.ingest_bytes(log.encode(), "file:CHANGELOG.md", "changelog")
+        versions = set(re.findall(r"^## \[(\d+\.\d+\.\d+|Unreleased)\]", log, re.M))
+        keys = {x["canonical_key"] for x in eng.conn.execute("SELECT canonical_key FROM entity").fetchall()}
+        assert keys == versions and "0.5.0" in keys
+        assert r["accepted"] == r["changelog_facts"] and not r.get("quarantined") and not r.get("changelog_unplaced")
+        entries = len(re.findall(r"^- ", log, re.M))
+        assert eng.conn.execute("SELECT count(*) FROM assertion WHERE predicate='change'").fetchone()[0] == entries
+        assert query.verify(eng)["provenance_completeness"] == 1.0
+    finally:
+        eng.close()

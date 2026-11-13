@@ -50,11 +50,21 @@ class State:
     json: bool = False
 
 
+def _print_version(value: bool) -> None:
+    if value:
+        from . import __version__
+        from .db import STORE_FORMAT
+        print(f"owler {__version__} (store format {STORE_FORMAT})")
+        raise typer.Exit(EXIT_OK)
+
+
 @app.callback()
 def main(home: Path = typer.Option(Path(".owler"), "--home", envvar="OWLER_HOME", help="State directory"),
          domain: Path = typer.Option(None, "--domain", help="Domain dir (schema.yaml, mappers.py). Beats the domain "
                                      "saved by `init`; OWLER_DOMAIN is only a fallback for homes without one"),
-         json_out: bool = typer.Option(False, "--json", help="Machine-readable output")):
+         json_out: bool = typer.Option(False, "--json", help="Machine-readable output"),
+         version: bool = typer.Option(False, "--version", is_eager=True, callback=_print_version,
+                                      help="Print the Owler version and the store format it reads, then exit")):
     State.home, State.domain, State.json = home, domain, json_out
 
 

@@ -1,0 +1,90 @@
+# Changelog
+
+What changed for a user of Owler, per version. The reasons and measurements behind each line are in
+`docs/decisions.md` (and `docs/environment/decisions.md` for runtime choices); the number in brackets is the decision.
+Versioning rules and the public contracts they cover: `docs/versioning.md`. Layout: Keep a Changelog, so Owler can
+ingest this file itself (decision 56).
+
+Versions 0.1.0 to 0.4.0 were tagged afterwards on the commits that closed each day of work; the package metadata in
+those commits still says 0.1.0.
+
+## [Unreleased]
+
+## [0.5.0] - 2026-11-13
+
+### Changed
+- **Breaking:** the store format is versioned (format 2). Read-only commands, MCP included, refuse a store from an older Owler with exit 3 until `owler migrate` runs once; any write command migrates too (decision 67).
+- Read-only commands (`mcp`, `dashboard`, `search`, `stats`, ...) open the store without loading the domain's `mappers.py` or any model client (decision 65).
+- `contradictions` uses the document entity recorded at ingest instead of running the domain's mapper (decision 65).
+- `doctor`, `report` and the dashboard show every threshold in effect and where its value came from (decision 66).
+- The version has one source, `owler --version` prints it, and `doctor` reports it (decision 68).
+
+### Added
+- `owler migrate`, and a `manifest.json` in every Parquet snapshot; `import-parquet` refuses newer snapshots and upgrades older ones (decision 67).
+- `owler mcp --dashboard PATH` (or `OWLER_DASHBOARD`): review decisions made over MCP refresh the dashboard too (decision 65).
+- This changelog and `docs/versioning.md` (decision 68).
+
+### Fixed
+- A refused `low_support` fact on a predicate with its own `support_min` could not be accepted on review (decision 66).
+
+## [0.4.0] - 2026-11-13
+
+### Added
+- `owler dashboard`: one self-contained, read-only HTML page per store with the graph, every quote re-verified, the schema, refusals and checks (decision 62).
+- `--dashboard PATH` / `OWLER_DASHBOARD` on writing commands and `dashboard --if-needed` keep the page current (decision 63).
+- Per-predicate `support_min` in `schema.yaml` (decision 64).
+
+### Changed
+- Support questions for predicates without a `verb` read as sentences (decision 64).
+
+### Fixed
+- Drawn box-and-arrow diagrams are no longer parsed as folder trees (decision 64).
+- A reasoning model that spends its whole token budget thinking is a bad output for that chunk, not a crash (decision 61).
+
+## [0.3.0] - 2026-11-12
+
+### Changed
+- **Breaking:** machine setup is a models profile (`~/.config/owler/models.yaml`, `OWLER_MODELS`; templates in `profiles/`). torch and mlx moved to the extras `owler[torch]` and `owler[mlx]`; `embed_provider: omlx` is now `openai` (the old name is still read) (decision 52).
+- Embedding joins skip code-like and sibling names; per-class `merge` policy in `schema.yaml` (decision 55).
+
+### Added
+- Categorizer engine kind `http_systemone`, the default in the shipped profiles (decision 52).
+- `chat_template_kwargs` per chat engine, e.g. to turn thinking on (decision 54).
+- Changelog sources: shipped schema `changelog` and source option `changelog: true`, parsed without a model (decision 56).
+- Per-source arrow rules for diagrams and the neutral predicate `linksTo` (decision 57).
+- `CoListedFilter`: names a quote only lists side by side are not related (decision 58).
+- `check-graph --if-needed` with a saved result and a fingerprint (decision 59).
+- `owler contradictions` and MCP `owler_contradictions` (decision 60).
+
+### Fixed
+- Categorizer answers recorded with one model are never replayed for another (decision 51).
+
+## [0.2.0] - 2026-11-09
+
+### Added
+- Key policy per class: strict machine IDs, loose human handles (decision 34).
+- `owler_evidence` context and scopes, and MCP `owler_lineage` for decision chains (decisions 35-37).
+- SPARQL view in PROV-O and Dublin Core terms (decision 38).
+- `owler check-graph` and MCP `owler_check_graph`: the full SHACL pass (decision 39).
+- `owler report`, `ingest --report` and MCP `owler_report` (decision 43).
+- `owler review correct` and `owler review relabel` (decision 44).
+- Core schema (`Component`, `Concept`, `partOf`, `dependsOn`, `informs`) and per-source extraction scope (decisions 45, 46).
+- `owler ingest --discover` and the `s1_discoverer` role (decisions 47, 48).
+- Mermaid flowcharts and folder trees are parsed, not extracted (decision 49).
+
+### Changed
+- The CLI works from any folder (decision 42).
+- S1 never runs on issue text (decision 33).
+
+### Fixed
+- Quotes that drop markdown emphasis still match their source (decision 50).
+
+## [0.1.0] - 2026-11-08
+
+### Added
+- S0 mappers, S1 extraction with a categorizer, the S2 gate (structural checks and SHACL on the delta), one DuckDB store with Parquet snapshots and a SPARQL view (decisions 1-18).
+- Facts labelled with `modality`; only factual ones become assertions (decision 23).
+- The filter chain and role-based models (decisions 22, 24).
+- The review loop: `owler review list|show|accept|reject|reject-all`, merges, an audit trail (decisions 29-31).
+- MCP server, read-only unless `--allow-review` (decisions 10, 32).
+- Golden dataset `examples/software-gold50` with recorded model answers for offline tests (decisions 25, 26).

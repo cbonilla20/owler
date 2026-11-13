@@ -1007,7 +1007,6 @@ wheels = [
 
 [[package]]
 name = "owler"
-version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "duckdb" },
@@ -1061,7 +1060,7 @@ requires-dist = [
     { name = "transformers", marker = "extra == 'torch'", specifier = ">=5.17" },
     { name = "typer", specifier = ">=0.28.0" },
 ]
-provides-extras = ["torch", "mlx"]
+provides-extras = ["mlx", "torch"]
 
 [package.metadata.requires-dev]
 dev = [
