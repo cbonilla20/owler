@@ -116,14 +116,75 @@ def connect(cfg: Config, read_only: bool = False) -> DB:
     return DB(con, read_only)
 
 
-def init_db(conn: DB, dim: int, embed_id: str) -> None:
-    conn.execute(DDL.format(dim=dim))
+# ---- store format (roadmap step 16) ----------------------------------------------------------------------------
+# `meta.store_format` says which shape the tables have. A store from before the key is format 0. Each migration
+# brings a store from format n-1 to n; migrations are idempotent (safe on a fresh store, which the DDL above already
+# creates in the current shape). Writers migrate on open; readers refuse a format they do not know (`owler migrate`).
+
+STORE_FORMAT = 2
+
+
+def _m1_review_trail(conn: DB) -> None:
     for col, typ in (("decided_at", "TIMESTAMP"), ("decided_by", "TEXT"), ("decision_note", "TEXT"), ("result_id", "TEXT")):
-        conn.execute(f"ALTER TABLE proposal ADD COLUMN IF NOT EXISTS {col} {typ}")     # review trail (older stores)
-    conn.execute("ALTER TABLE source ADD COLUMN IF NOT EXISTS doc_entity TEXT")       # entity a document defines
+        conn.execute(f"ALTER TABLE proposal ADD COLUMN IF NOT EXISTS {col} {typ}")
+
+
+def _m2_doc_entity(conn: DB) -> None:
+    conn.execute("ALTER TABLE source ADD COLUMN IF NOT EXISTS doc_entity TEXT")   # filled by Engine.backfill_doc_entities
+
+
+MIGRATIONS = [(1, "proposal review trail (decided_at, decided_by, decision_note, result_id)", _m1_review_trail),
+              (2, "source.doc_entity: the entity a document defines (decision 65)", _m2_doc_entity)]
+assert [n for n, _, _ in MIGRATIONS] == list(range(1, STORE_FORMAT + 1))
+
+
+class StoreFormatError(RuntimeError):
+    pass
+
+
+def store_format(conn: DB) -> int:
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key='store_format'").fetchone()
+    except Exception:  # noqa: BLE001 - no meta table: an empty or foreign file, treated as format 0
+        return 0
+    return int(row["value"]) if row else 0
+
+
+def check_format(conn: DB) -> int:
+    """For read-only opens: the store must have exactly this code's format."""
+    n = store_format(conn)
+    if n > STORE_FORMAT:
+        raise StoreFormatError(f"store format {n} is newer than this owler understands ({STORE_FORMAT}): upgrade owler")
+    if n < STORE_FORMAT:
+        raise StoreFormatError(f"store format {n} is older than this owler's ({STORE_FORMAT}): run `owler migrate` "
+                               "once (or any write command), then retry")
+    return n
+
+
+def migrate(conn: DB, from_format: int | None = None) -> tuple[int, int]:
+    """Apply every migration above the store's format and record the new one. Returns (before, after)."""
+    before = store_format(conn) if from_format is None else from_format
+    if before > STORE_FORMAT:
+        raise StoreFormatError(f"store format {before} is newer than this owler understands ({STORE_FORMAT}): upgrade owler")
+    for n, _, fn in MIGRATIONS:
+        if n > before:
+            fn(conn)
+    conn.execute("INSERT OR REPLACE INTO meta VALUES('store_format', ?)", (str(STORE_FORMAT),))
+    return before, STORE_FORMAT
+
+
+def init_db(conn: DB, dim: int, embed_id: str) -> tuple[int, int]:
+    """Create or upgrade the tables (writers only). Returns (format before, format after)."""
+    fresh = conn.execute("SELECT count(*) FROM information_schema.tables WHERE table_name='entity'").fetchone()[0] == 0
+    before = STORE_FORMAT if fresh else store_format(conn)
+    if before > STORE_FORMAT:
+        raise StoreFormatError(f"store format {before} is newer than this owler understands ({STORE_FORMAT}): upgrade owler")
+    conn.execute(DDL.format(dim=dim))
+    migrated = migrate(conn, before)
     row = conn.execute("SELECT value FROM meta WHERE key='embed_dim'").fetchone()
     if row and int(row["value"]) != dim:
         raise RuntimeError(f"database was initialised with embed_dim={row['value']}, config says {dim}")
     if not row:
         conn.execute("INSERT INTO meta VALUES('embed_dim', ?)", (str(dim),))
         conn.execute("INSERT INTO meta VALUES('embed_id', ?)", (embed_id,))
+    return migrated

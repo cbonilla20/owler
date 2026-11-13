@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from .align import norm_alias
 from .config import Config
-from .db import DB, connect, init_db
+from .db import DB, check_format, connect, init_db
 from .embed import Embedder, make_embedder
 from .schema import Schema, load_schema
 
@@ -21,8 +21,15 @@ class Store:
         self.embedder = embedder or make_embedder(cfg)
         self.read_only = read_only
         self.conn: DB = connect(cfg, read_only=read_only)
-        if not read_only:
-            init_db(self.conn, self.embedder.dim, self.embedder.ident)
+        try:
+            if read_only:
+                check_format(self.conn)      # a reader cannot migrate: it refuses a shape it does not know
+                self.migrated = None
+            else:
+                self.migrated = init_db(self.conn, self.embedder.dim, self.embedder.ident)   # (before, after)
+        except Exception:
+            self.conn.close()
+            raise
         self.after_write = None     # optional callable(store), run by writers after a successful write (decision 63)
 
     def close(self) -> None:

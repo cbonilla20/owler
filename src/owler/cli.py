@@ -13,7 +13,7 @@ import typer
 from . import query
 from .categorizer import make_categorizer
 from .config import Config
-from .db import TABLES, DatabaseLocked
+from .db import STORE_FORMAT, TABLES, DatabaseLocked, StoreFormatError, migrate
 from .engine import Engine
 from .roles import recorded_profile, write_recorded_profile
 from .store import Store
@@ -119,6 +119,8 @@ def _opened(make, what: str):
         return obj
     except (DatabaseLocked, FileNotFoundError) as e:
         fail(str(e))
+    except StoreFormatError as e:
+        fail(str(e), EXIT_DEP)
     except Exception as e:  # noqa: BLE001 - reported as a clean CLI error with its type
         fail(f"cannot open {what}: {type(e).__name__}: {e}")
 
@@ -425,7 +427,21 @@ def export(out: Path = typer.Option(None, help="File (nquads) or directory (parq
             m.execute("INSERT INTO blobs VALUES(?,?)", (r["sha256"], cas_get(eng.cfg, r["sha256"])))
         m.execute(f"COPY blobs TO '{(out / 'blobs.parquet').as_posix()}' (FORMAT PARQUET)")
         counts["blobs"] = m.execute("SELECT count(*) FROM blobs").fetchone()[0]
-    emit({"written": str(out), "rows": counts})
+    manifest = snapshot_manifest(eng, counts)
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    emit({"written": str(out), "rows": counts, "manifest": manifest})
+
+
+MANIFEST = "manifest.json"
+
+
+def snapshot_manifest(st: Store, counts: dict) -> dict:
+    """What a Parquet snapshot holds and which Owler wrote it; `import-parquet` checks `store_format`."""
+    from . import __version__
+    meta = {r["key"]: r["value"] for r in st.conn.execute("SELECT key, value FROM meta")}
+    return {"owler_version": __version__, "store_format": int(meta.get("store_format", 0)),
+            "schema_version": st.schema.version, "embed_dim": int(meta.get("embed_dim", 0)),
+            "embed_id": meta.get("embed_id"), "rows": counts}
 
 
 @app.command("import-parquet")
@@ -440,6 +456,11 @@ def import_parquet(directory: Path):
     meta = {r["key"]: r["value"] for r in eng.conn.execute("SELECT * FROM read_parquet(?)", ((directory / "meta.parquet").as_posix(),))}
     if int(meta.get("embed_dim", eng.embedder.dim)) != eng.embedder.dim:
         fail(f"snapshot embed_dim={meta['embed_dim']} but config embed_dim={eng.embedder.dim}")
+    mf = directory / MANIFEST           # snapshots from before the manifest: the format is in meta.parquet, or 0
+    snap_format = int(json.loads(mf.read_text())["store_format"] if mf.exists() else meta.get("store_format", 0))
+    if snap_format > STORE_FORMAT:
+        fail(f"snapshot store format {snap_format} is newer than this owler understands ({STORE_FORMAT}): upgrade owler",
+             EXIT_DEP)
     counts = {}
     eng.conn.execute("BEGIN TRANSACTION")
     try:
@@ -449,8 +470,9 @@ def import_parquet(directory: Path):
             f = (directory / f"{t}.parquet").as_posix()
             eng.conn.execute(f"INSERT INTO {t} BY NAME SELECT * FROM read_parquet(?)", (f,))
             counts[t] = eng.conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+        migrate(eng.conn, snap_format)              # an older snapshot gets the same upgrades as an older store
         eng.conn.execute("COMMIT")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - reported with its type; nothing was imported
         eng.conn.execute("ROLLBACK")
         fail(f"import failed: {type(e).__name__}: {e}")
     bf = directory / "blobs.parquet"
@@ -463,7 +485,16 @@ def import_parquet(directory: Path):
             cas_put(eng.cfg, bytes(data))
             n += 1
         counts["blobs"] = n
-    emit({"imported": counts})
+    eng.backfill_doc_entities()                    # sources from a snapshot older than source.doc_entity
+    emit({"imported": counts, "store_format": {"snapshot": snap_format, "store": STORE_FORMAT}})
+
+
+@app.command("migrate")
+def migrate_cmd():
+    """Upgrade the store to this owler's format (writers do it on open; readers refuse an older store)."""
+    eng = engine(decision=False)
+    before, after = eng.migrated
+    emit({"store_format": {"before": before, "after": after}, "migrated": before != after})
 
 
 @app.command()

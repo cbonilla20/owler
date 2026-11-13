@@ -125,6 +125,7 @@ uv run owler --home $H eval                      # precision/recall, categorizer
 uv run owler --home $H proposals                 # quarantined candidates (what the gate refused, and why)
 uv run owler --home $H export --format parquet --out /tmp/snap     # portable snapshot incl. raw sources
 uv run owler --home /tmp/new init --domain examples/software-gold50 && uv run owler --home /tmp/new import-parquet /tmp/snap
+uv run owler --home $H migrate                  # upgrade a store from an older owler (readers refuse it until then, exit 3)
 
 # ingest your own data (stop `owler mcp` first: DuckDB allows one writer)
 uv run owler --home .owler ingest path/to/file.json --kind github_issues
