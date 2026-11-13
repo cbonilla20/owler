@@ -74,5 +74,10 @@ def test_per_predicate_threshold_refuses_what_the_engine_threshold_would_accept(
         assert 'Does the text state that the definition of Page cache is "Library"?' in cat.asked
         refused = [str(dict(r)) for r in eng.conn.execute("SELECT * FROM proposal").fetchall()]
         assert any("low_support" in r for r in refused)
+        # a reviewer may still accept it: the waiver beats the per-predicate threshold too (it used to refuse again)
+        from owler import query, review
+        pid = next(p["id"] for p in query.proposals(eng, "pending") if p.get("reason") == "low_support")
+        assert review.accept(eng, pid, "t", "the text does define it")["status"] == "accepted"
+        assert eng.support_waived is False
     finally:
         eng.close()

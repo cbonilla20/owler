@@ -12,6 +12,7 @@ import json
 import re
 from collections import Counter, defaultdict
 
+from . import thresholds as th
 from .store import Store
 
 _IDENT = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")          # g_port, d_yf: code or diagram identifiers
@@ -160,6 +161,7 @@ def build(eng: Store, examples: int = 5, sources: list[str] | None = None, sourc
         "refused_by_reason": reasons,
         "hints": hints,
         "schema_suggestions": sugg,
+        "thresholds": th.table(eng.cfg, eng.schema),
     }
 
 
@@ -228,6 +230,9 @@ def to_markdown(r: dict) -> str:
         L.append(f"| {k} | {v.get('sources', 0)} | {v.get('chunks', 0)} | {v.get('candidates_s0', 0)} | "
                  f"{v.get('candidates_s1', 0)} | {v.get('s1_model_calls', 0) if v.get('runs_with_call_counts') == v.get('sources') else 'n/a'} | {v.get('accepted', 0)} | "
                  f"{v.get('quarantined', 0)} | {round(v.get('seconds', 0))} |")
+    if r.get("thresholds"):
+        L.append("\n## Thresholds in effect\n")
+        L.append(f"{th.describe(r['thresholds'])}\n")
     L.append("\n## What to look at\n")
     L += [f"- {h}" for h in r["hints"]] or ["- Nothing unusual in the counts."]
     sg = r.get("schema_suggestions") or {}

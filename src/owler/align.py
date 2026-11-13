@@ -9,6 +9,7 @@ from difflib import SequenceMatcher
 from .config import Config
 from .embed import Embedder
 from .schema import Schema
+from .thresholds import effective
 
 _SUFFIX = {"inc", "corp", "corporation", "ltd", "llc", "co", "company", "gmbh", "sa", "plc"}
 
@@ -105,9 +106,8 @@ class Resolver:
             sim = 1.0 - r["d"]
             if sim > best_sim and not is_identifier(r["label"]) and not siblings(label, r["label"]):
                 best_id, best_sim, best_norm = r["id"], sim, norm_alias(r["label"])
-        th = self.cfg.thresholds
-        auto = policy.auto if policy.auto is not None else th.merge_auto
-        propose = policy.propose if policy.propose is not None else th.merge_propose
+        auto = effective(self.cfg, self.schema, "merge_auto", cls=cls).value
+        propose = effective(self.cfg, self.schema, "merge_propose", cls=cls).value
         if best_id and best_sim >= auto and _tok_overlap(n, best_norm) > 0:
             return Resolution(best_id, "embedding", best_sim, vec, label=label)
         if best_id and best_sim >= propose:

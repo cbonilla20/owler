@@ -87,12 +87,11 @@ def _ref(d) -> Ref | str:
 @contextmanager
 def _judgement_overridden(eng: Engine):
     """Reviewed facts skip the categorizer's support floor; every other check still runs."""
-    old = eng.cfg.thresholds.support_min
-    eng.cfg.thresholds.support_min = 0.0
+    old, eng.support_waived = eng.support_waived, True    # also over a per-predicate support_min (decision 64)
     try:
         yield
     finally:
-        eng.cfg.thresholds.support_min = old
+        eng.support_waived = old
 
 
 def _drop_new_proposals(eng: Engine, run_id: str) -> None:

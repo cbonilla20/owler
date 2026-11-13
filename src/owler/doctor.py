@@ -9,6 +9,7 @@ import httpx
 from . import paths
 from .config import Config
 from .roles import auth_headers, find_models_file, is_loopback
+from . import thresholds
 from .schema import load_schema
 
 
@@ -42,9 +43,11 @@ def run_checks(cfg: Config, env_files: list[str]) -> list[dict]:
         return (f"{src}: s1_extractor={cfg.llm_model or 'none'} ({cfg.llm_json}{tk}), "
                 f"s1_discoverer={cfg.discover_model or 'same as s1_extractor'}, "
                 f"embedder={cfg.embed_model if cfg.embed_provider == 'openai' else 'hash'}, "
-                f"categorizer={cat}, support_min={cfg.support_min}, triage_min={cfg.triage_min}; all endpoints are loopback")
+                f"categorizer={cat}; all endpoints are loopback")
 
     chk("model_roles", roles, required=False)
+    chk("thresholds", lambda: thresholds.describe(thresholds.table(cfg, load_schema(cfg.domain / "schema.yaml"))),
+        required=False)
     needs = {}                                               # key env var -> roles that use it
     for env, role, used in ((cfg.llm_key_env, "s1_extractor", bool(cfg.llm_base_url)),
                             (cfg.embed_key_env, "embedder", cfg.embed_provider == "openai"),

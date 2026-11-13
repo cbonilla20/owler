@@ -32,6 +32,7 @@ from .s2 import Gate
 from .schema import BlocksDef
 from .sources import store_source
 from .store import Store
+from .thresholds import effective
 
 
 def load_mappers(domain: Path):
@@ -93,9 +94,10 @@ class Engine(Store):
         self._ctx_prefix = ""
         self._in_tx = False
         self._jsonl_pending: list[tuple[str, str, dict]] = []
+        self.support_waived = False      # a reviewer accepted the fact: the support floor does not apply (review.py)
         self.backfill_doc_entities()
         self.pipeline = Pipeline([ModalityFilter(), SelfLoopFilter(),
-                                  QuoteGroundingFilter(cfg.thresholds.s1_min_quote_len), CoListedFilter()])
+                                  QuoteGroundingFilter(effective(cfg, None, "s1_min_quote_len").value), CoListedFilter()])
 
     def discoverer(self) -> S1Extractor:
         """Extractor for `ingest --discover`: the s1_discoverer role (a larger model finds categories better), or the
@@ -103,13 +105,7 @@ class Engine(Store):
         if not self.cfg.discover_model or self.cfg.discover_model == self.cfg.llm_model:
             return self.s1
         if getattr(self, "_discover_s1", None) is None:
-            import copy
-            dcfg = copy.copy(self.cfg)
-            dcfg.llm_model = self.cfg.discover_model
-            dcfg.llm_base_url = self.cfg.discover_base_url or self.cfg.llm_base_url
-            dcfg.llm_json = self.cfg.discover_json or self.cfg.llm_json
-            dcfg.llm_key_env = self.cfg.discover_key_env or self.cfg.llm_key_env
-            dcfg.llm_template_kwargs = self.cfg.discover_template_kwargs if self.cfg.discover_model else self.cfg.llm_template_kwargs
+            dcfg = self.cfg.for_role("s1_discoverer")
             llm = LLM(dcfg, self.conn, live=self.llm.live, replay_only=self.llm.replay_only)
             self._discover_s1 = S1Extractor(llm, self.schema, max_chars=self.cfg.s1_max_chars, overflow=self.cfg.s1_overflow)
         return self._discover_s1
@@ -245,7 +241,7 @@ class Engine(Store):
         else the engine's). Batched per chunk by ingest; computed here for a single commit."""
         c = p.cand
         p.rank = c.s1_rank
-        if c.origin != "s1" or c.kind != "fact":
+        if c.origin != "s1" or c.kind != "fact" or self.support_waived:
             return None
         if not self.categorizer.available:
             stats.c["support_check_skipped"] += 1
@@ -253,8 +249,8 @@ class Engine(Store):
         if p.rank is None:
             self.support_batch(p.chunk["text"], [c])
             p.rank = c.s1_rank
-        pmin = self.schema.predicates[c.predicate].support_min
-        return "low_support" if p.rank < (pmin if pmin is not None else self.cfg.support_min) else None
+        return "low_support" if p.rank < effective(self.cfg, self.schema, "support_min", predicate=c.predicate).value \
+            else None
 
     def _write(self, p: _Pending, run_id: str, stats: Stats) -> Outcome:
         """One transaction: new entities, aliases, merge proposals, the assertion (unless a duplicate), evidence."""
@@ -349,7 +345,7 @@ class Engine(Store):
         label, p = ans["choice"], float(ans["probabilities"][ans["choice"]])
         cand = Candidate(ref, t["predicate"], label, quote=text[:300], origin="s1", kind="observation",
                          s1_rank=p, chunk_id=chunk_id)
-        if p < self.cfg.triage_min:
+        if p < effective(self.cfg, self.schema, "triage_min").value:
             self._quarantine(cand, "low_triage_confidence", run_id, stats)
         else:
             self.commit(cand, run_id, stats)

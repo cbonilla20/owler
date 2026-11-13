@@ -660,10 +660,15 @@ function renderChecks() {
       : `<div class="side">${r.values.map(v => side(esc(String(v.object)), v.evidence)).join("")}</div>`}</div>`).join("");
   const cqHTML = !cqs ? `<div class="empty">No cqs.yaml in the domain, or not run.</div>` : cqs.results.map(r => `<div class="fact"><div class="h">${r.passed ? status("good", "pass") : status("bad", "fail")} <code>${esc(r.id)}</code> ${esc(r.question)}</div>
       ${r.passed ? "" : r.error ? `<div class="small nok">${esc(r.error)}</div>` : `<div class="side small"><div><b>Expected</b><pre class="quote">${esc(JSON.stringify(r.want, null, 1))}</pre></div><div><b>Got</b><pre class="quote">${esc(JSON.stringify(r.got, null, 1))}</pre></div></div>`}</div>`).join("");
+  const TH = D.meta.thresholds || {global: [], overrides: []};
+  const thHTML = `<table><tr><th>Threshold</th><th>Applies to</th><th>Value</th><th>Source</th></tr>
+    ${[...TH.global.map(e => ({...e, scope: "everything"})), ...TH.overrides.map(e => ({...e, scope: e.predicate ? "predicate " + e.predicate : "class " + e["class"]}))]
+      .map(e => `<tr><td class="mono">${esc(e.name)}</td><td>${esc(e.scope)}</td><td class="mono">${esc(String(e.value))}</td><td class="small muted">${esc(e.source)}</td></tr>`).join("")}</table>`;
   $("#t-checks").innerHTML = `
     <h2>Full-graph SHACL check</h2><div class="sub">Gate shapes plus required predicates over the whole live graph. Merges, retractions and schema edits can break rules that held at write time.</div><div class="card">${gcHTML}</div>
     <h2>Contradictions and stale documents</h2><div class="sub">Facts another passage denies, facts only a replaced document states, and one-value predicates with two values.</div><div class="card">${conHTML}</div>
-    <h2>Competency questions ${cqs ? `<span class="muted small">${cqs.passed}/${cqs.total}</span>` : ""}</h2><div class="sub">The questions this ontology must answer (cqs.yaml), run as SPARQL against the live graph.</div><div class="card">${cqHTML}</div>`;
+    <h2>Competency questions ${cqs ? `<span class="muted small">${cqs.passed}/${cqs.total}</span>` : ""}</h2><div class="sub">The questions this ontology must answer (cqs.yaml), run as SPARQL against the live graph.</div><div class="card">${cqHTML}</div>
+    <h2>Thresholds in effect</h2><div class="sub">Each value and where it came from: schema.yaml (per predicate or class) &gt; store config.json &gt; categorizer engine in the models profile &gt; default.</div><div class="card">${thHTML}</div>`;
 }
 
 // ---------- boot

@@ -27,7 +27,7 @@ ROLE_KINDS = {
 DEFAULT_KEY_ENV = "OWLER_LLM_KEY"
 
 
-class Thresholds(BaseModel):
+class CategorizerThresholds(BaseModel):
     """Categorizer cut-offs. They depend on the model (decision 51: 4-bit scores lower), so they live on its engine."""
     model_config = ConfigDict(extra="forbid")
     support_min: float | None = None
@@ -54,7 +54,7 @@ class EngineSpec(BaseModel):
     chat_template_kwargs: dict | None = None   # openai_chat: passed to the server's chat template, e.g.
                                               # {enable_thinking: true}. With oMLX, thinking needs json_mode: free
                                               # (schema-constrained decoding suppresses it; decision 54)
-    thresholds: Thresholds | None = None
+    thresholds: CategorizerThresholds | None = None
 
     @model_validator(mode="after")
     def _needs(self):

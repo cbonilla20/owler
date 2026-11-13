@@ -22,6 +22,7 @@ from pathlib import Path
 
 from . import query
 from . import report as rep
+from . import thresholds
 from .store import Store
 from .evidence import Verifier
 
@@ -192,7 +193,8 @@ def build(eng: Store, checks: bool = True, limit: int = 2000) -> dict:
     data = {
         "meta": {"home": str(eng.cfg.home), "domain": str(eng.cfg.domain), "namespace": ns,
                  "schema_version": sc.version, "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                 "extractor": eng.cfg.llm_model, "support_min": eng.cfg.support_min, "checks": checks},
+                 "extractor": eng.cfg.llm_model, "support_min": eng.cfg.support_min, "checks": checks,
+                 "thresholds": thresholds.table(eng.cfg, eng.schema)},
         "classes": classes, "predicates": predicates,
         "pairs": [{"p": p, "d": dc, "r": rc, "n": n} for (p, dc, rc), n in sorted(pairs.items())], "source_kinds": src_kinds,
         "sources": sorted(sources.values(), key=lambda s: s["uri"]),

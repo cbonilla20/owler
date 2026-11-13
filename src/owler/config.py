@@ -14,17 +14,16 @@ from pathlib import Path
 
 # Used only when the models profile does not say otherwise. Machine-neutral on purpose.
 OFFLINE_EMBED_DIM = 256
-SUPPORT_MIN = 0.5      # categorizer P(yes) that the quote supports the fact
-TRIAGE_MIN = 0.70      # categorizer probability to accept a triage observation
 
 
 @dataclass
 class Thresholds:
-    merge_auto: float = 0.95      # embedding similarity for auto-merge (also needs alias token overlap)
-    merge_propose: float = 0.80   # below this: new entity; between: merge proposal
+    """Store-level thresholds (`config.json`). Defaults and precedence: `thresholds.py`; read values through it."""
+    merge_auto: float = 0.95
+    merge_propose: float = 0.80
     s1_min_quote_len: int = 8
-    support_min: float | None = None   # None = the categorizer engine's value (models profile), else SUPPORT_MIN
-    triage_min: float | None = None    # None = the categorizer engine's value, else TRIAGE_MIN
+    support_min: float | None = None   # None = the categorizer engine's value (models profile), else the default
+    triage_min: float | None = None
 
 
 @dataclass
@@ -162,16 +161,30 @@ class Config:
 
     @property
     def support_min(self) -> float:
-        """Store value, else the categorizer engine's, else the built-in default."""
-        if self.thresholds.support_min is not None:
-            return self.thresholds.support_min
-        return (self.decision_thresholds or {}).get("support_min", SUPPORT_MIN)
+        """Engine-wide value (no schema override): store, else the categorizer engine's, else the default."""
+        from .thresholds import effective
+        return effective(self, None, "support_min").value
 
     @property
     def triage_min(self) -> float:
-        if self.thresholds.triage_min is not None:
-            return self.thresholds.triage_min
-        return (self.decision_thresholds or {}).get("triage_min", TRIAGE_MIN)
+        from .thresholds import effective
+        return effective(self, None, "triage_min").value
+
+    def for_role(self, role: str) -> Config:
+        """A copy whose S1 fields (`llm_*`) hold another chat role's engine, so one extractor class serves both
+        roles. Only `s1_discoverer` exists today; unbound, it falls back to `s1_extractor` (the same config)."""
+        import copy
+        if role == "s1_extractor" or not self.discover_model:
+            return self
+        if role != "s1_discoverer":
+            raise ValueError(f"no chat role {role!r}")
+        c = copy.copy(self)
+        c.llm_model = self.discover_model
+        c.llm_base_url = self.discover_base_url or self.llm_base_url
+        c.llm_json = self.discover_json or self.llm_json
+        c.llm_key_env = self.discover_key_env or self.llm_key_env
+        c.llm_template_kwargs = self.discover_template_kwargs
+        return c
 
     @staticmethod
     def key(env_name: str | None) -> str | None:
