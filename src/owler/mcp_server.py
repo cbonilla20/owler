@@ -8,7 +8,7 @@ import threading
 from mcp.server.mcpserver import MCPServer as FastMCP
 
 from . import query
-from .engine import Engine
+from .store import Store
 
 _LOCK = threading.RLock()
 
@@ -21,7 +21,7 @@ def _locked(fn):
     return inner
 
 
-def build_server(eng: Engine, allow_review: bool = False) -> FastMCP:
+def build_server(eng: Store, allow_review: bool = False) -> FastMCP:
     mcp = FastMCP("owler")
     _tool = mcp.tool
 

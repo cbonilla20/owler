@@ -15,6 +15,7 @@ Rules:
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 from contextlib import contextmanager
@@ -33,6 +34,17 @@ class ReviewError(Exception):
 def allow(actor: str, action: str, proposal: dict) -> bool:
     """Authorization hook. Always true in the MVP; the call sites exist so a policy can be added later."""
     return True
+
+
+def _writes(fn):
+    """A review decision that went through runs the store's post-write hook (the dashboard refresh, decision 63),
+    from the CLI and from MCP alike. A refused decision raises first and leaves the page alone."""
+    @functools.wraps(fn)
+    def inner(eng, *a, **kw):
+        res = fn(eng, *a, **kw)
+        eng.wrote()
+        return res
+    return inner
 
 
 def _load(eng: Engine, pid: str) -> tuple[dict, dict]:
@@ -95,6 +107,7 @@ def _drop_new_proposals(eng: Engine, run_id: str) -> None:
         p.write_text("".join(ln + "\n" for ln in keep))
 
 
+@_writes
 def accept(eng: Engine, pid: str, actor: str = "cli", note: str | None = None) -> dict:
     row, payload = _load(eng, pid)
     if row["status"] != "pending":
@@ -179,6 +192,7 @@ def _accept_merge(eng: Engine, pid: str, p: dict, actor: str, note: str | None) 
     return {"id": pid, "status": "accepted", "merged": {"removed": new, "kept": near}, "duplicates_retracted": len(dupes)}
 
 
+@_writes
 def reject(eng: Engine, pid: str, actor: str = "cli", note: str | None = None) -> dict:
     row, _ = _load(eng, pid)
     if row["status"] != "pending":
@@ -189,6 +203,7 @@ def reject(eng: Engine, pid: str, actor: str = "cli", note: str | None = None) -
     return {"id": pid, "status": "rejected"}
 
 
+@_writes
 def reject_where(eng: Engine, kind: str, reason_prefix: str | None, actor: str, note: str | None) -> dict:
     """Bulk dismissal, e.g. every `low_support` quarantine after you decided the categorizer was right."""
     n = 0
@@ -209,6 +224,7 @@ def parse_ref(eng: Engine, spec: str) -> Ref | str:
     return spec
 
 
+@_writes
 def correct(eng: Engine, pid: str, actor: str = "cli", note: str | None = None, subject: str | None = None,
             predicate: str | None = None, obj: str | None = None, quote: str | None = None) -> dict:
     """Accept a refused candidate in corrected form. The original payload is kept on the proposal."""
@@ -240,6 +256,7 @@ def correct(eng: Engine, pid: str, actor: str = "cli", note: str | None = None, 
             "was": {"reason": p.get("reason"), "fact": [p["subject"], p["predicate"], p["object"]]}}
 
 
+@_writes
 def relabel(eng: Engine, ref: str, label: str, actor: str = "cli", note: str | None = None) -> dict:
     """Give an entity a readable name. The old name stays as an alias, so search and matching still find it."""
     r = parse_ref(eng, ref)

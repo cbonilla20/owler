@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS run(
 CREATE TABLE IF NOT EXISTS source(
   id TEXT PRIMARY KEY, namespace TEXT NOT NULL, sha256 TEXT NOT NULL, kind TEXT NOT NULL,
   uri TEXT NOT NULL, size BIGINT NOT NULL, ingested_at TIMESTAMP DEFAULT CAST(now() AS TIMESTAMP),
+  doc_entity TEXT,
   UNIQUE(namespace, sha256, kind));
 CREATE TABLE IF NOT EXISTS chunk(
   id TEXT PRIMARY KEY, source_id TEXT NOT NULL REFERENCES source(id),
@@ -119,6 +120,7 @@ def init_db(conn: DB, dim: int, embed_id: str) -> None:
     conn.execute(DDL.format(dim=dim))
     for col, typ in (("decided_at", "TIMESTAMP"), ("decided_by", "TEXT"), ("decision_note", "TEXT"), ("result_id", "TEXT")):
         conn.execute(f"ALTER TABLE proposal ADD COLUMN IF NOT EXISTS {col} {typ}")     # review trail (older stores)
+    conn.execute("ALTER TABLE source ADD COLUMN IF NOT EXISTS doc_entity TEXT")       # entity a document defines
     row = conn.execute("SELECT value FROM meta WHERE key='embed_dim'").fetchone()
     if row and int(row["value"]) != dim:
         raise RuntimeError(f"database was initialised with embed_dim={row['value']}, config says {dim}")

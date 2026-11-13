@@ -22,7 +22,9 @@ The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single so
 
 ## Key Components
 - **Models profile** (`~/.config/owler/models.yaml`, `OWLER_MODELS`, or the checkout's untracked `models.yaml`; templates in `profiles/`) - role-decoupled models (`s1_extractor`, `s1_discoverer`, `embedder`, `categorizer`). Never put a machine path, URL or model name in `src/`. Replay pins `examples/software-gold50/recorded-with.yaml`. Precedence: offline fallbacks < profile < env (`OWLER_MODELS`, `OWLER_LLM_MODEL`, `OWLER_LLM_JSON`) < `owler init` flags. Default S1 generator: `NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e`; `Qwen3.6-35B` is the higher-recall option
-- **`src/owler/engine.py`** - ingestion, commit, gate wiring
+- **`src/owler/store.py`** - read context (config, schema, connection, embedder); every read path takes a `Store` and never loads `mappers.py`
+- **`src/owler/engine.py`** - the write path on a `Store`: ingestion, `commit` as named steps (schema, grounding, resolve, gate, support, write)
+- **`src/owler/evidence.py`** - quote location and verification against the content-addressed source
 - **`src/owler/pipeline.py`** - stateless candidate filters, one rejection reason each
 - **`src/owler/s1.py` / `llm.py`** - extraction prompt and model client; answers are cached by hash of (model, prompt, schema, input)
 - **`src/owler/evaluate.py`** - precision/recall, categorizer AUC, provenance completeness, CQ coverage against `gold.yaml`

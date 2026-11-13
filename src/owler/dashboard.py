@@ -22,42 +22,12 @@ from pathlib import Path
 
 from . import query
 from . import report as rep
-from .engine import Engine
-from .sources import cas_get, chunk_text_from_locator, sha256
+from .store import Store
+from .evidence import Verifier
 
 LIVE = "a.status='accepted' AND a.retracted_at IS NULL"
 _IDENT = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")
 NEAR_THRESHOLD = 0.1          # accepted S1 facts this close above support_min are listed for review first
-
-
-class _Verifier:
-    """Re-verifies evidence like `query._verify_evidence`, reading each source blob once."""
-
-    def __init__(self, eng: Engine):
-        self.eng, self.blobs = eng, {}
-
-    def text(self, sha: str) -> str | None:
-        if sha not in self.blobs:
-            try:
-                raw = cas_get(self.eng.cfg, sha)
-                self.blobs[sha] = raw.decode() if sha256(raw) == sha else None
-            except Exception:
-                self.blobs[sha] = None
-        return self.blobs[sha]
-
-    def check(self, v) -> bool:
-        text = self.text(v["sha"])
-        if text is None:
-            return False
-        try:
-            chunk = chunk_text_from_locator(text, json.loads(v["locator"]))
-            if chunk != v["ctext"]:
-                return False
-            a = json.loads(v["anchor"])
-            src = text if v["anchor_type"] == "span" else chunk
-            return src[a["start"]: a["end"]] == v["quote"]
-        except Exception:
-            return False
 
 
 def _short(uri: str) -> str:
@@ -82,7 +52,7 @@ def _components(nodes: list[str], edges: list[tuple[str, str]]) -> list[list[str
     return sorted(groups.values(), key=len, reverse=True)
 
 
-def build(eng: Engine, checks: bool = True, limit: int = 2000) -> dict:
+def build(eng: Store, checks: bool = True, limit: int = 2000) -> dict:
     """Everything the dashboard shows. `checks=False` skips SHACL, contradictions and CQs (faster)."""
     c, ns, sc = eng.conn, eng.cfg.namespace, eng.schema
 
@@ -111,13 +81,14 @@ def build(eng: Engine, checks: bool = True, limit: int = 2000) -> dict:
             e["aliases"].append(r["raw"])
 
     # ---- live facts with every evidence row, re-verified
-    ver = _Verifier(eng)
+    ver = Verifier(eng.cfg)
     evs = defaultdict(list)
     for v in c.execute("SELECT v.assertion_id, v.source_id, v.chunk_id, v.quote, v.anchor_type, v.anchor, "
                        "s.sha256 sha, c.locator, c.text ctext FROM evidence v JOIN source s ON s.id=v.source_id "
                        "JOIN chunk c ON c.id=v.chunk_id"):
         evs[v["assertion_id"]].append({"src": v["source_id"], "q": v["quote"], "sec": chunk_sec.get(v["chunk_id"]),
-                                       "ok": ver.check(v)})
+                                       "ok": ver.check(v["sha"], v["locator"], v["ctext"], v["anchor_type"],
+                                                                 v["anchor"], v["quote"])})
     facts = []
     for a in c.execute(f"SELECT a.* FROM assertion a WHERE a.namespace=? AND {LIVE} ORDER BY a.predicate, a.id", (ns,)):
         ev = evs.get(a["id"], [])
@@ -379,7 +350,7 @@ def insights(d: dict) -> list[dict]:
     return sorted(out, key=lambda x: order[x["level"]])
 
 
-def fingerprint(eng: Engine, checks: bool = True) -> str:
+def fingerprint(eng: Store, checks: bool = True) -> str:
     """Everything the page shows: the graph-check fingerprint (schema, shapes_extra.ttl, accepted reviews), every
     write to assertions, proposals, sources and entities, cqs.yaml, the check mode and the page template. Equal
     fingerprint, equal page; `--if-needed` skips the rebuild then."""
@@ -414,7 +385,7 @@ def page_fingerprint(path: Path) -> str | None:
     return m.group(1) if m else None
 
 
-def write(eng: Engine, out: Path, checks: bool = True, limit: int = 2000, if_needed: bool = False) -> dict:
+def write(eng: Store, out: Path, checks: bool = True, limit: int = 2000, if_needed: bool = False) -> dict:
     """Build the page and write it to OUT (never into the store). With if_needed, skip when OUT already shows
     this exact store state."""
     fp = fingerprint(eng, checks)

@@ -10,16 +10,17 @@ import yaml
 from rdflib import Dataset, Graph, Literal, URIRef
 from rdflib.namespace import RDF, RDFS, XSD
 
-from .engine import Engine
+from .store import Store
 from .schema import O, VOCAB, ent_iri, vocab_iri
-from .sources import cas_get, chunk_text_from_locator, sha256
+from .evidence import Verifier, read_verified
+from .sources import chunk_text_from_locator
 
 LIVE = ("a.status='accepted' AND (CAST($t AS TIMESTAMP) IS NULL OR (a.recorded_at <= CAST($t AS TIMESTAMP) "
         "AND (a.retracted_at IS NULL OR a.retracted_at > CAST($t AS TIMESTAMP)))) "
         "AND (CAST($t AS TIMESTAMP) IS NOT NULL OR a.retracted_at IS NULL)")
 
 
-def stats(eng: Engine) -> dict:
+def stats(eng: Store) -> dict:
     q = lambda sql: eng.conn.execute(sql).fetchone()[0]
     return {
         "sources": q("SELECT count(*) FROM source"), "chunks": q("SELECT count(*) FROM chunk"),
@@ -33,7 +34,7 @@ def stats(eng: Engine) -> dict:
     }
 
 
-def _ev_for(eng: Engine, assertion_id: str, limit: int = 3) -> list[dict]:
+def _ev_for(eng: Store, assertion_id: str, limit: int = 3) -> list[dict]:
     rows = eng.conn.execute(
         "SELECT v.id, v.quote, v.anchor_type, v.anchor, s.uri, s.sha256 FROM evidence v JOIN source s ON s.id=v.source_id "
         "WHERE v.assertion_id=? LIMIT ?", (assertion_id, limit)).fetchall()
@@ -41,7 +42,7 @@ def _ev_for(eng: Engine, assertion_id: str, limit: int = 3) -> list[dict]:
              "anchor": json.loads(r["anchor"]), "quote": r["quote"]} for r in rows]
 
 
-def search(eng: Engine, text: str, cls: str | None = None, k: int = 5) -> dict:
+def search(eng: Store, text: str, cls: str | None = None, k: int = 5) -> dict:
     hits: dict[str, dict] = {}
     # 1) exact key / alias
     from .align import norm_alias
@@ -82,7 +83,7 @@ def search(eng: Engine, text: str, cls: str | None = None, k: int = 5) -> dict:
     return {"query": text, "results": out, "text_hits": snippets}
 
 
-def find_entity(eng: Engine, ref: str, cls: str | None = None) -> dict | None:
+def find_entity(eng: Store, ref: str, cls: str | None = None) -> dict | None:
     from .align import norm_alias
     ns = eng.cfg.namespace
     for sql, args in (
@@ -103,7 +104,7 @@ def find_entity(eng: Engine, ref: str, cls: str | None = None) -> dict | None:
     return None
 
 
-def entity_view(eng: Engine, ref: str, cls: str | None = None, as_of: str | None = None) -> dict:
+def entity_view(eng: Store, ref: str, cls: str | None = None, as_of: str | None = None) -> dict:
     e = find_entity(eng, ref, cls)
     if not e:
         return {"error": f"entity not found: {ref}"}
@@ -135,16 +136,12 @@ SCOPES = ("quote", "section", "document")
 DOC_CAP = 12000  # characters of document text returned per source
 
 
-def _source_sections(eng: Engine, source_id: str) -> list[dict] | None:
+def _source_sections(eng: Store, source_id: str) -> list[dict] | None:
     """All chunks of one source, re-verified against the content-addressed blob and grouped into sections
     (consecutive chunks with the same heading slug). None when the blob or any chunk fails verification."""
     src = eng.conn.execute("SELECT sha256 FROM source WHERE id=?", (source_id,)).fetchone()
-    try:
-        raw = cas_get(eng.cfg, src["sha256"])
-        if sha256(raw) != src["sha256"]:
-            return None
-        text = raw.decode()
-    except Exception:
+    text = read_verified(eng.cfg, src["sha256"])
+    if text is None:
         return None
     out: list[dict] = []
     for c in eng.conn.execute("SELECT id, text, locator FROM chunk WHERE source_id=? ORDER BY ord", (source_id,)):
@@ -173,7 +170,7 @@ def _capped(sections: list[dict], cap: int = DOC_CAP) -> tuple[list[dict], bool]
     return res, False
 
 
-def evidence(eng: Engine, assertion_id: str, context_chars: int = 0, scope: str = "quote") -> dict:
+def evidence(eng: Store, assertion_id: str, context_chars: int = 0, scope: str = "quote") -> dict:
     """Evidence rows, re-verified. Extra verified source text, for the rationale around a fact:
     - context_chars > 0: that many characters on each side of the quote, inside its chunk (max 2000);
     - scope="section": the whole section (markdown heading) that holds the quote;
@@ -215,7 +212,7 @@ def evidence(eng: Engine, assertion_id: str, context_chars: int = 0, scope: str 
     return out
 
 
-def lineage(eng: Engine, ref: str, predicate: str = "supersedes", with_text: bool = True,
+def lineage(eng: Store, ref: str, predicate: str = "supersedes", with_text: bool = True,
             as_of: str | None = None) -> dict:
     """Follow a replaces-style predicate (default `supersedes`) both ways from one entity and return the whole chain,
     newest first. Each node has its title and status facts, what it replaces, what replaced it, and (with_text) the
@@ -284,30 +281,19 @@ def lineage(eng: Engine, ref: str, predicate: str = "supersedes", with_text: boo
             "current": [n["entity"]["key"] or n["entity"]["label"] for n in nodes if n["current"]], "chain": nodes}
 
 
-def _verify_evidence(eng: Engine, evidence_id: str) -> bool:
-    v = eng.conn.execute("SELECT v.*, s.sha256 sha, s.kind skind, c.locator, c.text FROM evidence v "
+def _verify_evidence(eng: Store, evidence_id: str, ver: Verifier | None = None) -> bool:
+    v = eng.conn.execute("SELECT v.*, s.sha256 sha, c.locator, c.text FROM evidence v "
                          "JOIN source s ON s.id=v.source_id JOIN chunk c ON c.id=v.chunk_id WHERE v.id=?",
                          (evidence_id,)).fetchone()
-    try:
-        raw = cas_get(eng.cfg, v["sha"])
-        if sha256(raw) != v["sha"]:
-            return False
-        text = raw.decode()
-        chunk_text = chunk_text_from_locator(text, json.loads(v["locator"]))
-        if chunk_text != v["text"]:
-            return False
-        anchor = json.loads(v["anchor"])
-        if v["anchor_type"] == "span":
-            return text[anchor["start"] : anchor["end"]] == v["quote"]
-        return chunk_text[anchor["start"] : anchor["end"]] == v["quote"]
-    except Exception:
-        return False
+    return bool(v) and (ver or Verifier(eng.cfg)).check(v["sha"], v["locator"], v["text"], v["anchor_type"],
+                                                       v["anchor"], v["quote"])
 
 
-def verify(eng: Engine) -> dict:
+def verify(eng: Store) -> dict:
     ids = [r["id"] for r in eng.conn.execute("SELECT v.id FROM evidence v JOIN assertion a ON a.id=v.assertion_id "
                                               "WHERE a.status='accepted'")]
-    bad = [i for i in ids if not _verify_evidence(eng, i)]
+    ver = Verifier(eng.cfg)                           # each source blob is read once
+    bad = [i for i in ids if not _verify_evidence(eng, i, ver)]
     no_ev = [r["id"] for r in eng.conn.execute(
         "SELECT a.id FROM assertion a WHERE a.status='accepted' AND NOT EXISTS (SELECT 1 FROM evidence v WHERE v.assertion_id=a.id)")]
     total = eng.conn.execute("SELECT count(*) FROM assertion WHERE status='accepted'").fetchone()[0]
@@ -326,7 +312,7 @@ def _ts(v) -> Literal:
     return Literal(v.isoformat() if hasattr(v, "isoformat") else str(v), datatype=XSD.dateTime)
 
 
-def projection(eng: Engine, as_of: str | None = None) -> Graph:
+def projection(eng: Store, as_of: str | None = None) -> Graph:
     """Derived RDF view of the live store.
 
     Direct triples use Owler's own terms (`o:`), so existing queries keep working. Two standard layers are added:
@@ -398,7 +384,7 @@ def projection(eng: Engine, as_of: str | None = None) -> Graph:
 GRAPH_CHECK_FILE = "graph-check.json"
 
 
-def graph_fingerprint(eng: Engine) -> str:
+def graph_fingerprint(eng: Store) -> str:
     """What a full-graph check depends on beyond ingest (decision 59): the schema as loaded (with what it extends),
     shapes_extra.ttl, and every accepted review decision (merges, corrections, relabels, accepted quarantines; a
     merge also retracts duplicates). Ingest is checked at write time by the delta gate, so it is not included."""
@@ -411,7 +397,7 @@ def graph_fingerprint(eng: Engine) -> str:
     return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:16]
 
 
-def graph_check_state(eng: Engine) -> dict:
+def graph_check_state(eng: Store) -> dict:
     """The last full-graph check of this store and whether something it depends on changed since."""
     f = eng.cfg.home / GRAPH_CHECK_FILE
     if not f.exists():
@@ -421,7 +407,7 @@ def graph_check_state(eng: Engine) -> dict:
             **{k: last.get(k) for k in ("at", "conforms", "violations", "by_kind")}}
 
 
-def graph_check(eng: Engine, limit: int = 200, if_needed: bool = False, save: bool = True) -> dict:
+def graph_check(eng: Store, limit: int = 200, if_needed: bool = False, save: bool = True) -> dict:
     """Full-graph SHACL pass: the gate shapes plus completeness (required predicates) over the whole live view.
 
     The ingest gate checks each candidate with its 1-hop neighbours only, so a few rules can still break later:
@@ -474,7 +460,7 @@ def graph_check(eng: Engine, limit: int = 200, if_needed: bool = False, save: bo
     return {**res, "results": out[:limit]}
 
 
-def sparql(eng: Engine, query: str, as_of: str | None = None, limit: int = 200) -> dict:
+def sparql(eng: Store, query: str, as_of: str | None = None, limit: int = 200) -> dict:
     from rdflib.plugins.sparql import prepareQuery
     from rdflib.plugins.sparql.algebra import traverse
 
@@ -494,7 +480,7 @@ def sparql(eng: Engine, query: str, as_of: str | None = None, limit: int = 200) 
     return {"vars": vars_, "rows": rows}
 
 
-def run_cqs(eng: Engine, path: Path | None = None) -> dict:
+def run_cqs(eng: Store, path: Path | None = None) -> dict:
     path = path or eng.cfg.domain / "cqs.yaml"
     if not path.exists():
         return {"error": f"no cqs file at {path}", "total": 0, "passed": 0, "coverage": 0.0, "results": []}
@@ -515,7 +501,7 @@ def run_cqs(eng: Engine, path: Path | None = None) -> dict:
             "results": results}
 
 
-def export_nquads(eng: Engine, out: Path) -> int:
+def export_nquads(eng: Store, out: Path) -> int:
     ds = Dataset()
     n = 0
     for a in eng.conn.execute("SELECT * FROM assertion WHERE status='accepted' AND retracted_at IS NULL"):
@@ -527,7 +513,7 @@ def export_nquads(eng: Engine, out: Path) -> int:
     return n
 
 
-def proposals(eng: Engine, status: str = "pending", kind: str | None = None, limit: int = 100) -> list[dict]:
+def proposals(eng: Store, status: str = "pending", kind: str | None = None, limit: int = 100) -> list[dict]:
     q = "SELECT * FROM proposal WHERE status=?" + (" AND kind=?" if kind else "") + " ORDER BY id LIMIT ?"
     args = (status, kind, limit) if kind else (status, limit)
     return [{"id": r["id"], "kind": r["kind"], "status": r["status"], **json.loads(r["payload"])}

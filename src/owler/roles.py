@@ -140,3 +140,32 @@ def auth_headers(key: str | None, url: str) -> dict:
     if not key or not (is_loopback(url) or os.environ.get("OWLER_ALLOW_REMOTE") == "1"):
         return {}
     return {"Authorization": f"Bearer {key}"}
+
+
+# ---- recorded profiles: which models answered a dataset's s1_cache.jsonl (replay pins them, decision 52f) ----
+
+RECORDED_PROFILE = "recorded-with.yaml"
+
+
+def recorded_profile(domain: Path) -> Path | None:
+    """The models profile a dataset's `s1_cache.jsonl` was recorded with (cache keys include model names)."""
+    p = Path(domain) / RECORDED_PROFILE
+    return p if p.exists() else None
+
+
+def write_recorded_profile(cfg, domain: Path) -> None:
+    """Record which models answered, so replay uses the same names on any machine. No secrets, no server needed."""
+    engines, roles = {"hash_embed": {"kind": "hash", "dim": cfg.embed_dim}}, {"embedder": "hash_embed"}
+    if cfg.llm_model:
+        engines["s1"] = {"kind": "openai_chat", "base_url": cfg.llm_base_url, "model": cfg.llm_model, "json_mode": cfg.llm_json}
+        if cfg.llm_template_kwargs:
+            engines["s1"]["chat_template_kwargs"] = cfg.llm_template_kwargs
+        roles["s1_extractor"] = "s1"
+    if cfg.categorizer_configured:
+        c = {"kind": cfg.decision_kind, "model": cfg.decision_name}
+        c.update({"base_url": cfg.decision_url} if cfg.decision_kind == "http_systemone" else {"path": cfg.decision_model})
+        engines["categorizer"], roles["categorizer"] = c, "categorizer"
+    head = ("# Models that recorded s1_cache.jsonl (written by `owler smoke --record`). Replay (tests, smoke, demo --offline)\n"
+            "# loads this profile so cache keys match on any machine; no server is contacted.\n")
+    (Path(domain) / RECORDED_PROFILE).write_text(head + yaml.safe_dump(
+        {"version": 1, "engines": engines, "roles": roles}, sort_keys=False))

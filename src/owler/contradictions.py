@@ -11,59 +11,40 @@ Three kinds, each with the quotes on both sides:
   restated` when they say nothing (the fact may still hold: a reviewer confirms or retracts it).
 - `one_value_conflict`: a one-value (functional) predicate with two live values.
 
-Documents are known through each source kind's `doc_entity` mapper. Nothing is changed: a reviewer decides.
+Documents are known through each source kind's `doc_entity` mapper, recorded at ingest (`source.doc_entity`): this
+module never runs domain code. Nothing is changed: a reviewer decides.
 """
 
 from __future__ import annotations
 
 import json
 
-from .align import norm_alias
-from .engine import Engine, load_mappers
+from .store import Store
 
 LIVE = "a.status='accepted' AND a.retracted_at IS NULL"
 REPLACES = "dcterms:replaces"
 
 
-def _documents(eng: Engine) -> dict[str, str]:
-    """source id -> entity id of the document it defines (via the source kind's doc_entity mapper)."""
-    mappers = load_mappers(eng.cfg.domain)
-    out = {}
-    for s in eng.conn.execute("SELECT id, uri, kind FROM source WHERE namespace=?", (eng.cfg.namespace,)).fetchall():
-        spec = eng.schema.sources.get(s["kind"])
-        fn = getattr(mappers, spec.doc_entity, None) if spec and spec.doc_entity else None
-        if not fn:
-            continue
-        first = eng.conn.execute("SELECT text FROM chunk WHERE source_id=? ORDER BY ord LIMIT 1", (s["id"],)).fetchone()
-        ref = fn(s["uri"], first["text"]) if first else None
-        eid = _entity(eng, ref.cls, ref.key, ref.label) if ref else None
-        if eid:
-            out[s["id"]] = eid
-    return out
+def _documents(st: Store) -> tuple[dict[str, str], int]:
+    """source id -> entity id of the document it defines, as recorded at ingest (`source.doc_entity`, from the
+    kind's `doc_entity` mapper). Also the number of sources not recorded yet (a store from before the column,
+    never opened by a writer since: any write command fills them in)."""
+    out, pending = {}, 0
+    for s in st.conn.execute("SELECT id, kind, doc_entity FROM source WHERE namespace=?", (st.cfg.namespace,)).fetchall():
+        if s["doc_entity"]:
+            out[s["id"]] = s["doc_entity"]
+        elif s["doc_entity"] is None:
+            spec = st.schema.sources.get(s["kind"])
+            pending += bool(spec and spec.doc_entity)
+    return out, pending
 
 
-def _entity(eng: Engine, cls: str, key: str | None, label: str | None) -> str | None:
-    """Existing entity by exact key or normalised alias; never by embedding (a report must not guess)."""
-    if cls not in eng.schema.classes:
-        return None
-    k = eng.schema.normalize_key(cls, key or label or "") if (key or label) else None
-    if k:
-        r = eng.conn.execute("SELECT id FROM entity WHERE namespace=? AND class=? AND canonical_key=?",
-                             (eng.cfg.namespace, cls, k)).fetchone()
-        if r:
-            return r["id"]
-    rows = eng.conn.execute("SELECT DISTINCT e.id FROM alias a JOIN entity e ON e.id=a.entity_id "
-                            "WHERE e.namespace=? AND e.class=? AND a.norm=?",
-                            (eng.cfg.namespace, cls, norm_alias(label or key or ""))).fetchall()
-    return rows[0]["id"] if len(rows) == 1 else None
-
-
-def _name(eng: Engine, eid: str) -> str:
+def _name(eng: Store, eid: str) -> str:
     r = eng.conn.execute("SELECT class, coalesce(canonical_key, label) n FROM entity WHERE id=?", (eid,)).fetchone()
     return f"{r['class']}:{r['n']}" if r else eid
 
 
-def _evidence(eng: Engine, aid: str, docs: dict) -> list[dict]:
+def _evidence(eng: Store, aid: str, docs: dict) -> list[dict]:
     rows = eng.conn.execute("SELECT v.source_id, v.quote, s.uri FROM evidence v JOIN source s ON s.id=v.source_id "
                             "WHERE v.assertion_id=?", (aid,)).fetchall()
     return [{"source": r["uri"], "quote": r["quote"],
@@ -75,12 +56,12 @@ def _clean(ev: list[dict]) -> list[dict]:
     return [{k: v for k, v in e.items() if not k.startswith("_")} for e in ev]
 
 
-def _fact(eng: Engine, a) -> dict:
+def _fact(eng: Store, a) -> dict:
     o = _name(eng, a["object"]) if a["object_is_entity"] else a["object"]
     return {"subject": _name(eng, a["subject"]), "predicate": a["predicate"], "object": o, "assertion_id": a["id"]}
 
 
-def _replaced_by(eng: Engine) -> dict[str, set[str]]:
+def _replaced_by(eng: Store) -> dict[str, set[str]]:
     """entity -> every entity that replaces it, directly or down the chain."""
     preds = [p for p, d in eng.schema.predicates.items() if d.same_as == REPLACES]
     direct: dict[str, set[str]] = {}
@@ -100,8 +81,8 @@ def _replaced_by(eng: Engine) -> dict[str, set[str]]:
     return out
 
 
-def find(eng: Engine, limit: int = 200) -> dict:
-    docs = _documents(eng)
+def find(eng: Store, limit: int = 200) -> dict:
+    docs, pending = _documents(eng)
     replaced = _replaced_by(eng)
     doc_entities = set(docs.values())
     out: list[dict] = []
@@ -113,8 +94,8 @@ def find(eng: Engine, limit: int = 200) -> dict:
         d = json.loads(p["payload"])
         if not isinstance(d.get("object"), dict):
             continue
-        s = _entity(eng, d["subject"]["cls"], d["subject"].get("key"), d["subject"].get("label"))
-        o = _entity(eng, d["object"]["cls"], d["object"].get("key"), d["object"].get("label"))
+        s = eng.find_entity(d["subject"]["cls"], d["subject"].get("key"), d["subject"].get("label"))
+        o = eng.find_entity(d["object"]["cls"], d["object"].get("key"), d["object"].get("label"))
         if not (s and o) or s == o:
             continue
         for a in eng.conn.execute(f"SELECT * FROM assertion a WHERE subject=? AND predicate=? AND object=? "
@@ -174,4 +155,8 @@ def find(eng: Engine, limit: int = 200) -> dict:
     by_kind: dict[str, int] = {}
     for c in out:
         by_kind[c["kind"]] = by_kind.get(c["kind"], 0) + 1
-    return {"contradictions": len(out), "by_kind": by_kind, "results": out[:limit]}
+    res = {"contradictions": len(out), "by_kind": by_kind, "results": out[:limit]}
+    if pending:
+        res["warning"] = (f"{pending} sources have no recorded document entity (store from before it was recorded); "
+                          "run any write command once (e.g. `owler ingest` of one file) to fill them in")
+    return res

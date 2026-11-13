@@ -12,7 +12,7 @@ import json
 import re
 from collections import Counter, defaultdict
 
-from .engine import Engine
+from .store import Store
 
 _IDENT = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")          # g_port, d_yf: code or diagram identifiers
 
@@ -65,7 +65,7 @@ def _src_name(uri: str) -> str:
     return uri.split("/")[-1].removeprefix("file:")
 
 
-def build(eng: Engine, examples: int = 5, sources: list[str] | None = None, source_ids: list[str] | None = None) -> dict:
+def build(eng: Store, examples: int = 5, sources: list[str] | None = None, source_ids: list[str] | None = None) -> dict:
     """Report over the whole store, the sources whose URI contains one of `sources`, or the given source ids."""
     c, ns = eng.conn, eng.cfg.namespace
     src_rows = c.execute("SELECT id, uri, kind FROM source WHERE namespace=?", (ns,)).fetchall()
@@ -163,7 +163,7 @@ def build(eng: Engine, examples: int = 5, sources: list[str] | None = None, sour
     }
 
 
-def _hints(eng: Engine, kinds, accepted, refused) -> list[str]:
+def _hints(eng: Store, kinds, accepted, refused) -> list[str]:
     """Plain-language diagnoses from the counts. Each names the evidence that triggered it."""
     out, sc = [], eng.schema
     s1 = sum((k for k in kinds.values()), Counter())

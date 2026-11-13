@@ -18,12 +18,12 @@ def _actor(by: str | None) -> str:
 
 def _run(fn, eng=None, dashboard_to=None):
     from . import cli
+    if eng is not None and dashboard_to is not None:
+        eng.after_write = cli.dashboard_hook(dashboard_to)    # review.* calls it only after a decision went through
     try:
         res = fn()
     except review.ReviewError as e:
         cli.fail(str(e))
-    if eng is not None:
-        cli.post_dashboard(eng, dashboard_to)     # only after a decision that went through
     cli.emit(res)
 
 

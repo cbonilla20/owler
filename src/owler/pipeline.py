@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import Protocol
 
+from .evidence import locate_quote
 from .models import Candidate, Ref
 
 
@@ -79,11 +80,11 @@ class CoListedFilter:
 
 
 class QuoteGroundingFilter:
-    """The quote must appear in the chunk (whitespace tolerant and case sensitive, see engine.locate_quote)."""
+    """The quote must appear in the chunk (whitespace tolerant and case sensitive, see evidence.locate_quote)."""
 
     name = "quote_grounding"
 
-    def __init__(self, locate, min_len: int = 0):
+    def __init__(self, min_len: int = 0, locate=locate_quote):
         self.locate, self.min_len = locate, min_len
 
     def check(self, cand: Candidate, chunk_text: str) -> str | None:

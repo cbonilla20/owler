@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
-import re
 import subprocess
 import time
 from collections import Counter
@@ -16,8 +15,8 @@ from . import blocks, changelog
 from .align import Resolver, norm_alias
 from .categorizer import CachingCategorizer, Categorizer, NullCategorizer, yes_prob
 from .config import Config
-from .db import connect, init_db
-from .embed import Embedder, make_embedder
+from .embed import Embedder
+from .evidence import locate_quote
 from .ids import new_id
 from .llm import LLM
 from .models import Candidate, Outcome, Record, Ref
@@ -30,8 +29,9 @@ from .pipeline import (
 )
 from .s1 import S1Extractor
 from .s2 import Gate
-from .schema import BlocksDef, Schema, load_schema
+from .schema import BlocksDef
 from .sources import store_source
+from .store import Store
 
 
 def load_mappers(domain: Path):
@@ -44,35 +44,6 @@ def load_mappers(domain: Path):
     return mod
 
 
-def locate_quote(chunk_text: str, quote: str) -> tuple[int, int] | None:
-    """Offsets of `quote` in the chunk; whitespace-insensitive, case-sensitive."""
-    i = chunk_text.find(quote)
-    if i >= 0:
-        return i, i + len(quote)
-    toks = quote.split()
-    if not toks:
-        return None
-    m = re.search(r"\s+".join(re.escape(t) for t in toks), chunk_text)
-    if m:
-        return m.start(), m.end()
-    # Markdown emphasis is not text: a model quoting *"x"* as "x", or `name` as name, still quotes the source.
-    # The span returned is the source's own text, markup included, so the stored quote stays verbatim.
-    mk = "[*_`]*"
-    toks = [t for t in (re.sub(r"[*_`]", "", t) for t in toks) if t]
-    if not toks:
-        return None
-    pat = r"\s+".join(mk + "".join(re.escape(ch) + mk for ch in t) for t in toks)
-    m = re.search(pat, chunk_text)
-    if not m:
-        return None
-    a, b = m.start(), m.end()
-    while a < b and chunk_text[a] in "*_`" and quote.lstrip()[:1] not in "*_`":
-        a += 1                          # do not start or end the evidence on stray markup
-    while b > a and chunk_text[b - 1] in "*_`" and quote.rstrip()[-1:] not in "*_`":
-        b -= 1
-    return a, b
-
-
 @dataclass
 class Stats:
     c: Counter = field(default_factory=Counter)
@@ -83,16 +54,32 @@ class Stats:
         return {**dict(self.c), "quarantine_reasons": dict(self.reasons), "seconds": round(self.seconds, 2)}
 
 
-class Engine:
+@dataclass
+class _Pending:
+    """A candidate on its way through the stateful commit steps; each step fills in what the next needs."""
+    cand: Candidate
+    chunk: dict
+    quote: str = ""
+    qs: int = 0
+    qe: int = 0
+    rs: object = None
+    ro: object = None
+    sid: str = ""
+    oid: str = ""
+    literal: str | None = None
+    obj_cls: str | None = None
+    dup: dict | None = None
+    rank: float | None = None
+
+
+class Engine(Store):
+    """The write path over a `Store`: mappers, extraction, entity resolution, the gate, the categorizer.
+    Readers use `Store` instead (they never load the domain's mappers)."""
+
     def __init__(self, cfg: Config, *, live: bool = False, replay_only: bool = False,
                  categorizer: Categorizer | None = None, embedder: Embedder | None = None,
                  read_only: bool = False, decision: bool = True):
-        self.cfg = cfg
-        self.schema: Schema = load_schema(cfg.domain / "schema.yaml")
-        self.embedder = embedder or make_embedder(cfg)
-        self.conn = connect(cfg, read_only=read_only)
-        if not read_only:
-            init_db(self.conn, self.embedder.dim, self.embedder.ident)
+        super().__init__(cfg, read_only=read_only, embedder=embedder)
         self.mappers = load_mappers(cfg.domain)
         self.resolver = Resolver(self.conn, cfg, self.schema, self.embedder)
         self.gate = Gate(self.schema, self.conn, cfg.domain)
@@ -106,8 +93,9 @@ class Engine:
         self._ctx_prefix = ""
         self._in_tx = False
         self._jsonl_pending: list[tuple[str, str, dict]] = []
+        self.backfill_doc_entities()
         self.pipeline = Pipeline([ModalityFilter(), SelfLoopFilter(),
-                                  QuoteGroundingFilter(locate_quote, cfg.thresholds.s1_min_quote_len), CoListedFilter()])
+                                  QuoteGroundingFilter(cfg.thresholds.s1_min_quote_len), CoListedFilter()])
 
     def discoverer(self) -> S1Extractor:
         """Extractor for `ingest --discover`: the s1_discoverer role (a larger model finds categories better), or the
@@ -171,8 +159,11 @@ class Engine:
                               (eid, norm_alias(raw), raw))
 
     # ---- the S1 -> S2 loop for one candidate ---------------------------------------------------
+    # ---- commit: stateless filters (pipeline.py), then the stateful steps below, first rejection wins -----------
     def commit(self, cand: Candidate, run_id: str, stats: Stats) -> Outcome:
-        sc = self.schema
+        """One candidate through every check, in order: schema -> grounding (filter chain + quote span) -> entity
+        resolution -> gate (structural, SHACL delta, duplicate) -> support (categorizer) -> write. Each step returns a
+        rejection reason or None; a reason quarantines the candidate for review."""
         stats.c[f"candidates_{cand.origin}"] += 1
         if cand.gap is not None:
             # Discovery mode: the schema cannot hold this fact. It still has to be factual, not a self loop and
@@ -180,68 +171,95 @@ class Engine:
             chunk = self.conn.execute("SELECT text FROM chunk WHERE id=?", (cand.chunk_id,)).fetchone()
             reason = self.pipeline.reject_reason(cand, chunk["text"]) if chunk else "no_chunk"
             return self._quarantine(cand, reason or "schema_gap", run_id, stats, {"gap": cand.gap})
-        if cand.predicate not in sc.predicates:
-            self.propose("schema", {"what": "predicate", "name": cand.predicate}, run_id)
-            return self._quarantine(cand, "unknown_predicate", run_id, stats)
-        refs = [cand.subject] + ([cand.object] if isinstance(cand.object, Ref) else [])
-        for r in refs:
-            if r.cls not in sc.classes:
-                self.propose("schema", {"what": "class", "name": r.cls}, run_id)
-                return self._quarantine(cand, "unknown_class", run_id, stats)
-            if sc.classes[r.cls].key_pattern and not (r.key or sc.normalize_key(r.cls, r.label or "")):
-                return self._quarantine(cand, f"unkeyed_for_keyed_class:{r.cls}", run_id, stats)
-            if r.key:                   # key policy (decision 34): strict IDs must match; loose handles are normalised
-                k = sc.check_key(r.cls, r.key)
-                if k is None:
-                    return self._quarantine(cand, f"bad_key:{r.cls}", run_id, stats)
-                r.key = k
-
-        chunk = self.conn.execute("SELECT * FROM chunk WHERE id=?", (cand.chunk_id,)).fetchone()
-        reason = self.pipeline.reject_reason(cand, chunk["text"])
+        reason = self._check_schema(cand, run_id)
         if reason:
             return self._quarantine(cand, reason, run_id, stats)
-        quote = cand.quote or chunk["text"][:300]
-        span = locate_quote(chunk["text"], quote)
+        p = _Pending(cand, self.conn.execute("SELECT * FROM chunk WHERE id=?", (cand.chunk_id,)).fetchone())
+        for step in (self._ground, self._resolve, self._gate, self._support):
+            reason = step(p, stats)
+            if reason:
+                return self._quarantine(cand, reason, run_id, stats)
+        return self._write(p, run_id, stats)
+
+    def _check_schema(self, cand: Candidate, run_id: str) -> str | None:
+        """Predicate and classes exist; keys follow the key policy (decision 34). Unknown names become schema
+        proposals. Normalises `Ref.key` in place."""
+        sc = self.schema
+        if cand.predicate not in sc.predicates:
+            self.propose("schema", {"what": "predicate", "name": cand.predicate}, run_id)
+            return "unknown_predicate"
+        for r in [cand.subject] + ([cand.object] if isinstance(cand.object, Ref) else []):
+            if r.cls not in sc.classes:
+                self.propose("schema", {"what": "class", "name": r.cls}, run_id)
+                return "unknown_class"
+            if sc.classes[r.cls].key_pattern and not (r.key or sc.normalize_key(r.cls, r.label or "")):
+                return f"unkeyed_for_keyed_class:{r.cls}"
+            if r.key:                   # strict IDs must match; loose handles are normalised
+                k = sc.check_key(r.cls, r.key)
+                if k is None:
+                    return f"bad_key:{r.cls}"
+                r.key = k
+        return None
+
+    def _ground(self, p: _Pending, stats: Stats) -> str | None:
+        """The stateless filter chain, then the quote's exact span in the chunk (the stored quote is the source's)."""
+        reason = self.pipeline.reject_reason(p.cand, p.chunk["text"])
+        if reason:
+            return reason
+        span = locate_quote(p.chunk["text"], p.cand.quote or p.chunk["text"][:300])
         if span is None:   # unreachable while QuoteGroundingFilter is in the chain; kept as a guard
-            return self._quarantine(cand, "quote_not_in_source", run_id, stats)
-        qs, qe = span
-        quote = chunk["text"][qs:qe]
+            return "quote_not_in_source"
+        p.qs, p.qe = span
+        p.quote = p.chunk["text"][p.qs:p.qe]
+        return None
 
-        rs = self.resolver.resolve(cand.subject.cls, cand.subject.key, cand.subject.label)
-        literal = cand.object if isinstance(cand.object, str) else None
-        ro = None if literal is not None else self.resolver.resolve(
-            cand.object.cls, cand.object.key, cand.object.label)
-        sid = rs.entity_id or new_id("E")
-        oid = literal if literal is not None else (ro.entity_id or new_id("E"))
-        obj_cls = None if literal is not None else cand.object.cls
+    def _resolve(self, p: _Pending, stats: Stats) -> str | None:
+        """Entity resolution (decision 9, merge guards of decision 55). New entities get ids now, rows at write."""
+        c = p.cand
+        p.rs = self.resolver.resolve(c.subject.cls, c.subject.key, c.subject.label)
+        p.literal = c.object if isinstance(c.object, str) else None
+        p.ro = None if p.literal is not None else self.resolver.resolve(c.object.cls, c.object.key, c.object.label)
+        p.sid = p.rs.entity_id or new_id("E")
+        p.oid = p.literal if p.literal is not None else (p.ro.entity_id or new_id("E"))
+        p.obj_cls = None if p.literal is not None else c.object.cls
+        return None
 
-        errs = self.gate.structural(cand.subject.cls, cand.predicate, obj_cls, literal)
+    def _gate(self, p: _Pending, stats: Stats) -> str | None:
+        """S2: structural check and SHACL on the 1-hop delta. A fact already accepted only gains evidence."""
+        c = p.cand
+        errs = self.gate.structural(c.subject.cls, c.predicate, p.obj_cls, p.literal)
         if not errs:
-            errs = self.gate.shacl_delta(sid, cand.subject.cls, cand.predicate,
-                                         None if literal is not None else oid, obj_cls, literal)
-        # duplicate? (same s,p,o already accepted) -> add evidence only
-        dup = None
-        if not errs and rs.entity_id and (literal is not None or ro.entity_id):
-            dup = self.conn.execute(
+            errs = self.gate.shacl_delta(p.sid, c.subject.cls, c.predicate,
+                                         None if p.literal is not None else p.oid, p.obj_cls, p.literal)
+        if not errs and p.rs.entity_id and (p.literal is not None or p.ro.entity_id):
+            p.dup = self.conn.execute(
                 "SELECT id FROM assertion WHERE subject=? AND predicate=? AND object=? AND status='accepted' "
-                "AND retracted_at IS NULL", (sid, cand.predicate, oid)).fetchone()
-        if errs and not dup:
+                "AND retracted_at IS NULL", (p.sid, c.predicate, p.oid)).fetchone()
+        if errs and not p.dup:
             kind = "conflict" if any("more than" in e.lower() or "maxcount" in e.lower() for e in errs) else "gate"
-            return self._quarantine(cand, f"{kind}: {'; '.join(errs)}", run_id, stats)
+            return f"{kind}: {'; '.join(errs)}"
+        return None
 
-        # S1 support check: categorizer probability that the text states the fact (batched per chunk by ingest)
-        rank = cand.s1_rank
-        if cand.origin == "s1" and cand.kind == "fact":
-            if self.categorizer.available:
-                if rank is None:
-                    self.support_batch(chunk["text"], [cand])
-                    rank = cand.s1_rank
-                pmin = self.schema.predicates[cand.predicate].support_min
-                if rank < (pmin if pmin is not None else self.cfg.support_min):
-                    return self._quarantine(cand, "low_support", run_id, stats)
-            else:
-                stats.c["support_check_skipped"] += 1
+    def _support(self, p: _Pending, stats: Stats) -> str | None:
+        """S1 facts only: the categorizer's P(text states it) must reach `support_min` (per predicate, decision 64,
+        else the engine's). Batched per chunk by ingest; computed here for a single commit."""
+        c = p.cand
+        p.rank = c.s1_rank
+        if c.origin != "s1" or c.kind != "fact":
+            return None
+        if not self.categorizer.available:
+            stats.c["support_check_skipped"] += 1
+            return None
+        if p.rank is None:
+            self.support_batch(p.chunk["text"], [c])
+            p.rank = c.s1_rank
+        pmin = self.schema.predicates[c.predicate].support_min
+        return "low_support" if p.rank < (pmin if pmin is not None else self.cfg.support_min) else None
 
+    def _write(self, p: _Pending, run_id: str, stats: Stats) -> Outcome:
+        """One transaction: new entities, aliases, merge proposals, the assertion (unless a duplicate), evidence."""
+        cand, chunk, quote, qs, qe = p.cand, p.chunk, p.quote, p.qs, p.qe
+        rs, ro, sid, oid, literal, dup, rank = p.rs, p.ro, p.sid, p.oid, p.literal, p.dup, p.rank
         loc = json.loads(chunk["locator"])
         anchor = ({"start": loc["start"] + qs, "end": loc["start"] + qe} if loc["type"] == "span"
                   else {"index": loc["index"], "start": qs, "end": qe})
@@ -282,7 +300,7 @@ class Engine:
                     "INSERT INTO assertion(id, namespace, subject, predicate, object, object_is_entity, kind, status,"
                     " valid_from, schema_ver, s1_rank, origin, run_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (aid, self.cfg.namespace, sid, cand.predicate, oid, literal is None, cand.kind,
-                     "accepted", cand.valid_from, sc.version, rank, cand.origin, run_id))
+                     "accepted", cand.valid_from, self.schema.version, rank, cand.origin, run_id))
                 status = "accepted"
             self.conn.execute(
                 "INSERT INTO evidence(id, assertion_id, source_id, chunk_id, anchor_type, anchor, quote, context_hash)"
@@ -397,9 +415,31 @@ class Engine:
             for ref in subjects.values():
                 self.triage(ref, ch["id"], ch["text"], run_id, stats)
         stats.seconds = time.time() - t0
+        self._record_doc_entity(source_id, doc_ref)
         self.conn.execute("UPDATE run SET stats=? WHERE id=?", (json.dumps(stats.as_dict()), run_id))
         return {"source_id": source_id, "run_id": run_id, "status": "resumed" if resumed else "ingested",
                 **stats.as_dict()}
+
+    def _record_doc_entity(self, source_id: str, ref: Ref | None) -> None:
+        """Which entity this document defines (its kind's `doc_entity` mapper), kept on the source row so readers
+        (contradictions) never run domain code. '' = the kind has a doc_entity mapper but no entity matched."""
+        eid = self.find_entity(ref.cls, ref.key, ref.label) if ref else None
+        self.conn.execute("UPDATE source SET doc_entity=? WHERE id=?", (eid or "", source_id))
+
+    def backfill_doc_entities(self) -> int:
+        """Stores ingested before `source.doc_entity` existed: compute it once, from the first chunk."""
+        if self.read_only or self.mappers is None:
+            return 0
+        n = 0
+        for s in self.conn.execute("SELECT id, uri, kind FROM source WHERE namespace=? AND doc_entity IS NULL",
+                                   (self.cfg.namespace,)).fetchall():
+            spec = self.schema.sources.get(s["kind"])
+            fn = getattr(self.mappers, spec.doc_entity, None) if spec and spec.doc_entity else None
+            first = self.conn.execute("SELECT text FROM chunk WHERE source_id=? ORDER BY ord LIMIT 1",
+                                      (s["id"],)).fetchone()
+            self._record_doc_entity(s["id"], fn(s["uri"], first["text"]) if (fn and first) else None)
+            n += 1
+        return n
 
     def _changelog_candidates(self, data: bytes, chunks, stats: Stats) -> dict[str, list[Candidate]]:
         """Changelog facts (decision 56) grouped by the chunk that holds each quote line."""

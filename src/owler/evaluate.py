@@ -12,7 +12,7 @@ from pyshacl import validate
 from rdflib.namespace import RDF, SH
 
 from . import query
-from .engine import Engine
+from .store import Store
 from .schema import O, to_shacl
 
 
@@ -20,12 +20,12 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC", str(s)).strip().lower())
 
 
-def _ref_str(eng: Engine, cls: str, key: str | None, label: str | None) -> str:
+def _ref_str(eng: Store, cls: str, key: str | None, label: str | None) -> str:
     k = key or (eng.schema.extract_key(cls, label or "") if cls in eng.schema.classes else None)
     return f"{cls}:{_norm(k or label or '')}"
 
 
-def _gold_str(eng: Engine, spec) -> str:
+def _gold_str(eng: Store, spec) -> str:
     spec = str(spec)
     m = re.match(r"^([A-Z][A-Za-z]+):(.+)$", spec)
     if m and m.group(1) in eng.schema.classes:
@@ -34,7 +34,7 @@ def _gold_str(eng: Engine, spec) -> str:
     return "lit:" + _norm(spec)
 
 
-def _fact_str(eng: Engine, s: str, p: str, o: str) -> str:
+def _fact_str(eng: Store, s: str, p: str, o: str) -> str:
     return f"{s}|{p}|{o}"
 
 
@@ -62,7 +62,7 @@ def _auc(pos: list[float], neg: list[float]) -> float | None:
     return round(wins / (len(pos) * len(neg)), 3)
 
 
-def evaluate(eng: Engine, gold_path: Path) -> dict:
+def evaluate(eng: Store, gold_path: Path) -> dict:
     gold = yaml.safe_load(Path(gold_path).read_text())
     g_s0 = {_fact_str(eng, _gold_str(eng, s), p, _gold_str(eng, o)) for s, p, o in map(_triple, gold.get("s0", []))}
     g_s1 = {_fact_str(eng, _gold_str(eng, s), p, _gold_str(eng, o)) for s, p, o in map(_triple, gold.get("s1", []))}

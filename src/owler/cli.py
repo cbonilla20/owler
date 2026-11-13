@@ -8,7 +8,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-import httpx
 import typer
 
 from . import query
@@ -16,8 +15,9 @@ from .categorizer import make_categorizer
 from .config import Config
 from .db import TABLES, DatabaseLocked
 from .engine import Engine
+from .roles import recorded_profile, write_recorded_profile
+from .store import Store
 from .evaluate import evaluate as run_eval
-from .roles import auth_headers
 
 
 from . import paths  # noqa: E402
@@ -112,21 +112,28 @@ def load_cfg() -> Config:
     return cfg
 
 
-def engine(live=False, replay_only=False, decision=True, read_only=False) -> Engine:
-    cfg = load_cfg()
-    cat = make_categorizer(cfg) if (decision and not replay_only and cfg.categorizer_configured) else None
+def _opened(make, what: str):
     try:
-        eng = Engine(cfg, live=live, replay_only=replay_only, categorizer=cat, read_only=read_only, decision=decision)
-        _OPEN.append(eng)   # closed by emit()/fail(): releases the DuckDB file lock when the command ends
-        return eng
+        obj = make()
+        _OPEN.append(obj)   # closed by emit()/fail(): releases the DuckDB file lock when the command ends
+        return obj
     except (DatabaseLocked, FileNotFoundError) as e:
         fail(str(e))
-    except Exception as e:
-        fail(f"cannot open engine: {type(e).__name__}: {e}")
+    except Exception as e:  # noqa: BLE001 - reported as a clean CLI error with its type
+        fail(f"cannot open {what}: {type(e).__name__}: {e}")
 
 
-def reader() -> Engine:
-    return engine(decision=False, read_only=True)
+def engine(live=False, replay_only=False, decision=True) -> Engine:
+    """The write path (loads the domain's mappers)."""
+    cfg = load_cfg()
+    cat = make_categorizer(cfg) if (decision and not replay_only and cfg.categorizer_configured) else None
+    return _opened(lambda: Engine(cfg, live=live, replay_only=replay_only, categorizer=cat, decision=decision), "engine")
+
+
+def reader() -> Store:
+    """A read-only store: no mappers, no models, no write lock."""
+    cfg = load_cfg()
+    return _opened(lambda: Store(cfg, read_only=True), "store")
 
 
 DASHBOARD_HELP = ("After the write, refresh this dashboard page (same as `owler dashboard --if-needed --out PATH`). "
@@ -134,18 +141,24 @@ DASHBOARD_HELP = ("After the write, refresh this dashboard page (same as `owler 
 DASHBOARD_OPT = typer.Option(None, "--dashboard", envvar="OWLER_DASHBOARD", help=DASHBOARD_HELP)
 
 
-def post_dashboard(eng: Engine, path: Path | None) -> None:
-    """Post-write hook (decision 63): rebuild the dashboard from the store the command just changed. Runs only after
-    the write succeeded, in the same process (no second DuckDB opener), and reads only. A dashboard error never fails
-    the write: it is reported on stderr."""
-    if path is None:
-        return
-    from . import dashboard as dash
-    try:
-        r = dash.write(eng, Path(path), if_needed=True)
-        print(f"dashboard: {r['written']}" + (" (unchanged)" if r["skipped"] else ""), file=sys.stderr)
-    except Exception as e:
-        print(f"warning: dashboard not refreshed: {type(e).__name__}: {e}", file=sys.stderr)
+def dashboard_hook(path: Path | str):
+    """Post-write hook (decision 63): rebuild the dashboard from the store that was just changed. Runs only after a
+    write succeeded, in the same process (no second DuckDB opener), and reads only. A dashboard error never fails
+    the write: it is reported on stderr. Attach it as `store.after_write`; review decisions call it themselves."""
+    def refresh(st: Store) -> None:
+        from . import dashboard as dash
+        try:
+            r = dash.write(st, Path(path), if_needed=True)
+            print(f"dashboard: {r['written']}" + (" (unchanged)" if r["skipped"] else ""), file=sys.stderr)
+        except Exception as e:  # noqa: BLE001 - a dashboard problem must never fail the write
+            print(f"warning: dashboard not refreshed: {type(e).__name__}: {e}", file=sys.stderr)
+    return refresh
+
+
+def post_dashboard(eng: Store, path: Path | None) -> None:
+    """Refresh once after a command's writes (ingest, demo)."""
+    if path is not None:
+        dashboard_hook(path)(eng)
 
 
 @app.command()
@@ -476,128 +489,29 @@ def eval_cmd(gold: Path = typer.Option(None, help="gold.yaml; default <domain>/g
 
 
 @app.command()
-def mcp(allow_review: bool = typer.Option(False, help="Also expose accept/reject tools (opens the store read-write)")):
+def mcp(allow_review: bool = typer.Option(False, help="Also expose accept/reject tools (opens the store read-write)"),
+        dashboard_to: Path = DASHBOARD_OPT):
     """Serve the MCP tools over stdio (for Claude Code or any MCP client). Read-only unless --allow-review."""
     from .mcp_server import build_server
-    build_server(engine(decision=False) if allow_review else reader(), allow_review=allow_review).run()
+    if allow_review:
+        st = engine(decision=False)
+        if dashboard_to is not None:
+            st.after_write = dashboard_hook(dashboard_to)      # each accepted MCP review decision refreshes it
+    else:
+        st = reader()
+    build_server(st, allow_review=allow_review).run()
 
 
 @app.command()
 def doctor():
     """Check the local stack: schema, DuckDB, model server, embeddings, categorizer."""
-    checks = []
-
-    def chk(name, fn, required=True):
-        try:
-            checks.append({"check": name, "ok": True, "detail": fn(), "required": required})
-        except typer.Exit:
-            raise
-        except Exception as e:
-            checks.append({"check": name, "ok": False, "detail": f"{type(e).__name__}: {e}", "required": required})
-
     import os
 
-    from .roles import find_models_file
-    from .schema import load_schema
+    from .doctor import run_checks
     saved = (State.home / "config.json").exists()
     dom = State.domain or (None if saved else (Path(os.environ["OWLER_DOMAIN"]) if os.environ.get("OWLER_DOMAIN")
                                                else paths.reference_domain()))
-    cfg = Config.load(State.home, dom)
-    chk("config_files", lambda: (f"home={cfg.home.resolve()} domain={cfg.domain.resolve()}; user config dir "
-                                 f"{paths.config_dir()}; .env read: {ENV_FILES or 'none'}; "
-                                 f"models profile: {cfg.models_file or find_models_file() or 'none (offline mode)'}"), required=False)
-    chk("domain_schema", lambda: f"{len(load_schema(cfg.domain / 'schema.yaml').classes)} classes in {cfg.domain}/schema.yaml")
-    chk("duckdb", lambda: __import__("duckdb").__version__)
-
-    def roles():
-        from .roles import find_models_file, is_loopback
-        src = (Path(cfg.models_file) if cfg.models_file else None) or find_models_file()
-        if src is None:
-            return ("no models profile: offline mode (hash embeddings, no categorizer, S1 from recorded answers only). "
-                    "Copy one from profiles/ to ~/.config/owler/models.yaml or set OWLER_MODELS")
-        urls = {u for u in (cfg.llm_base_url, cfg.discover_base_url, cfg.embed_base_url, cfg.decision_url) if u}
-        remote = sorted(u for u in urls if not is_loopback(u))
-        if remote:
-            raise RuntimeError(f"non-local model endpoints (traffic leaves this machine): {remote}")
-        cat = "none" if not cfg.categorizer_configured else f"{cfg.decision_name} ({cfg.decision_kind})"
-        tk = f", {cfg.llm_template_kwargs}" if cfg.llm_template_kwargs else ""
-        return (f"{src}: s1_extractor={cfg.llm_model or 'none'} ({cfg.llm_json}{tk}), "
-                f"s1_discoverer={cfg.discover_model or 'same as s1_extractor'}, "
-                f"embedder={cfg.embed_model if cfg.embed_provider == 'openai' else 'hash'}, "
-                f"categorizer={cat}, support_min={cfg.support_min}, triage_min={cfg.triage_min}; all endpoints are loopback")
-
-    chk("model_roles", roles, required=False)
-    needs = {}                                               # key env var -> roles that use it
-    for env, role, used in ((cfg.llm_key_env, "s1_extractor", bool(cfg.llm_base_url)),
-                            (cfg.embed_key_env, "embedder", cfg.embed_provider == "openai"),
-                            (cfg.decision_key_env, "categorizer", cfg.decision_kind == "http_systemone")):
-        if used:
-            needs.setdefault(env or "OWLER_LLM_KEY", []).append(role)
-    for env, rs in needs.items():
-        chk(f"key {env}", lambda env=env, rs=rs: f"set (used by {', '.join(rs)})" if cfg.key(env) else
-            (_ for _ in ()).throw(RuntimeError(f"{env} not set (used by {', '.join(rs)}): put it in "
-                                               f"{paths.config_dir() / '.env'} (see .env.example) or export it")),
-            required=False)
-
-    def models():
-        ids = set()
-        for url, env in {(cfg.llm_base_url, cfg.llm_key_env), (cfg.embed_base_url, cfg.embed_key_env)}:
-            if not url:
-                continue
-            r = httpx.get(url + "/models", headers=auth_headers(cfg.key(env), url), timeout=5)
-            r.raise_for_status()
-            ids |= {m["id"] for m in r.json()["data"]}
-        want = [m for m in (cfg.llm_model, cfg.embed_model if cfg.embed_provider == "openai" else None) if m]
-        missing = [m for m in want if m not in ids]
-        if missing:
-            raise RuntimeError(f"{missing} not served; served: {sorted(ids)}")
-        return f"{', '.join(want)} served"
-
-    if cfg.llm_base_url or cfg.embed_provider == "openai":
-        chk("model_server", models)
-
-    def emb():
-        from .embed import make_embedder
-        v = make_embedder(cfg).embed(["ping"])[0]
-        if len(v) != cfg.embed_dim:
-            raise RuntimeError(f"embedding dim {len(v)} != configured {cfg.embed_dim}")
-        return f"{cfg.embed_model}: dim {len(v)}"
-
-    if cfg.embed_provider == "openai":
-        chk("embeddings", emb)
-
-    def chat():
-        r = httpx.post(cfg.llm_base_url + "/chat/completions", headers=auth_headers(cfg.llm_key, cfg.llm_base_url),
-                       timeout=60, json={"model": cfg.llm_model, "temperature": 0, "max_tokens": 8,
-                                         "messages": [{"role": "user", "content": "Reply with OK"}]})
-        r.raise_for_status()
-        return f"{cfg.llm_model} answered"
-
-    if cfg.llm_base_url:
-        chk("llm_chat", chat)
-
-    def categorizer():
-        from .categorizer import model_files_problem
-        if cfg.decision_kind == "http_systemone":
-            from .categorizer import HTTPSystemOneCategorizer
-            a = HTTPSystemOneCategorizer(cfg.decision_url, cfg.decision_name, cfg.key(cfg.decision_key_env), timeout=60) \
-                .decide("The sky is blue.", {"q": {"type": "noul", "instructions": "Does the text say the sky is blue?"}})
-            return f"{cfg.decision_name} at {cfg.decision_url} answered (P(yes)={float(a['q']['noul']):.2f})"
-        problem = model_files_problem(cfg.decision_model, cfg.decision_kind)
-        if problem:
-            raise RuntimeError(problem)
-        import importlib.util
-        mods = ["torch", "transformers"] + (["mlx", "mlx_lm"] if cfg.decision_kind == "mlx_classifier" else [])
-        missing = [m for m in mods if importlib.util.find_spec(m) is None]
-        if missing:
-            extra = "mlx" if cfg.decision_kind == "mlx_classifier" else "torch"
-            raise RuntimeError(f"{', '.join(missing)} missing: uv sync --extra {extra}")
-        return f"{cfg.decision_model} ({cfg.decision_kind}, in-process)"
-
-    if cfg.categorizer_configured:
-        chk("categorizer", categorizer, required=False)
-    else:
-        chk("categorizer", lambda: "not configured (categorizer steps will be skipped)", required=False)
+    checks = run_checks(Config.load(State.home, dom), ENV_FILES)
     bad = [c for c in checks if c["required"] and not c["ok"]]
     if State.json:
         emit({"ok": not bad, "checks": checks}, EXIT_OK if not bad else EXIT_DEP)
@@ -687,34 +601,6 @@ def cache_import(file: Path):
             eng.conn.execute("INSERT OR REPLACE INTO llm_cache(key, response) VALUES(?,?)", (d["key"], d["response"]))
             n += 1
     emit({"imported": n})
-
-
-RECORDED_PROFILE = "recorded-with.yaml"
-
-
-def recorded_profile(domain: Path) -> Path | None:
-    """The models profile a dataset's `s1_cache.jsonl` was recorded with (cache keys include model names)."""
-    p = Path(domain) / RECORDED_PROFILE
-    return p if p.exists() else None
-
-
-def write_recorded_profile(cfg: Config, domain: Path) -> None:
-    """Record which models answered, so replay uses the same names on any machine. No secrets, no server needed."""
-    import yaml
-    engines, roles = {"hash_embed": {"kind": "hash", "dim": cfg.embed_dim}}, {"embedder": "hash_embed"}
-    if cfg.llm_model:
-        engines["s1"] = {"kind": "openai_chat", "base_url": cfg.llm_base_url, "model": cfg.llm_model, "json_mode": cfg.llm_json}
-        if cfg.llm_template_kwargs:
-            engines["s1"]["chat_template_kwargs"] = cfg.llm_template_kwargs
-        roles["s1_extractor"] = "s1"
-    if cfg.categorizer_configured:
-        c = {"kind": cfg.decision_kind, "model": cfg.decision_name}
-        c.update({"base_url": cfg.decision_url} if cfg.decision_kind == "http_systemone" else {"path": cfg.decision_model})
-        engines["categorizer"], roles["categorizer"] = c, "categorizer"
-    head = ("# Models that recorded s1_cache.jsonl (written by `owler smoke --record`). Replay (tests, smoke, demo --offline)\n"
-            "# loads this profile so cache keys match on any machine; no server is contacted.\n")
-    (Path(domain) / RECORDED_PROFILE).write_text(head + yaml.safe_dump(
-        {"version": 1, "engines": engines, "roles": roles}, sort_keys=False))
 
 
 @app.command()
