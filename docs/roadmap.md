@@ -36,6 +36,7 @@ Status: `todo`, `doing`, `done` (with the decision number), `parked`.
 | 10 | `rejectsAlternative` in a separate S1 pass | Main-prompt version cost 3 facts and 2 CQs (decision 40) | Re-measured with the patch in `examples/software-gold50/experiments/` | todo |
 | 11 | Fix failing CQs cq18, cq20, cq24, cq25 | Missing `dependsOn`/`affects` facts | 25/25 or each failure explained | todo |
 | 12 | Categorizer thresholds for the 4-bit model (`support_min`, `triage_min`) | 4-bit scores true facts 0.05-0.1 lower: 4 gold `affects` facts and 3 triage labels fell just under the thresholds | Thresholds chosen on the set from step 2, golden floors re-checked, recall lost in decision 51 recovered without accepting negatives | todo (needs 2) |
+| 13 | **Visual dashboard to check a built ontology** (user request, 2026-11-13): a local, read-only page over a store: schema (classes, predicates, sources), entity graph with each fact's quote and source, refused candidates and merge proposals by reason, `check-graph` and `contradictions` results, competency questions pass/fail | Checking an ontology today means reading JSON from the CLI or MCP; a reviewer needs to see the graph, its evidence and its gaps at a glance | Opens on the stores of `examples/software-gold50` and the second real-data trial; every node and edge links to its verified quote; nothing writes to the store | todo (after the second real-data trial) |
 
 ### Parked until a trigger
 
