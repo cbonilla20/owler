@@ -61,7 +61,7 @@ def output_schema(schema: Schema, preds_in: list[str] | None = None, discover: b
     item = {
         "type": "object",
         "properties": {
-            "subject_class": {"type": "string", "enum": list(schema.classes)},
+            "subject_class": {"type": "string", "enum": list(schema.classes) + ([OTHER_C] if discover else [])},
             "subject": {"type": "string"},
             "predicate": {"type": "string", "enum": preds},
             "object_class": {"type": "string", "enum": classes},
