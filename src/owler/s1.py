@@ -11,8 +11,9 @@ SYSTEM = (
     "'quote' must be copied verbatim from the text (the phrase or sentence stating the fact). "
     "Write names exactly as in the text (for example ADR-3 or #12). Do not invent facts. "
     "Set 'modality' to 'factual' only when the text asserts the fact as true. Use 'negated' for 'does not ...', "
-    "'hypothetical' for 'would', 'could' or 'might' statements and plans, and 'counterfactual' for something "
-    "that was considered or rejected and will not happen. "
+    "'hypothetical' for 'would', 'could' or 'might' statements and for options or wishes not yet decided, and "
+    "'counterfactual' for something that was considered or rejected and will not happen. A decision or design the "
+    "text adopts is 'factual' even in the future tense ('We will use X', 'X will call Y', a spec of what is built). "
     "If nothing applies, return an empty list."
 )
 

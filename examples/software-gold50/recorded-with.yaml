@@ -6,15 +6,15 @@ engines:
     kind: hash
     dim: 256
   s1:
-    kind: openai_chat
-    base_url: http://localhost:8999/v1
-    model: NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-oQ4e
-    json_mode: schema
+    kind: agent
+    model: claude-haiku-5-5
   categorizer:
     kind: http_systemone
     model: Decision-2.0-Sol-2B-MLX-4bit
     base_url: http://localhost:8000/v1
-    thresholds: {support_min: 0.5, triage_min: 0.65}   # same as the 4-bit engines in profiles/m4-omlx.yaml (decision 73)
+    thresholds:
+      support_min: 0.5
+      triage_min: 0.65
 roles:
   embedder: hash_embed
   s1_extractor: s1

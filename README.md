@@ -145,23 +145,24 @@ A domain is a directory: `schema.yaml` (classes, predicates, source kinds), `map
 `def f(rec: Record) -> list[Candidate]`), optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. `owler inspect <dir>`
 profiles data for an agent drafting these. Mapper code is executed without a sandbox: review it.
 
-## Measured on software-gold50 (live models, 2026-11-12)
+## Measured on software-gold50 (recorded 2026-11-14)
 
-Nemotron-3.5-Bolt-E4B (S1, recorded 2026-11-08 after the key-policy change, decision 34) + embeddinggemma-2 +
-Decision-2.0-Sol-2B-MLX-4bit (categorizer, decision 51). The offline replay (`s1_cache.jsonl`, hashing embeddings)
-reproduces the same numbers. In brackets: the float32 categorizer (`sol` engine) on the same S1 answers.
+S1 by Claude Code subagents on Haiku (engine kind `agent`, decision 75) + Decision-2.0-Sol-2B-MLX-4bit (categorizer,
+decision 51), hashing embeddings. The offline replay (`s1_cache.jsonl`) reproduces the same numbers. In brackets: the
+previous recording, Nemotron-3.5-Bolt-E4B, on the same gold.
 
 | Metric | Value | Note |
 |---|---|---|
 | Provenance completeness | 1.00 | every accepted assertion re-verifies against its source |
 | S0 recall | 1.00 | 324 gold facts; 0/9 S0 negatives emitted |
-| S1 precision / recall | 0.949 / 0.889 (0.948 / 0.873) | 56 of 63 gold facts; `supersedes` 5/5, `affects` 28/31 (27/31), `dependsOn` 23/27 (ADR prompt scoped to its 3 predicates, decision 46). `affects` has its own `support_min` 0.35 (decision 73); bracketed values were measured at 0.5. 4-bit scores 4 true `affects` facts just under `support_min` |
+| S1 precision / recall | 1.00 / 0.825 (0.949 / 0.889) | 52 of 63 gold facts, no false one; `supersedes` 4/5, `affects` 25/31 (28/31), `dependsOn` 23/27. Haiku leaves out implicit facts ("Instead of the nightly job from ADR-19") that Nemotron stated |
 | S1 negatives accepted | 0 / 20 | negated, counterfactual, hypothetical and decoy statements |
-| Categorizer AUC (supported vs not) | 0.897 (0.892) | 59 vs 14 judged candidates: few negatives, read with care |
-| Triage accuracy / coverage | 0.946 / 0.685 (0.944 / 0.667) | 37 of 54 issues answered (`triage_min` 0.65 for the 4-bit model, decision 73); the rest go to review as low confidence |
-| Competency questions | 22 / 25 | failed: cq20, cq24 (`dependsOn` stated as "waits for", "relies on": never extracted), cq25 (two issues triaged wrongly with confidence) |
+| Categorizer AUC (supported vs not) | not measurable (0.897) | no wrong S1 candidate reached the support check (53 vs 0) |
+| Triage accuracy / coverage | 0.946 / 0.685 | 37 of 54 issues answered (`triage_min` 0.65 for the 4-bit model, decision 73); the rest go to review as low confidence |
+| Competency questions | 20 / 25 (22 / 25) | failed: cq14, cq15 (the implicit ADR-25 -> ADR-19 supersession), cq20, cq24 (`dependsOn` stated as "waits for", "relies on"), cq25 (two issues triaged wrongly with confidence) |
 
-Categorizer memory (Owler process peak): 6.5 GB with 4-bit MLX, 13.3 GB with float32; demo 16 s vs 38 s with S1 replayed.
+On real prose the gap reverses: first real-data trial precision 0.97 (Haiku) vs 0.28 (Nemotron) on the same prompts
+(decision 74). Categorizer memory (Owler process peak): 6.5 GB with 4-bit MLX, 13.3 GB with float32; demo 16 s vs 38 s with S1 replayed.
 One annotator, one run per model. Floors in `gold.yaml` are regression guards, not quality claims.
 
 ## Known limitations
@@ -187,8 +188,8 @@ Tasks ask for a role; the profile says which engine serves it. Roles: `s1_extrac
 resolves to and warns if an endpoint is not on this machine. A replay of recorded answers only works for the models
 that were recorded (decision 25), which is why replay loads `recorded-with.yaml`.
 
-The shipped M4 profile extracts with Nemotron (thinking off) and discovers with Qwen. Spark-X2.6-4B, Nemotron with
-thinking and Qwen as extractor are optional engines in it. Decision 61 has the comparison: the golden set alone does
+The shipped M4 profile extracts and discovers with the Haiku agent (decision 75); Nemotron (thinking off), Qwen,
+Spark-X2.6-4B and Nemotron with thinking stay as local engines in it. Decision 61 has the comparison: the golden set alone does
 not predict yield on long real documents, and Qwen's answers vary from run to run on oMLX, so repeat a live
 comparison before trusting it.
 

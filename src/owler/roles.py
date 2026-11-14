@@ -159,7 +159,10 @@ def recorded_profile(domain: Path) -> Path | None:
 def write_recorded_profile(cfg, domain: Path) -> None:
     """Record which models answered, so replay uses the same names on any machine. No secrets, no server needed."""
     engines, roles = {"hash_embed": {"kind": "hash", "dim": cfg.embed_dim}}, {"embedder": "hash_embed"}
-    if cfg.llm_model:
+    if cfg.llm_model and cfg.llm_kind == "agent":
+        engines["s1"] = {"kind": "agent", "model": cfg.llm_model}
+        roles["s1_extractor"] = "s1"
+    elif cfg.llm_model:
         engines["s1"] = {"kind": "openai_chat", "base_url": cfg.llm_base_url, "model": cfg.llm_model, "json_mode": cfg.llm_json}
         if cfg.llm_template_kwargs:
             engines["s1"]["chat_template_kwargs"] = cfg.llm_template_kwargs
@@ -167,6 +170,8 @@ def write_recorded_profile(cfg, domain: Path) -> None:
     if cfg.categorizer_configured:
         c = {"kind": cfg.decision_kind, "model": cfg.decision_name}
         c.update({"base_url": cfg.decision_url} if cfg.decision_kind == "http_systemone" else {"path": cfg.decision_model})
+        if cfg.decision_thresholds:
+            c["thresholds"] = dict(cfg.decision_thresholds)
         engines["categorizer"], roles["categorizer"] = c, "categorizer"
     head = ("# Models that recorded s1_cache.jsonl (written by `owler smoke --record`). Replay (tests, smoke, demo --offline)\n"
             "# loads this profile so cache keys match on any machine; no server is contacted.\n")

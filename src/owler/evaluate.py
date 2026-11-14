@@ -139,11 +139,15 @@ def evaluate(eng: Store, gold_path: Path) -> dict:
         "quarantined": len(quarantine),
         "non_factual_routed": sum(str(p.get("reason", "")).startswith("non_factual:") for p in quarantine),
     }
-    failed = []
+    failed, unmeasured = [], []
     for k, rule in gold.get("thresholds", {}).items():
         v = res.get(k)
+        if k == "categorizer_auc" and v is None and pos and not neg:
+            unmeasured.append(k)        # the categorizer ran but no wrong candidate reached it: nothing to separate
+            continue
         if not _check(v, rule):
             failed.append({"metric": k, "value": v, "required": rule})
     res["threshold_failures"] = failed
+    res["not_measurable"] = unmeasured
     res["passed"] = not failed
     return res

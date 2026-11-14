@@ -84,7 +84,7 @@ engines:
     kind: none
 
 roles:
-  s1_extractor: nemotron         # default extractor everywhere (decision 61)
-  s1_discoverer: qwen            # `ingest --discover` (decision 48); qwen + categorizer do not fit together: use --no-decision or scripts/phased-ingest.sh
+  s1_extractor: haiku_agent      # default extractor (decision 75): Claude Code subagents, `owler agent prompts/answers`
+  s1_discoverer: haiku_agent     # `ingest --discover`; local options: nemotron / qwen (decision 61)
   embedder: gemma_embed
   categorizer: sol_mlx_http
