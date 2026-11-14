@@ -10,9 +10,6 @@ those commits still says 0.1.0.
 
 ## [Unreleased]
 
-### Fixed
-- `ingest --discover`: the subject of a candidate can be class `Other` too, so a process, role or business object found as a subject is reported with its kind; cached discovery answers are asked again (decision 77).
-
 ### Added
 - `owler agent prompts --discover` tells the agent what discovery mode is for: report every relation or kind the schema lacks as `other` / `Other` (decision 76).
 - Engine kind `agent` and `owler agent prompts` / `owler agent answers`: a coding agent (Claude Code subagents on Haiku, `profiles/claude-agent.yaml`, skill `.claude/skills/owler-agent-extract`) answers the S1 prompts instead of a model server; `ingest` replays its answers through the same checks (decision 74).
@@ -25,6 +22,10 @@ those commits still says 0.1.0.
 - `profiles/m4-omlx.yaml`: `triage_min` 0.65 for the 4-bit categorizer engines (was 0.70); the golden domain's `affects` has its own `support_min` 0.35. Golden set: S1 recall 0.810 -> 0.889, triage coverage 0.611 -> 0.685, CQs 22/25 (decision 73).
 - A failed competency question in `owler cq` and `smoke` lists every `missing` and `extra` row; `got`/`want` stay cut at 10 (roadmap step 11).
 - The dashboard refresh after a write keeps the page's mode: a page built with `--no-checks` stays fast (decision 69).
+
+### Fixed
+- `ingest --discover`: the subject of a candidate can be class `Other` too, so a process, role or business object found as a subject is reported with its kind; cached discovery answers are asked again (decision 77).
+
 
 ## [0.5.0] - 2026-11-13
 
