@@ -22,6 +22,7 @@ from .llm import LLM
 from .models import Candidate, Outcome, Record, Ref
 from .pipeline import (
     CoListedFilter,
+    DefinitionShapeFilter,
     ModalityFilter,
     Pipeline,
     QuoteGroundingFilter,
@@ -97,7 +98,9 @@ class Engine(Store):
         self.support_waived = False      # a reviewer accepted the fact: the support floor does not apply (review.py)
         self.backfill_doc_entities()
         self.pipeline = Pipeline([ModalityFilter(), SelfLoopFilter(),
-                                  QuoteGroundingFilter(effective(cfg, None, "s1_min_quote_len").value), CoListedFilter()])
+                                  QuoteGroundingFilter(effective(cfg, None, "s1_min_quote_len").value), CoListedFilter(),
+                                  DefinitionShapeFilter({p for p, d in self.schema.predicates.items()
+                                                         if d.shape == "definition"})])
 
     def discoverer(self) -> S1Extractor:
         """Extractor for `ingest --discover`: the s1_discoverer role (a larger model finds categories better), or the

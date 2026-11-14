@@ -11,6 +11,7 @@ those commits still says 0.1.0.
 ## [Unreleased]
 
 ### Added
+- `shape: definition` on a string predicate in `schema.yaml`: model-proposed definitions that are not shaped like one ("X is ...", or text under a heading naming X) are refused as `not_a_definition` (decision 71).
 - Pinned lint rules and a pre-commit hook (`git config core.hooksPath scripts/hooks`) running ruff and the offline tests (decision 70).
 
 ### Changed

@@ -63,6 +63,7 @@ class PredicateDef(BaseModel):
     verb: str | None = None             # sentence template for yes/no checks: "{s} supersedes {o}"
     same_as: str | None = None          # standard property for the SPARQL view, e.g. dcterms:title
     support_min: float | None = None    # S1 only: this predicate's own support threshold (None: the engine's)
+    shape: typing.Literal["definition"] | None = None   # S1 facts must have this shape (decision 71)
 
     def sentence(self, name: str, s: str, o: str) -> str:
         """The claim the support check asks about: the `verb` template, else a readable default (decision 64).
@@ -149,6 +150,8 @@ class Schema(BaseModel):
     def validate_self(self) -> list[str]:
         errs = []
         for p, d in self.predicates.items():
+            if d.shape == "definition" and d.ranges() != ["string"]:
+                errs.append(f"predicate {p}: shape definition needs range string")
             if d.support_min is not None and not 0 < d.support_min <= 1:
                 errs.append(f"predicate {p}: support_min must be in (0, 1]")
         for c, d in self.classes.items():

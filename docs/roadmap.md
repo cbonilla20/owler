@@ -11,8 +11,15 @@ What to build next, in order, and the scenarios Owler must serve. Written 2026-1
   versioning, changelog, test footprint) is open: steps 14-19.
 - Machine setup is configuration (decision 52): servers, models and paths live in a models profile (`profiles/`);
   the categorizer is an HTTP endpoint by default; torch/mlx are optional extras.
-- Two real-data trials (untracked under `.owler/realdata/`). The first produced most of the open items; the second
-  (blind schema from discovery, precision 0.46 on 100 labelled facts) produced decision 64.
+- Two real-data trials (untracked under `.owler/realdata/`). The first produced most of the open items. The second
+  was a blind test: an agent drafted the schema from discovery only, and the result was scored against a modelling
+  guide the team had written and the pipeline never saw (an answer key fixed before the run). Blind: precision 0.46
+  on 100 labelled facts; 3 of the 6 expected kinds of thing and 0.55 of the expected relations had a match; 0.62 of
+  the expected examples were found with the right kind. A diagnostic re-run (not blind) added the three missing kinds:
+  6/6 kinds, 0.95 of relations, 0.77 of examples, precision 0.53. Of 42 findable examples and rules: 24 found both
+  times, 7 were schema gaps (found once the class existed), 9 were extraction misses (class present, never
+  extracted), 1 wrong kind, 1 regression. Lessons: discovery cannot propose a kind the text never names (processes,
+  roles, rules); a free-text definition predicate is the biggest precision risk (decisions 64, 71).
 - **The weak spot:** precision on real prose is 0.53 with Nemotron. Qwen3.6-35B reaches 0.75 but is parked (memory, step 3).
 - **Anchor for feature work (user direction, 2026-11-12, confirmed 2026-11-13 by decision 61):** Nemotron
   **without thinking** is the default extractor and the baseline every new feature is measured against (golden set
@@ -27,9 +34,9 @@ Status: `todo`, `doing`, `done` (with the decision number), `parked`.
 | # | Step | Why | Done when | Status |
 |---|---|---|---|---|
 | 1 | Categorizer in half precision -> **4-bit MLX conversion** (`moritalous/Decision-2.0-Sol-2B-MLX-4bit`, user's choice) | Unblocks Qwen as the S1 extractor | Memory 13.3 -> 6.5 GB peak, AUC 0.892 -> 0.888, identical across runs; S1 recall 0.873 -> 0.810 and triage coverage 0.667 -> 0.611 (all floors pass) | done (decision 51) |
-| 2 | Frozen labelled real-data set (40-100 facts from the first trial's design docs, diagrams parsed) | Extractor changes are judged on new samples today (+-15 points of noise) | Set stored untracked under `.owler/realdata/`, a script scores precision on it | doing: labelling kit outside the repository (pooled, blind; waiting for labels) |
+| 2 | Frozen labelled real-data set (40-100 facts from the first trial's design docs, diagrams parsed) | Extractor changes are judged on new samples today (+-15 points of noise) | Set stored untracked under `.owler/realdata/`, a script scores precision on it | doing: the first trial's pool of 396 facts is labelled (blind); the second trial adds two labelled samples of 100 facts (blind and diagnostic runs); a scoring script over both is still to write |
 | 3 | Qwen3.6-35B as S1 extractor: **parked, known better** | Golden set precision 0.981 vs 0.944, real prose 0.75 vs 0.53; but it brings memory handling (phasing, unloading: decision 53), which is ops, not the ontology | Revisit when memory is not the constraint; meanwhile look for the same gains with Nemotron-sized models (thinking, prompts, filters, thresholds) | parked |
-| 4 | Real-prose error fixes: sections/tables taken as components, reversed direction, `informs` on non-concepts | Most common errors in the labelled samples | Measured on the set from step 2; include thinking on (decision 54: 4 vs 14 wrong candidates on the golden set) | todo (needs 2); partly addressed by decision 64 (drawn box diagrams no longer parsed as folder trees) |
+| 4 | Real-prose error fixes: sections/tables taken as components, reversed direction, `informs` on non-concepts | Most common errors in the labelled samples | Measured on the set from step 2; include thinking on (decision 54: 4 vs 14 wrong candidates on the golden set) | doing: decision 64 (drawn box diagrams no longer parsed as folder trees), decision 71 (definition shape). Left, from the second trial's labels: a box listing the data a component reads or serves taken as `partOf`, pipeline arrows read backwards, a denial ("non-staff users see nothing") stored as access |
 | 5 | Co-listed names: negatives in `negatives.yaml` + filter that refuses a relation whose quote only enumerates both names | "tools: a, b, c" became pairwise `dependsOn` with P(yes) 0.5-0.9 | AUC measures the case; the filter refuses it | done (decision 58): `CoListedFilter` in the S1 pipeline |
 | 6 | Arrow meaning in diagrams: per-source mapping of arrow styles or labels to predicates (or a generic `linksTo`) | `blocks: true` reads every arrow as `dependsOn` | Measured on diagrams with known meaning | done (decision 57): per-source arrow rules (label, style, default, reverse) + neutral core `linksTo` |
 | 7 | Merge threshold per class in `schema.yaml` (no embedding merges for file-like or code-like names) | 50/50 merge proposals on the first trial were wrong | Measured on the gold set's merge decisions | done (decision 55): name-shape guards + per-class `merge` policy; golden 6 -> 1 proposals, quality unchanged |

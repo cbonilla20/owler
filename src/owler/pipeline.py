@@ -104,3 +104,45 @@ class Pipeline:
             if reason:
                 return reason
         return None
+
+
+def _dnorm(s: str) -> str:
+    return " ".join(s.replace("*", "").replace("`", "").replace("_", " ").lower().split())
+
+
+_DEF_CONN = r"(?:\s*\([^)]*\))?\s*(?:is|are|was|refers to|means|represents|describes|defines|denotes|:|\u2014|\u2013|-|=)\s"
+_DEF_VERB_START = re.compile(r"^\s*(?:is|are|was|were|must|can|cannot|should|will|may|it|its|it's|has|have|does|do)\b",
+                             re.IGNORECASE)
+
+
+class DefinitionShapeFilter:
+    """A free-text definition must look like one (decision 71). For S1 facts of a predicate with `shape: definition`:
+    the text has at least 3 words and does not start with a verb ("is required in prod", "must be set"), and the
+    passage defines the subject: it says "X is / means / refers to / X: ..." on the quote's line, or the quote comes
+    right under a heading that names X. Usage notes, values, list items and the neighbouring term's text fail."""
+
+    name = "definition_shape"
+
+    def __init__(self, predicates: set[str]):
+        self.predicates = predicates
+
+    def check(self, cand: Candidate, chunk_text: str) -> str | None:
+        if cand.origin != "s1" or cand.predicate not in self.predicates or isinstance(cand.object, Ref):
+            return None
+        text = str(cand.object)
+        if len(text.split()) < 3 or _DEF_VERB_START.match(text):
+            return "not_a_definition"
+        names = {n for n in (_dnorm(cand.subject.label or ""), _dnorm(cand.subject.key or "")) if n}
+        span = locate_quote(chunk_text, cand.quote or "")
+        if not names or not span:
+            return "not_a_definition"
+        start = span[0]
+        before = [ln for ln in chunk_text[:start].splitlines() if ln.strip()]
+        line_start = chunk_text.rfind("\n", 0, start) + 1
+        if before and chunk_text[line_start:start].strip() == "" and before[-1].lstrip().startswith("#") \
+                and any(n in _dnorm(before[-1]) for n in names):
+            return None                                          # right under a heading naming the subject
+        line = _dnorm(chunk_text[line_start:span[1]])
+        if any(re.search(re.escape(n) + _DEF_CONN, line) for n in names):
+            return None                                          # "X is ...", "X: ...", "X (abbr) means ..."
+        return "not_a_definition"
