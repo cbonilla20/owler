@@ -53,6 +53,9 @@ engines:
     base_url: http://localhost:8999/v1
     model: LFM3-Omni-2B
     json_mode: schema
+  haiku_agent:                    # no server: Claude Code subagents answer (`owler agent prompts/answers`, decision 74)
+    kind: agent
+    model: claude-haiku-5-5
   gemma_embed:
     kind: openai_embeddings
     base_url: http://localhost:8999/v1

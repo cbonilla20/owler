@@ -27,6 +27,8 @@ ENV_FILES = paths.load_env()       # OWLER_* keys only; see paths.py for the sea
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Owler: evidence-grounded local ontology engine")
 cache_app = typer.Typer(help="S1 record/replay cache")
 app.add_typer(cache_app, name="cache")
+agent_app = typer.Typer(help="Extraction by a coding agent: engine kind `agent` (decision 74)")
+app.add_typer(agent_app, name="agent")
 from .review_cli import review_app  # noqa: E402  (review commands live in review_cli.py)
 
 app.add_typer(review_app, name="review")
@@ -632,6 +634,34 @@ def cache_export(file: Path):
     rows = eng.conn.execute("SELECT key, response FROM llm_cache ORDER BY key").fetchall()
     file.write_text("".join(json.dumps({"key": r["key"], "response": r["response"]}) + "\n" for r in rows))
     emit({"written": str(file), "entries": len(rows)})
+
+
+@agent_app.command("prompts")
+def agent_prompts(paths: list[Path], kind: str = typer.Option(..., "--kind", help="Source kind from schema.yaml"),
+                  glob: str = typer.Option("*", help="Pattern when PATH is a directory"),
+                  discover: bool = typer.Option(False, help="Prompts for `ingest --discover` (the s1_discoverer role)"),
+                  out: Path = typer.Option(..., "--out", help="Empty folder for batch-NNN.json files and TASK.md"),
+                  batch: int = typer.Option(15, help="Prompts per batch (one agent answers one batch)")):
+    """Write the S1 prompts an ingest of PATHS still needs, in batches for a coding agent. Only reads the store.
+    Several paths (files or folders, each folder read with --glob) share one batch folder."""
+    from .agent import collect_prompts, write_batches
+    cfg = load_cfg()
+    files = [f for path in paths
+             for f in (sorted(p for p in path.glob(glob) if p.is_file()) if path.is_dir() else [path])]
+    try:
+        res = write_batches(collect_prompts(cfg, files, kind, discover), out, batch)
+    except Exception as e:  # noqa: BLE001 - CLI boundary
+        fail(f"{type(e).__name__}: {e}")
+    emit(res)
+
+
+@agent_app.command("answers")
+def agent_answers(folder: Path):
+    """Validate the agent's answers-NNN.json against their batches and load them into the S1 cache."""
+    from .agent import import_answers
+    eng = engine(decision=False)
+    st = import_answers(eng.conn, folder)
+    emit(st, EXIT_OK if not (st["missing"] or st["invalid"]) else EXIT_CHECK)
 
 
 @cache_app.command("import")

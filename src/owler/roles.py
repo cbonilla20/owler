@@ -13,14 +13,15 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, model_validator
 
-KINDS = ("openai_chat", "openai_embeddings", "hash", "http_systemone", "transformers_classifier", "mlx_classifier", "none")
-Kind = Literal["openai_chat", "openai_embeddings", "hash", "http_systemone", "transformers_classifier", "mlx_classifier",
-               "none"]
+KINDS = ("openai_chat", "agent", "openai_embeddings", "hash", "http_systemone", "transformers_classifier",
+         "mlx_classifier", "none")
+Kind = Literal["openai_chat", "agent", "openai_embeddings", "hash", "http_systemone", "transformers_classifier",
+               "mlx_classifier", "none"]
 HTTP_KINDS = ("openai_chat", "openai_embeddings", "http_systemone")       # reached over the network; may need a key
 IN_PROCESS_CATEGORIZERS = ("transformers_classifier", "mlx_classifier")  # optional extras: owler[torch] / owler[mlx]
 ROLE_KINDS = {
-    "s1_extractor": ("openai_chat",),
-    "s1_discoverer": ("openai_chat",),       # `ingest --discover`; falls back to s1_extractor when unbound
+    "s1_extractor": ("openai_chat", "agent"),
+    "s1_discoverer": ("openai_chat", "agent"),   # `ingest --discover`; falls back to s1_extractor when unbound
     "embedder": ("openai_embeddings", "hash"),
     "categorizer": ("http_systemone", "transformers_classifier", "mlx_classifier", "none"),
 }
@@ -39,6 +40,8 @@ class EngineSpec(BaseModel):
 
     `path` accepts `~` and `${VAR}`. `api_key_env` names the environment variable holding this engine's key
     (default OWLER_LLM_KEY); keys are sent only to loopback URLs unless OWLER_ALLOW_REMOTE=1.
+    `agent` (decision 74): no server; a coding agent answers the prompts `owler agent prompts` writes, and
+    `owler agent answers` loads them into the cache under `model`, the name that tags them (e.g. claude-haiku-5-5).
     `model` on a categorizer is its identity: the cache key and, for `http_systemone`, the name the server must report.
     """
     model_config = ConfigDict(extra="forbid")
@@ -58,7 +61,7 @@ class EngineSpec(BaseModel):
 
     @model_validator(mode="after")
     def _needs(self):
-        need = {"openai_chat": ("base_url", "model"), "openai_embeddings": ("base_url", "model", "dim"),
+        need = {"openai_chat": ("base_url", "model"), "agent": ("model",), "openai_embeddings": ("base_url", "model", "dim"),
                 "hash": ("dim",), "http_systemone": ("base_url", "model"), "transformers_classifier": ("path",),
                 "mlx_classifier": ("path",), "none": ()}[self.kind]
         for f in need:

@@ -38,12 +38,14 @@ class Config:
     llm_json: str | None = None           # "schema" | "free" (reasoning models)
     llm_key_env: str | None = None
     llm_template_kwargs: dict | None = None   # chat_template_kwargs sent with every S1 request (e.g. enable_thinking)
+    llm_kind: str | None = None               # "openai_chat" | "agent" (answers come from a coding agent, decision 74)
     # Role s1_discoverer (`ingest --discover`); None = same as s1_extractor
     discover_base_url: str | None = None
     discover_model: str | None = None
     discover_json: str | None = None
     discover_key_env: str | None = None
     discover_template_kwargs: dict | None = None
+    discover_kind: str | None = None
     # Role embedder
     embed_provider: str | None = None     # "openai" (any OpenAI-compatible /embeddings) | "hash"
     embed_base_url: str | None = None
@@ -67,8 +69,9 @@ class Config:
     roles: dict = field(default_factory=dict)   # role -> engine name, filled from the profile (informational)
     overrides: dict = field(default_factory=dict)   # explicit `owler init --flag` values; they beat the profile
 
-    _DERIVED = ("llm_base_url", "llm_model", "llm_json", "llm_key_env", "llm_template_kwargs",
+    _DERIVED = ("llm_base_url", "llm_model", "llm_json", "llm_key_env", "llm_template_kwargs", "llm_kind",
                 "discover_base_url", "discover_model", "discover_json", "discover_key_env", "discover_template_kwargs",
+                "discover_kind",
                 "embed_provider", "embed_base_url", "embed_model", "embed_dim", "embed_key_env",
                 "decision_kind", "decision_name", "decision_url", "decision_model", "decision_trust_remote_code",
                 "decision_device", "decision_key_env", "decision_thresholds")
@@ -99,12 +102,12 @@ class Config:
             e = m.engine("s1_extractor")
             if e:
                 self.llm_base_url, self.llm_model, self.llm_json, self.llm_key_env = e.base_url, e.model, e.json_mode, e.key_env
-                self.llm_template_kwargs = e.chat_template_kwargs
+                self.llm_template_kwargs, self.llm_kind = e.chat_template_kwargs, e.kind
             e = m.engine("s1_discoverer")
             if e:
                 self.discover_base_url, self.discover_model, self.discover_json = e.base_url, e.model, e.json_mode
                 self.discover_key_env = e.key_env
-                self.discover_template_kwargs = e.chat_template_kwargs
+                self.discover_template_kwargs, self.discover_kind = e.chat_template_kwargs, e.kind
             e = m.engine("embedder")
             if e:
                 self.embed_dim = e.dim
@@ -184,6 +187,7 @@ class Config:
         c.llm_json = self.discover_json or self.llm_json
         c.llm_key_env = self.discover_key_env or self.llm_key_env
         c.llm_template_kwargs = self.discover_template_kwargs
+        c.llm_kind = self.discover_kind or self.llm_kind
         return c
 
     @staticmethod

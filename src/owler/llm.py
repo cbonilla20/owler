@@ -20,12 +20,17 @@ class BadModelOutput(ValueError):
     """The model answered, but not with JSON that matches the schema. Never cached."""
 
 
+class AgentAnswerMissing(CacheMiss):
+    """An `agent` engine has no answer for this prompt yet: `owler agent prompts`, then `owler agent answers`."""
+
+
 class LLM:
     def __init__(self, cfg: Config, conn, live: bool = True, replay_only: bool = False):
         self.cfg, self.conn, self.live, self.replay_only = cfg, conn, live, replay_only
         h = auth_headers(cfg.llm_key, cfg.llm_base_url or "")
         self.client = httpx.Client(base_url=cfg.llm_base_url or "", headers=h, timeout=900 if cfg.llm_json == "free" else 180)
         self.calls = self.hits = 0
+        self.collect: dict | None = None   # `owler agent prompts`: record cache misses here instead of answering
 
     @staticmethod
     def cache_key(model: str, system: str, user: str, schema: dict) -> str:
@@ -37,11 +42,20 @@ class LLM:
         if self.cfg.llm_template_kwargs:          # thinking on/off changes the answers: never replay one as the other
             ident += "|" + json.dumps(self.cfg.llm_template_kwargs, sort_keys=True)
         key = self.cache_key(ident, system, user, schema)
-        if not self.live:
+        agent = self.cfg.llm_kind == "agent"
+        if not self.live or agent or self.collect is not None:
             row = self.conn.execute("SELECT response FROM llm_cache WHERE key=?", (key,)).fetchone()
             if row:
                 self.hits += 1
                 return json.loads(row["response"])
+            if self.collect is not None:      # dry run: remember the prompt; an empty answer keeps the run going
+                self.collect.setdefault(key, {"key": key, "model": ident, "system": system, "user": user,
+                                              "schema": schema})
+                return {"facts": []}
+            if agent:
+                raise AgentAnswerMissing(
+                    f"no answer from agent engine {self.cfg.llm_model!r} for prompt {key[:12]}: run "
+                    "`owler agent prompts` on these files, have the agent answer, then `owler agent answers`")
             if self.replay_only:
                 raise CacheMiss(f"no cached S1 response for key {key[:12]} (replay-only mode)")
         if self.cfg.llm_json == "free":

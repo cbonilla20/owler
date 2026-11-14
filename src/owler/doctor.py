@@ -98,6 +98,9 @@ def run_checks(cfg: Config, env_files: list[str]) -> list[dict]:
 
     if cfg.llm_base_url:
         chk("llm_chat", chat)
+    elif cfg.llm_kind == "agent":
+        chk("llm_chat", lambda: f"{cfg.llm_model} is a coding agent (decision 74): no server to call; answers come "
+                                "from `owler agent prompts` -> agent -> `owler agent answers`", required=False)
 
     def categorizer():
         from .categorizer import model_files_problem

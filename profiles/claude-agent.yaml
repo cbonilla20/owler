@@ -1,0 +1,22 @@
+# Models profile with no local model server (decision 74): a coding agent extracts, the engine checks.
+# Claude Code subagents on Haiku answer the S1 prompts that `owler agent prompts` writes; `owler agent answers` loads
+# them; `owler ingest` replays them through the unchanged pipeline. The loop is the skill in
+# .claude/skills/owler-agent-extract/SKILL.md. Your documents go to the agent's provider: decide that per project.
+# Copy to ~/.config/owler/models.yaml (or point OWLER_MODELS at it), then run `owler doctor`.
+version: 1
+
+engines:
+  haiku_agent:
+    kind: agent
+    model: claude-haiku-5-5        # tags the cached answers; change it when another model answers
+  hash_embed:                      # no model; surface similarity only (embeddings are a later experiment)
+    kind: hash
+    dim: 256
+  no_categorizer:                  # the support check is skipped (on real prose the 4-bit model's AUC was 0.50-0.67)
+    kind: none
+
+roles:
+  s1_extractor: haiku_agent
+  s1_discoverer: haiku_agent
+  embedder: hash_embed
+  categorizer: no_categorizer

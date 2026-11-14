@@ -192,6 +192,22 @@ thinking and Qwen as extractor are optional engines in it. Decision 61 has the c
 not predict yield on long real documents, and Qwen's answers vary from run to run on oMLX, so repeat a live
 comparison before trusting it.
 
+### A coding agent as the extractor (no model server, decision 74)
+
+An engine of kind `agent` (`profiles/claude-agent.yaml`: Claude Code subagents on Haiku for both extraction roles, hash
+embeddings, no categorizer) has no server. Owler writes the prompts, the agent answers, Owler checks:
+
+```bash
+uv run owler agent prompts DOCS --kind doc --glob '**/*.md' [--discover] --out batches/   # reads the store only
+# one subagent per batches/batch-NNN.json, with the text in batches/TASK.md -> answers-NNN.json
+uv run owler agent answers batches/                     # validates against the output schema, loads the cache
+uv run owler ingest DOCS --kind doc --glob '**/*.md'    # every S1 answer is a cache hit; same filters and gate
+```
+
+Claude Code runs the middle step with the skill `.claude/skills/owler-agent-extract`. Without answers, `ingest`
+stops with `AgentAnswerMissing`. Your documents go to the agent's provider. Measured so far (small samples): first
+real-data trial precision 0.97 (29/30) against Nemotron's 0.28; golden set precision 1.00, recall 0.81.
+
 ## Reviewing proposals
 
 ```
