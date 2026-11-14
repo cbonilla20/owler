@@ -40,7 +40,7 @@ use only the classes and predicates allowed in that item's card (or 'other' / 'O
 allows them); "quote" is copied character for character from that item's Text (the phrase or sentence stating the
 fact); names are written exactly as in the text; no invented facts; "modality" as the system instruction says.
 
-Write the result with the Write tool to {answers} as ONE JSON object mapping each item's "key" to its answer object,
+{discover_note}Write the result with the Write tool to {answers} as ONE JSON object mapping each item's "key" to its answer object,
 e.g. {{"<key1>": {{"facts": [...]}}, "<key2>": {{"facts": []}}}}. Include every key from the batch file; the file
 must be valid JSON. Reply with only the number of items answered and the total number of facts.
 """
@@ -79,6 +79,17 @@ def collect_prompts(cfg: Config, files: list[Path], kind: str, discover: bool = 
     return [p for k, p in bucket.items() if k not in answered]
 
 
+DISCOVER_NOTE = """\
+These prompts are in DISCOVERY MODE: the point is to find what the schema is missing. For every clear relation or
+kind of thing the text states, emit a fact: use an allowed predicate and class when one fits, and otherwise
+predicate 'other' with the relation as a short verb phrase in 'relation' (e.g. 'is stored in', 'triggers', 'is a
+type of', 'is computed from') and/or class 'Other' with the kind in 'subject_kind' / 'object_kind' (e.g. 'business
+object', 'process step', 'role', 'rule', 'metric', 'table'). Steps of a flow, definitions, lists of what something
+contains and statements about people or rules are all candidates. Still quote verbatim and invent nothing.
+
+"""
+
+
 def write_batches(prompts: list[dict], out: Path, size: int = 15) -> dict:
     """`batch-NNN.json` files of at most `size` prompts sharing one system text and output schema, and `TASK.md`."""
     out.mkdir(parents=True, exist_ok=True)
@@ -99,7 +110,8 @@ def write_batches(prompts: list[dict], out: Path, size: int = 15) -> dict:
     (out / "TASK.md").write_text(
         "# Task for each batch (decision 74)\n\nGive one agent per batch the text below, with {batch} and {answers} "
         "replaced by the absolute paths of `batch-NNN.json` and `answers-NNN.json`.\n\n---\n\n"
-        + TASK.replace("{{", "{").replace("}}", "}"))
+        + TASK.replace("{{", "{").replace("}}", "}").replace(
+            "{discover_note}", DISCOVER_NOTE if any("Discovery mode" in p["system"] for p in prompts) else ""))
     return {"out": str(out), "prompts": len(prompts), "batches": len(names),
             "model": prompts[0]["model"] if prompts else None}
 

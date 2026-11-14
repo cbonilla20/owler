@@ -79,3 +79,12 @@ def test_invalid_and_missing_answers_are_reported(setup):
     st = import_answers(eng.conn, out)
     eng.close()
     assert st["invalid"] == 1 and st["missing"] == len(keys) - 1 and st["answered"] == 0
+
+
+def test_task_explains_discovery_mode_only_for_discovery_prompts(tmp_path):
+    base = {"key": "k", "model": "m", "user": "card\nText:\nx", "schema": {"type": "object"}}
+    write_batches([{**base, "system": "Extract. Discovery mode: use other."}], tmp_path / "d")
+    write_batches([{**base, "system": "Extract."}], tmp_path / "n")
+    assert "DISCOVERY MODE" in (tmp_path / "d" / "TASK.md").read_text()
+    assert "DISCOVERY MODE" not in (tmp_path / "n" / "TASK.md").read_text()
+    assert "{discover_note}" not in (tmp_path / "n" / "TASK.md").read_text()

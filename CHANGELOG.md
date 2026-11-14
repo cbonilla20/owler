@@ -11,6 +11,7 @@ those commits still says 0.1.0.
 ## [Unreleased]
 
 ### Added
+- `owler agent prompts --discover` tells the agent what discovery mode is for: report every relation or kind the schema lacks as `other` / `Other` (decision 76).
 - Engine kind `agent` and `owler agent prompts` / `owler agent answers`: a coding agent (Claude Code subagents on Haiku, `profiles/claude-agent.yaml`, skill `.claude/skills/owler-agent-extract`) answers the S1 prompts instead of a model server; `ingest` replays its answers through the same checks (decision 74).
 - `shape: definition` on a string predicate in `schema.yaml`: model-proposed definitions that are not shaped like one ("X is ...", or text under a heading naming X) are refused as `not_a_definition` (decision 71).
 - Pinned lint rules and a pre-commit hook (`git config core.hooksPath scripts/hooks`) running ruff and the offline tests (decision 70).
