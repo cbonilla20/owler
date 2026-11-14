@@ -86,6 +86,7 @@ predicates:
     domain: Decision
     range: Component
     s1: true
+    support_min: 0.35   # the subject is the ADR itself, rarely named in the passage: true facts score 0.32-0.48 (decision 73)
   dependsOn:
     same_as: dcterms:requires
     description: The first component needs the second component to work.

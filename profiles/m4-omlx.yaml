@@ -65,12 +65,12 @@ engines:
     kind: http_systemone
     base_url: http://localhost:8000/v1
     model: Decision-2.0-Sol-2B-MLX-4bit   # the server must report this name (it tags cached answers)
-    thresholds: {support_min: 0.5, triage_min: 0.70}   # per model: 4-bit scores ~0.05-0.1 lower (decision 51)
+    thresholds: {support_min: 0.5, triage_min: 0.65}   # 4-bit: tuned on the golden set and the frozen real-data set (decision 73)
   sol_mlx:                        # same model in-process (extra owler[mlx]): no server, but Owler holds the weights
     kind: mlx_classifier
     path: ~/.omlx/models/moritalous/Decision-2.0-Sol-2B-MLX-4bit
     trust_remote_code: true       # runs mlx_decision.py + decision/decision2 from the folder; read 2026-11-12 (no network/exec/pickle use)
-    thresholds: {support_min: 0.5, triage_min: 0.70}
+    thresholds: {support_min: 0.5, triage_min: 0.65}   # 4-bit (decision 73)
   sol:                            # original float32 in-process (extra owler[torch]); 13 GB peak
     kind: transformers_classifier
     path: ~/.omlx/models/vllm-sr/Decision-2.0-Sol-2B

@@ -155,11 +155,11 @@ reproduces the same numbers. In brackets: the float32 categorizer (`sol` engine)
 |---|---|---|
 | Provenance completeness | 1.00 | every accepted assertion re-verifies against its source |
 | S0 recall | 1.00 | 324 gold facts; 0/9 S0 negatives emitted |
-| S1 precision / recall | 0.944 / 0.810 (0.948 / 0.873) | 51 of 63 gold facts; `supersedes` 5/5, `affects` 23/31 (27/31), `dependsOn` 23/27 (ADR prompt scoped to its 3 predicates, decision 46). 4-bit scores 4 true `affects` facts just under `support_min` |
+| S1 precision / recall | 0.949 / 0.889 (0.948 / 0.873) | 56 of 63 gold facts; `supersedes` 5/5, `affects` 28/31 (27/31), `dependsOn` 23/27 (ADR prompt scoped to its 3 predicates, decision 46). `affects` has its own `support_min` 0.35 (decision 73); bracketed values were measured at 0.5. 4-bit scores 4 true `affects` facts just under `support_min` |
 | S1 negatives accepted | 0 / 20 | negated, counterfactual, hypothetical and decoy statements |
-| Categorizer AUC (supported vs not) | 0.888 (0.892) | 62 vs 14 judged candidates: few negatives, read with care |
-| Triage accuracy / coverage | 0.939 / 0.611 (0.944 / 0.667) | 33 of 54 issues answered; the rest go to review as low confidence |
-| Competency questions | 21 / 25 | failed: cq18, cq20, cq24, cq25 (missing `dependsOn`/`affects` facts) |
+| Categorizer AUC (supported vs not) | 0.897 (0.892) | 59 vs 14 judged candidates: few negatives, read with care |
+| Triage accuracy / coverage | 0.946 / 0.685 (0.944 / 0.667) | 37 of 54 issues answered (`triage_min` 0.65 for the 4-bit model, decision 73); the rest go to review as low confidence |
+| Competency questions | 22 / 25 | failed: cq20, cq24 (`dependsOn` stated as "waits for", "relies on": never extracted), cq25 (two issues triaged wrongly with confidence) |
 
 Categorizer memory (Owler process peak): 6.5 GB with 4-bit MLX, 13.3 GB with float32; demo 16 s vs 38 s with S1 replayed.
 One annotator, one run per model. Floors in `gold.yaml` are regression guards, not quality claims.

@@ -15,6 +15,7 @@ those commits still says 0.1.0.
 - Pinned lint rules and a pre-commit hook (`git config core.hooksPath scripts/hooks`) running ruff and the offline tests (decision 70).
 
 ### Changed
+- `profiles/m4-omlx.yaml`: `triage_min` 0.65 for the 4-bit categorizer engines (was 0.70); the golden domain's `affects` has its own `support_min` 0.35. Golden set: S1 recall 0.810 -> 0.889, triage coverage 0.611 -> 0.685, CQs 22/25 (decision 73).
 - A failed competency question in `owler cq` and `smoke` lists every `missing` and `extra` row; `got`/`want` stay cut at 10 (roadmap step 11).
 - The dashboard refresh after a write keeps the page's mode: a page built with `--no-checks` stays fast (decision 69).
 
