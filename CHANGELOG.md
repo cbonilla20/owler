@@ -14,6 +14,7 @@ those commits still says 0.1.0.
 - Pinned lint rules and a pre-commit hook (`git config core.hooksPath scripts/hooks`) running ruff and the offline tests (decision 70).
 
 ### Changed
+- A failed competency question in `owler cq` and `smoke` lists every `missing` and `extra` row; `got`/`want` stay cut at 10 (roadmap step 11).
 - The dashboard refresh after a write keeps the page's mode: a page built with `--no-checks` stays fast (decision 69).
 
 ## [0.5.0] - 2026-11-13

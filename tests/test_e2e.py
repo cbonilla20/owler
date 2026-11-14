@@ -199,6 +199,9 @@ def test_sparql_view_speaks_prov_and_dcterms(home):
     assert rows and all("ADR-3" in r["quote"] and "adr-0007" in r["uri"] for r in rows), rows
     n_live = eng.conn.execute("SELECT count(*) FROM assertion WHERE status='accepted' AND retracted_at IS NULL").fetchone()[0]
     assert len(q("SELECT ?s WHERE { ?s a rdf:Statement }")) == n_live
+    cq24 = next(r for r in query.run_cqs(eng)["results"] if r["id"] == "cq24")
+    if not cq24["passed"]:      # a failed CQ names every missing and extra row, not just the first 10 of each list
+        assert len(cq24["want"]) == 10 and cq24["missing"] and not set(cq24["missing"]) & set(cq24["got"])
     eng.close()
 
 

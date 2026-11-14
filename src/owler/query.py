@@ -492,8 +492,10 @@ def run_cqs(eng: Store, path: Path | None = None) -> dict:
             got_set = sorted(tuple(r.values()) for r in got)
             want = sorted(tuple(r) for r in cq.get("expect", []))
             ok = got_set == want if "expect" in cq else len(got_set) >= cq.get("min_rows", 1)
-            results.append({"id": cq["id"], "question": cq["question"], "passed": ok,
-                            **({} if ok else {"got": got_set[:10], "want": want[:10]})})
+            diff = {} if ok else {"got": got_set[:10], "want": want[:10]}
+            if not ok and "expect" in cq:   # the full difference: got/want are cut at 10 rows
+                diff |= {"missing": sorted(set(want) - set(got_set)), "extra": sorted(set(got_set) - set(want))}
+            results.append({"id": cq["id"], "question": cq["question"], "passed": ok, **diff})
         except Exception as e:  # noqa: BLE001 - a broken query is a failed CQ, not a crash
             results.append({"id": cq["id"], "question": cq["question"], "passed": False, "error": str(e)})
     passed = sum(r["passed"] for r in results)
