@@ -42,7 +42,8 @@ fact); names are written exactly as in the text; no invented facts; "modality" a
 
 {discover_note}Write the result with the Write tool to {answers} as ONE JSON object mapping each item's "key" to its answer object,
 e.g. {{"<key1>": {{"facts": [...]}}, "<key2>": {{"facts": []}}}}. Include every key from the batch file; the file
-must be valid JSON. Reply with only the number of items answered and the total number of facts.
+must be valid JSON: after writing, parse it (e.g. `python3 -c "import json; json.load(open('<answers file>'))"`) and
+fix it if that fails. Reply with only the number of items answered and the total number of facts.
 """
 
 

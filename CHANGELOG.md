@@ -17,6 +17,7 @@ those commits still says 0.1.0.
 - Pinned lint rules and a pre-commit hook (`git config core.hooksPath scripts/hooks`) running ruff and the offline tests (decision 70).
 
 ### Changed
+- The agent's `TASK.md` asks it to parse its answers file as JSON before replying (one hand-written answer was missing a closing brace in the second real-data trial) (decision 74).
 - **Breaking:** the S1 prompt changed, so answers cached or recorded with the previous prompt no longer match: re-record a domain's `s1_cache.jsonl` (`owler agent prompts` + `answers`, or `demo --live` with a local model) and expect a re-ingest to ask again (decision 75).
 - **Default extractor:** `profiles/m4-omlx.yaml` binds `s1_extractor` and `s1_discoverer` to the Haiku agent; the S1 prompt counts a decision stated in the future tense as factual; `examples/software-gold50` is re-recorded with Haiku (precision 1.00, recall 0.825, CQs 20/25); `eval` lists `categorizer_auc` under `not_measurable` when no wrong candidate reached the categorizer (decision 75).
 - `profiles/m4-omlx.yaml`: `triage_min` 0.65 for the 4-bit categorizer engines (was 0.70); the golden domain's `affects` has its own `support_min` 0.35. Golden set: S1 recall 0.810 -> 0.889, triage coverage 0.611 -> 0.685, CQs 22/25 (decision 73).
