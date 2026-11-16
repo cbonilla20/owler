@@ -15,15 +15,43 @@ S1 categorizer (Decision-2.0)┘                                                
 
 Decisions: `docs/decisions.md`. Open items: `docs/open-questions.md`. Runtime and benchmarks (server, models, memory): `docs/environment/`. Next steps and scenarios: `docs/roadmap.md`. Doc index: `docs/README.md`. Council adjudication: `docs/adjudication.md`.
 
-## Setup
+## Install
 
-Owler's code names no server, model or path. All of that lives in a **models profile** (decision 52).
+**Requirements:** Python 3.12+ and [uv](https://docs.astral.sh/uv/). macOS and Linux are tested; macOS (Apple Silicon)
+is the only platform the local-model profile was measured on.
+
+The repository is private for now: you need read access to `cbonilla20/owler` (ask the owner), or the wheel file
+the owner sends you.
 
 ```bash
-uv sync                      # core only: no torch, no mlx
-cp profiles/m4-omlx.yaml ~/.config/owler/models.yaml      # or profiles/openai-compatible.yaml, filled in
-uv run owler doctor          # shows what each role resolves to and probes every server
-uv tool install --editable . # optional: a global `owler` command that works from any folder
+uv tool install git+ssh://git@github.com/cbonilla20/owler.git@v0.6.0   # or: uv tool install owler-0.6.0-py3-none-any.whl
+owler --version
+owler smoke                           # offline, no model: the bundled golden domain, recorded answers, all checks
+owler demo --offline                  # builds ./.owler/demo from the bundled example and shows what it knows
+```
+
+`smoke` and `demo --offline` need nothing else. To extract facts from **your own** documents, Owler needs a model
+for the S1 extractor role, chosen in a **models profile** (decision 52). Pick one:
+
+| Profile (`owler profile install NAME`) | You also need | Notes |
+|---|---|---|
+| `claude-agent` (simplest) | [Claude Code](https://claude.com/claude-code) logged in (`claude` on your `PATH`) | `owler ingest` calls `claude -p` on Haiku, one call per batch of 15 prompts (decision 78). About $0.03 for the 20 golden ADRs. **Your documents go to Anthropic**: decide that per project. No categorizer |
+| `openai-compatible` | Any OpenAI-compatible server (Ollama, LM Studio, vLLM, llama.cpp, a hosted API); edit the copied file | Fill in the URL, model names and `api_key_env` |
+| `m4-omlx` | Apple Silicon with ~36 GB, oMLX on `:8999` and the categorizer on `:8000` | The owner's machine; Haiku extracts, local models embed and categorize |
+
+```bash
+owler profile list                    # what ships, and where `install` writes (~/.config/owler/models.yaml)
+owler profile install claude-agent
+owler doctor                          # what each role resolves to; probes every server
+```
+
+From a checkout (development):
+
+```bash
+uv sync                               # core only: no torch, no mlx
+uv run owler profile install m4-omlx  # or edit profiles/*.yaml and point OWLER_MODELS at it
+uv run owler doctor
+git config core.hooksPath scripts/hooks   # ruff + offline tests before each commit
 ```
 
 Without a profile, Owler runs offline: hashing embeddings, no categorizer, and S1 only from recorded answers
@@ -31,7 +59,7 @@ Without a profile, Owler runs offline: hashing embeddings, no categorizer, and S
 
 | Profile | For |
 |---|---|
-| `profiles/m4-omlx.yaml` | This machine: oMLX on `:8999` (Nemotron, Qwen, embeddinggemma-2) and the 4-bit MLX categorizer on `:8000`, started with `scripts/serve-categorizer-mlx.sh ~/.omlx/models/moritalous/Decision-2.0-Sol-2B-MLX-4bit` |
+| `profiles/m4-omlx.yaml` | The owner's machine: oMLX on `:8999` (Nemotron, Qwen, embeddinggemma-2) and the 4-bit MLX categorizer on `:8000`, started with `scripts/serve-categorizer-mlx.sh ~/.omlx/models/moritalous/Decision-2.0-Sol-2B-MLX-4bit` |
 | `profiles/openai-compatible.yaml` | Template for any OpenAI-compatible server (vLLM, llama.cpp, Ollama, LM Studio, a hosted API) and any System One categorizer server |
 | `examples/software-gold50/recorded-with.yaml` | The models that recorded the golden set's replay cache; replay loads it, so tests pass on any machine |
 
@@ -49,7 +77,7 @@ The CLI does not depend on this checkout or on the folder you run it in (decisio
 | Setting | Comes from (first match wins) |
 |---|---|
 | Store (`--home`) | `--home`, `OWLER_HOME` in the environment or in `./.env` of the folder you are in, else `./.owler` |
-| Domain (`--domain`) | `--domain`, the domain saved by `owler init` (absolute path), `OWLER_DOMAIN` (environment or `./.env`), else this checkout's `examples/software-gold50` |
+| Domain (`--domain`) | `--domain`, the domain saved by `owler init` (absolute path), `OWLER_DOMAIN` (environment or `./.env`), else the bundled `examples/software-gold50` |
 | Model keys | the environment, `./.env`, `~/.config/owler/.env`, this checkout's `.env`; each engine names its variable (`api_key_env`, default `OWLER_LLM_KEY`) |
 | Models profile | `OWLER_MODELS`, `~/.config/owler/models.yaml`, this checkout's untracked `models.yaml` (never the current folder); none = offline mode |
 

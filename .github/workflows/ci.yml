@@ -1,0 +1,28 @@
+# Minimal CI: lint + offline tests, on Linux only (macOS runners bill 10x the minutes).
+# ~1-2 min per run; docs-only pushes and superseded runs are skipped to stay well under the Actions quota.
+name: ci
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**", "assets/**", ".claude/**"]
+  pull_request:
+    paths-ignore: ["**/*.md", "docs/**", "assets/**", ".claude/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run pytest -q

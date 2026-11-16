@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -29,6 +30,8 @@ cache_app = typer.Typer(help="S1 record/replay cache")
 app.add_typer(cache_app, name="cache")
 agent_app = typer.Typer(help="Extraction by a coding agent: engine kind `agent` (decision 74)")
 app.add_typer(agent_app, name="agent")
+profile_app = typer.Typer(help="Models profiles shipped with Owler: list them, install one as your models.yaml")
+app.add_typer(profile_app, name="profile")
 from .review_cli import review_app  # noqa: E402  (review commands live in review_cli.py)
 
 app.add_typer(review_app, name="review")
@@ -646,6 +649,38 @@ def cache_export(file: Path):
     rows = eng.conn.execute("SELECT key, response FROM llm_cache ORDER BY key").fetchall()
     file.write_text("".join(json.dumps({"key": r["key"], "response": r["response"]}) + "\n" for r in rows))
     emit({"written": str(file), "entries": len(rows)})
+
+
+def _profile_summary(p: Path) -> str:
+    """The first comment line of a shipped profile: what it is for."""
+    for line in p.read_text().splitlines():
+        if line.startswith("#"):
+            return line.lstrip("# ").strip()
+    return ""
+
+
+@profile_app.command("list")
+def profile_list():
+    """The models profiles shipped with Owler and where `install` would put one."""
+    d = paths.profiles_dir()
+    emit({"profiles": {p.stem: _profile_summary(p) for p in sorted(d.glob("*.yaml"))},
+          "install_to": str(paths.config_dir() / "models.yaml"), "active": os.environ.get("OWLER_MODELS") or next(
+              (str(c) for c in paths.models_candidates() if c.exists()), None)})
+
+
+@profile_app.command("install")
+def profile_install(name: str = typer.Argument(..., help="A name from `owler profile list`, e.g. claude-agent"),
+                    force: bool = typer.Option(False, help="Replace an existing models.yaml")):
+    """Copy a shipped profile to ~/.config/owler/models.yaml (OWLER_CONFIG_DIR overrides the folder)."""
+    src = paths.profiles_dir() / f"{name.removesuffix('.yaml')}.yaml"
+    if not src.is_file():
+        fail(f"no profile {name!r}: one of {sorted(p.stem for p in paths.profiles_dir().glob('*.yaml'))}")
+    dst = paths.config_dir() / "models.yaml"
+    if dst.exists() and not force:
+        fail(f"{dst} exists: pass --force to replace it")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(src.read_text())
+    emit({"installed": name, "to": str(dst), "next": "owler doctor"})
 
 
 @agent_app.command("prompts")

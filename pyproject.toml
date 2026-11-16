@@ -40,6 +40,15 @@ path = "src/owler/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/owler"]
+exclude = ["__pycache__"]
+
+# Shipped with the wheel so an installed Owler has its profiles and the reference domain (paths.bundled)
+[tool.hatch.build.targets.wheel.force-include]
+"profiles" = "owler/bundled/profiles"
+"examples/software-gold50" = "owler/bundled/examples/software-gold50"
+
+[tool.hatch.build.targets.sdist]
+exclude = [".obsidian", ".owler", ".claude", "docs/reviews", "docs/archive", "**/__pycache__"]
 
 [tool.ruff]
 line-length = 120

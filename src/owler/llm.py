@@ -75,8 +75,8 @@ class LLM:
         if self.cfg.llm_template_kwargs:
             body["chat_template_kwargs"] = self.cfg.llm_template_kwargs
         if not (self.cfg.llm_base_url and self.cfg.llm_model):
-            raise RuntimeError("no s1_extractor in the models profile: copy one from profiles/ to "
-                               "~/.config/owler/models.yaml (or set OWLER_MODELS), or replay recorded answers")
+            raise RuntimeError("no s1_extractor in the models profile: run `owler profile install NAME` "
+                               "(see `owler profile list`), set OWLER_MODELS, or replay recorded answers")
         self.calls += 1
         r = self.client.post("/chat/completions", json=body)
         r.raise_for_status()

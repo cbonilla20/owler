@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generates the Owler explainer diagrams (Zarb skin, light). Run: python3 make_diagrams.py  -> writes *.svg here."""
 from html import escape
+from itertools import pairwise
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -344,7 +345,7 @@ def onboarding():
     xs = [24 + i * 168 for i in range(6)]
     for x, (name, subs, kind, tag) in zip(xs, steps):
         s.node(x, 132, 148, 96, name, subs, kind, tag)
-    for a, b in zip(xs, xs[1:]):
+    for a, b in pairwise(xs):
         s.arrow(f"M{a + 148},180 H{b}")
     s.arrow(f"M{xs[5] + 74},132 V100 Q{xs[5] + 74},92 {xs[5] + 66},92 H{xs[3] + 82} Q{xs[3] + 74},92 {xs[3] + 74},100 V132")
     s.label((xs[5] + xs[3]) / 2 + 74, 92, "NEW GAP: CHANGE THE SCHEMA")

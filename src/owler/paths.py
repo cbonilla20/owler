@@ -32,11 +32,25 @@ def source_root() -> Path | None:
     return r if (r / "pyproject.toml").exists() and (r / "src" / "owler").is_dir() else None
 
 
-def reference_domain() -> Path | None:
-    """The golden dataset shipped in the checkout; used by `demo` and `smoke` when no domain is given."""
+_PKG_DIR = Path(__file__).resolve().parent
+
+
+def bundled(name: str) -> Path:
+    """A folder shipped with Owler: from the checkout when running from one, else the copy inside the installed
+    package (`pyproject.toml` force-includes `profiles/` and `examples/software-gold50/` into the wheel)."""
     r = source_root()
-    d = r / "examples" / "software-gold50" if r else None
-    return d if d and (d / "schema.yaml").exists() else None
+    return r / name if r else _PKG_DIR / "bundled" / name
+
+
+def profiles_dir() -> Path:
+    """The shipped models profiles (`owler profile list`)."""
+    return bundled("profiles")
+
+
+def reference_domain() -> Path | None:
+    """The golden dataset shipped with Owler; used by `demo` and `smoke` when no domain is given."""
+    d = bundled("examples") / "software-gold50"
+    return d if (d / "schema.yaml").exists() else None
 
 
 def _read_env(path: Path) -> dict[str, str]:

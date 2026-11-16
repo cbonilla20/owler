@@ -51,3 +51,8 @@ Pasted image *
 
 # Local models profile (machine-specific; templates live in profiles/)
 /models.yaml
+
+# Local only: editor state and internal review/archive notes (kept on disk, not shared)
+.obsidian/
+docs/reviews/
+docs/archive/

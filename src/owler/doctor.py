@@ -35,7 +35,7 @@ def run_checks(cfg: Config, env_files: list[str]) -> list[dict]:
         src = (Path(cfg.models_file) if cfg.models_file else None) or find_models_file()
         if src is None:
             return ("no models profile: offline mode (hash embeddings, no categorizer, S1 from recorded answers only). "
-                    "Copy one from profiles/ to ~/.config/owler/models.yaml or set OWLER_MODELS")
+                    "Run `owler profile install NAME` (see `owler profile list`) or set OWLER_MODELS")
         urls = {u for u in (cfg.llm_base_url, cfg.discover_base_url, cfg.embed_base_url, cfg.decision_url) if u}
         remote = sorted(u for u in urls if not is_loopback(u))
         if remote:
