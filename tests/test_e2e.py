@@ -390,8 +390,11 @@ def test_core_schema_and_per_source_extraction_scope(tmp_path):
     s = load_schema(DOMAIN / "schema.yaml")
     assert {"Concept", "partOf", "informs"} <= set(s.classes) | set(s.predicates)
     assert "software system" in s.classes["Component"].description           # the domain's wording, not core's
-    adr = s.sources["adr"].s1
+    passes = s.sources["adr"].s1_passes()
+    assert passes[1] == ["rejectsAlternative"]                 # its own pass (decision 97)
+    adr = passes[0]
     card = schema_card(s, adr)
+    assert "Alternative" not in card                            # the main prompt did not change
     assert "- Decision" in card and "- Person" not in card and "partOf" not in card
     assert output_schema(s, adr)["properties"]["facts"]["items"]["properties"]["predicate"]["enum"] == adr
     assert "- Person" in schema_card(s) and "partOf" in schema_card(s)        # None = every class and s1 predicate

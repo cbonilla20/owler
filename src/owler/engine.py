@@ -471,7 +471,8 @@ class Engine(Store):
                 s1x = self.discoverer() if discover else self.s1
                 before = (s1x.bad_outputs, s1x.windows_extra, s1x.truncated_chunks, s1x.truncated_chars)
                 calls, hits = s1x.llm.calls, s1x.llm.hits
-                cands += s1x.extract(s1_text, doc_ref, spec.s1 if isinstance(spec.s1, list) else None, discover)
+                for preds in spec.s1_passes():         # one prompt per pass (decision 97)
+                    cands += s1x.extract(s1_text, doc_ref, preds, discover)
                 stats.c["s1_chunks"] += 1
                 stats.c["s1_model_calls"] += s1x.llm.calls - calls       # live calls (cache hits counted apart)
                 stats.c["s1_cache_hits"] += s1x.llm.hits - hits

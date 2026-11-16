@@ -11,6 +11,7 @@ those commits still says 0.1.0.
 ## [Unreleased]
 
 ### Added
+- `s1:` on a source may be a list of passes (`[[a, b], [c]]`), one prompt each; the reference domain extracts rejected alternatives (`rejectsAlternative`) in a pass of its own, with cq30 (decision 97).
 - `ossie: true` with the `semantic_layer` pack: an Apache Ossie model file ingested as a source (datasets, fields, metrics, joins, synonyms), each fact quoting the model's line (decision 95).
 - Agent question battery: `questions.yaml` in a domain (10 for the reference domain), `owler questions run --cmd ...` (an agent answers, with or without the Owler MCP tools) and `owler questions score` (correctness, forbidden names, verified citations, tokens) (decision 94).
 - `owler map draft --from model.ossie.yaml`: classes, keys, links, literals and `format: sql` sources with `map:` drafted from an Apache Ossie semantic model, or with `--from-db` from a SQLite or DuckDB catalog (tables, primary and foreign keys), for review (decision 93).

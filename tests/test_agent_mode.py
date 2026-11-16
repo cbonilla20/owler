@@ -78,7 +78,8 @@ def test_invalid_and_missing_answers_are_reported(setup):
     eng = Engine(cfg, decision=False)
     st = import_answers(eng.conn, out)
     eng.close()
-    assert st["invalid"] == 1 and st["missing"] == len(keys) - 1 and st["answered"] == 0
+    total = sum(len(json.loads(b.read_text())["items"]) for b in out.glob("batch-*.json"))   # one batch per pass
+    assert st["invalid"] == 1 and st["missing"] == total - 1 and st["answered"] == 0
 
 
 def test_task_explains_discovery_mode_only_for_discovery_prompts(tmp_path):

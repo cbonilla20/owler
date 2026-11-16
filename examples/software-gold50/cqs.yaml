@@ -270,3 +270,14 @@
   - - '#57'
   - - '#62'
   - - '#65'
+- id: cq30
+  question: Which decisions considered an alternative and did not choose it? (one rejection is in Spanish; decision 97)
+  sparql: SELECT DISTINCT ?k WHERE { ?d o:rejectsAlternative ?a ; o:key ?k }
+  expect:
+  - - ADR-10
+  - - ADR-12
+  - - ADR-17
+  - - ADR-19
+  - - ADR-21
+  - - ADR-22
+  - - ADR-23

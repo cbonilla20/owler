@@ -134,3 +134,19 @@
    quote: "The Snapshot scheduler from ADR-19 is removed."}
 - {fact: [Component:Ingestion service, dependsOn, "Component:Parquet exporter"], source: adr-0025-snapshot-per-run.md, explicit: true,
    quote: "The Ingestion service now depends on the Parquet exporter to finish a run."}
+- {fact: [Decision:ADR-10, rejectsAlternative, "Alternative:LanceDB"], source: adr-0010-use-duckdb.md, explicit: true,
+   quote: "We did not choose LanceDB."}
+- {fact: [Decision:ADR-10, rejectsAlternative, "Alternative:Postgres with pgvector"], source: adr-0010-use-duckdb.md, explicit: false,
+   quote: "We considered Postgres with pgvector, which was already left behind in ADR-3."}
+- {fact: [Decision:ADR-19, rejectsAlternative, "Alternative:pushing snapshots to S3"], source: adr-0019-nightly-snapshots.md, explicit: false,
+   quote: "We considered pushing snapshots to S3. We did not adopt it"}
+- {fact: [Decision:ADR-17, rejectsAlternative, "Alternative:mocking the Model gateway"], source: adr-0017-record-replay.md, explicit: false,
+   quote: "We could have mocked the Model gateway instead."}
+- {fact: [Decision:ADR-12, rejectsAlternative, "Alternative:HTTP transport"], source: adr-0012-http-transport.md, explicit: true,
+   quote: "We rejected the HTTP transport for now."}
+- {fact: [Decision:ADR-21, rejectsAlternative, "Alternative:BM25 full-text search"], source: adr-0021-hnsw-index.md, explicit: false,
+   quote: "BM25 full-text search was discussed but is not part of this decision"}
+- {fact: [Decision:ADR-22, rejectsAlternative, "Alternative:cuantización a 4 bits"], source: adr-0022-categorizer-cpu.md, explicit: true,
+   quote: "No adoptamos la cuantización a 4 bits."}
+- {fact: [Decision:ADR-23, rejectsAlternative, "Alternative:entry points"], source: adr-0023-entry-point-mappers.md, explicit: true,
+   quote: "We rejected entry points."}

@@ -440,6 +440,16 @@ s1:
   - ["Decision:ADR-25", affects, "Component:Ingestion service"]
   - ["Decision:ADR-25", affects, "Component:Snapshot scheduler"]
   - ["Component:Ingestion service", dependsOn, "Component:Parquet exporter"]
+  # rejected alternatives (decision 40). Labels follow the predicate rule "name the option as the text names it".
+  # ADR-12/21/22/23 were missed by the first (English-only) pass and added after the first live audit.
+  - ["Decision:ADR-10", rejectsAlternative, "Alternative:LanceDB"]
+  - ["Decision:ADR-10", rejectsAlternative, "Alternative:Postgres with pgvector"]
+  - ["Decision:ADR-19", rejectsAlternative, "Alternative:pushing snapshots to S3"]
+  - ["Decision:ADR-17", rejectsAlternative, "Alternative:mocking the Model gateway"]
+  - ["Decision:ADR-12", rejectsAlternative, "Alternative:HTTP transport"]
+  - ["Decision:ADR-21", rejectsAlternative, "Alternative:BM25 full-text search"]
+  - ["Decision:ADR-22", rejectsAlternative, "Alternative:cuantización a 4 bits"]
+  - ["Decision:ADR-23", rejectsAlternative, "Alternative:entry points"]
 # Triage for EVERY issue (PRs are a separate class and are not triaged).
 # Hard cases on purpose (D-4 outlier false positives): terse #38 #39 #61 #68 #69; non-English or mixed #29 #35
 # #51 #66; duplicates take the type of the original (#26 -> #2, #39 -> #6, #53 -> #12); #57 is a discussion

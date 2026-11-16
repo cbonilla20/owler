@@ -171,7 +171,9 @@ class SourceDef(BaseModel):
     query: str | None = None
     # S1 on this source: false, true (every predicate with s1: true) or a list of predicates. A list keeps the
     # extractor's prompt small: only those predicates and the classes they use (decision 46).
-    s1: bool | list[str] = False
+    # A list of lists runs one S1 pass per inner list, each with its own small prompt (decision 97): a predicate
+    # whose wording fights the others (a rejection that is factual) gets a pass of its own.
+    s1: bool | list[str] | list[list[str]] = False
     # Parse Mermaid flowcharts and folder trees deterministically (S0) and hide them from S1 (decision 49).
     # Needs Component, partOf and dependsOn (extends: [core]).
     # `true` or {arrows: ...} to say what each arrow means (decision 57; default: every arrow is dependsOn).
@@ -192,6 +194,16 @@ class SourceDef(BaseModel):
     # model's own lines (decision 95). Needs the shipped pack semantic_layer.
     ossie: bool = False
     doc_entity: str | None = None       # function name returning the document's entity
+
+    def s1_passes(self) -> list[list[str] | None]:
+        """The S1 passes over each chunk: [None] for every s1 predicate, [list] for one prompt, or one per list."""
+        if not self.s1:
+            return []
+        if self.s1 is True:
+            return [None]
+        if all(isinstance(x, list) for x in self.s1):
+            return [list(x) for x in self.s1]
+        return [list(self.s1)]
     # Who may read what this source says (decision 86): a fact is shown to an audience only with evidence from a
     # source it may see, so an internal document never leaks through a quote.
     visibility: Visibility | None = None
@@ -314,7 +326,9 @@ class Schema(BaseModel):
                 if s.format != "text":
                     errs.append(f"source {k}: ossie: true needs format text (the model file is read as written)")
             if isinstance(s.s1, list):
-                for p in s.s1:
+                if any(isinstance(x, list) for x in s.s1) and not all(isinstance(x, list) for x in s.s1):
+                    errs.append(f"source {k}: s1 is a list of predicates or a list of passes, not both")
+                for p in [q for ps in s.s1_passes() for q in (ps or [])]:
                     if p not in self.predicates:
                         errs.append(f"source {k}: s1 predicate {p} undefined")
                     elif not self.predicates[p].s1:
