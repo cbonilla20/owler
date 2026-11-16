@@ -6,12 +6,9 @@ An ontology engine and harness that pairs a coding agent with a deterministic en
 
 It is built from four layers: the **harness** (CLI, MCP, review loop, `doctor`, models profiles), the **engine** (S0 mappers, S1 extraction, filter chain, gate, DuckDB store), a **domain** (`schema.yaml` + `mappers.py`), and **test assets** (`examples/software-gold50`, the golden dataset used to measure all of it).
 
-```
-S0 mappers, tables, parsers ─┐   (deterministic: files, CSV/JSON, databases)
-S1 extraction (agent or LLM) ┼─► alignment ─► S2 gate (structural + SHACL on the delta) ─► DuckDB file  ─► Parquet snapshots
-S1 categorizer (optional)  ──┘                                                              ├─ CLI / MCP (read-only)
-                                                                                            └─ rdflib SPARQL view
-```
+![Owler architecture: sources, S0 rules and table maps, the S1 extractor, pre-checks, entity matching, the S2 gate, the optional support check, the fact store and the query tools; refused candidates go to the proposals queue](docs/explainer/diagrams/architecture.svg)
+
+A fact enters only through the main row; anything refused waits in the proposals queue with its reason. The full technical explainer (an interactive page with every diagram) is `docs/explainer/owler.html`.
 
 Decisions: `docs/decisions.md`. Open items: `docs/open-questions.md`. Runtime and benchmarks (server, models, memory): `docs/environment/`. Next steps and scenarios: `docs/roadmap.md`. Doc index: `docs/README.md`. Council adjudication: `docs/adjudication.md`.
 
@@ -95,6 +92,8 @@ owler report --source ARCHITECTURE        # the same report later, for the whole
 
 ### New material: discover, review, then extract strictly
 
+![Onboarding: a discovery run proposes schema additions, a person edits schema.yaml, strict runs follow](docs/explainer/diagrams/onboarding.svg)
+
 1. `owler ingest docs --kind doc --discover --report report.md` on a scratch store. The extractor may answer
    `other` (with a relation) or class `Other` (with a kind) when nothing in the schema fits. Those candidates are
    checked (quote in the text, factual) and always go to review as `schema_gap`; nothing new enters the store.
@@ -139,6 +138,8 @@ describes (decision 80). Each fact quotes its `"column": value` pair, so it re-v
 For databases, the query lives in `schema.yaml` and the connection in a **connections profile**, like the models
 profile (decision 81):
 
+![Tables and databases: connections.yaml and a format: sql source feed ingest-db, which stores a row snapshot; the map turns each row into facts that join the prose](docs/explainer/diagrams/tables.svg)
+
 ```yaml
 sources:
   ownership:
@@ -162,6 +163,32 @@ Every ingest stores the rows it read as a snapshot, so evidence points at what w
 changed since; the same rows give `unchanged`, new rows a new source. Postgres and MySQL go through DuckDB's
 extensions (downloaded on first use); SQLite and DuckDB files need nothing. The golden domain has a team database
 (`data/team.sql`) that `demo` and `smoke` load: its rows join the ADR prose ("which team owns what ADR-10 changes?").
+
+### Operating models, glossaries, code and curated entries
+
+Shipped schema packs add what a team's operating model needs; a domain lists them in `extends:` (decisions 84-92):
+
+| Pack / flag | What it adds |
+|---|---|
+| `operations` | `Process`, `Step`, `Role`, `Rule`, `Capability`, `System` and verbs such as `performs`, `governs`, `runsIn`; `steps: true` on a markdown source reads numbered lists under "## Process: <name>" as ordered steps |
+| `glossary` | `definition`, `alsoKnownAs`; `glossary: true` on a markdown source reads terms, definitions and other names (language, code identifiers); `glossary: true` on a class makes `check-graph` list entities without an entry |
+| `locations` | `locatedInTable` (`connection:table`), `locatedInRepo` (`repo:path`), pipelines, object stores, semantic models; `owler locate` checks them |
+| `authored: true` | a source of reviewed entries (`format: yaml` works too): its facts win over extraction on one-value predicates; conflicts go to review |
+| `format: code` | `owler ingest-git REPO --files 'src/**/*.py' --kind K --commit TAG`: facts cite `path:lines @ commit` |
+| verb metadata | `inverse`, `cardinality: {objects, subjects}` and `reason` on any predicate; `owler schema` prints them |
+
+`examples/operations-mini` is a small reference domain for the first pack (no model needed).
+
+```bash
+owler path "#33" "@heidi"                         # the shortest chain of facts between two entities, with quotes
+owler entity ADR-3 --predicate supersedes --depth 3   # a filtered neighbourhood
+owler drift                                       # facts whose quote is gone from the file/table/repo; new items
+owler pack --max-tokens 30000 --out pack/         # a context pack (markdown + JSON-LD) for an agent to load
+owler mcp --visibility customer --profile support # serve only what that audience may see (schema `visibility`)
+owler map draft --from model.ossie.yaml           # a map: draft from an Apache Ossie model (or --from-db CONNECTION)
+owler questions run --cmd 'claude -p --output-format json {prompt}' --out answers.json   # live agent: costs tokens
+owler questions score answers.json                # correctness, forbidden names, verified citations, tokens
+```
 
 ## Test it
 
@@ -257,6 +284,9 @@ An engine of kind `agent` (`profiles/claude-agent.yaml`: Haiku for both extracti
 categorizer) has no server. With `harness: {name: claude-code}` (the shipped profiles), `owler ingest` asks `claude -p`
 itself, one call per batch, and reports tokens and cost (decision 78). Without a harness, the manual path:
 
+![Agent harness: owler ingest batches the missing prompts, calls claude -p per batch in parallel, validates every answer, caches it and replays it through the unchanged pipeline](docs/explainer/diagrams/agent-harness.svg)
+
+
 ```bash
 uv run owler agent prompts DOCS --kind doc --glob '**/*.md' [--discover] --out batches/   # reads the store only
 # one subagent per batches/batch-NNN.json, with the text in batches/TASK.md -> answers-NNN.json
@@ -269,6 +299,8 @@ stops with `AgentAnswerMissing`. Your documents go to the agent's provider. Meas
 real-data trial precision 0.97 (29/30) against Nemotron's 0.28; golden set precision 1.00, recall 0.81.
 
 ## Reviewing proposals
+
+![Life of one candidate: schema, modality, self loop and quote checks, entity matching, the gate and the support check; a failed check sends it to review with a reason](docs/explainer/diagrams/lifecycle.svg)
 
 ```
 uv run owler review list                      # pending items (quarantined facts, merges, schema suggestions)

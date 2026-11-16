@@ -1,0 +1,37 @@
+# Agent question battery for examples/software-gold50 (decision 94): natural-language questions an agent answers
+# with the Owler MCP tools (or, as a baseline, by reading data/ itself). Scored by `owler questions score`:
+# every `expect` name must appear in the answer (case-insensitive), no `forbid` name may, and each quoted passage
+# ("..." or `...`) is a citation that counts when it is verbatim in a stored source. Answers come from the
+# documents, the same truth as cqs.yaml, so a baseline without Owler is scored the same way.
+- id: q01
+  question: Which issue does PR#34 fix, who opened that issue, and what is the title of the commit that fixes it?
+  expect: ["#33", "@ken", "Add HNSW search index"]
+- id: q02
+  question: Who opened issue #45?
+  expect: ["@heidi"]
+- id: q03
+  question: Which architecture decisions have been superseded, and by which decision?
+  expect: ["ADR-3", "ADR-18", "ADR-19", "ADR-21"]
+- id: q04
+  question: Which decisions did ADR-10 replace, directly or through others? Explain the chain.
+  expect: ["ADR-3", "ADR-7"]
+- id: q05
+  question: Which decisions affect the Ingestion service?
+  expect: ["ADR-14", "ADR-24", "ADR-25"]
+- id: q06
+  question: What does the Ingestion service depend on?
+  expect: ["Embedding service", "Gate", "Mapper registry", "Parquet exporter", "Storage layer", "Write lock"]
+- id: q07
+  question: Which components depend on the Model gateway?
+  expect: ["CLI", "Embedding service", "S1 extractor"]
+  forbid: ["Categorizer"]               # negated and counterfactual in the ADRs
+- id: q08
+  question: What does the Auth proxy depend on?
+  expect: ["Token store"]
+  forbid: ["MCP server depends"]        # only hypothetical mentions
+- id: q09
+  question: Which team owns the Storage layer?
+  expect: ["team/data"]
+- id: q10
+  question: Who leads the team that owns the MCP server, and which decisions affect the MCP server?
+  expect: ["@frank", "ADR-8", "ADR-12", "ADR-20"]

@@ -10,7 +10,7 @@ import yaml
 from rdflib import Dataset, Graph, Literal, URIRef
 from rdflib.namespace import RDF, RDFS, XSD
 
-from .evidence import Verifier, read_verified
+from .evidence import Verifier, code_location, read_verified
 from .schema import VOCAB, O, ent_iri, vocab_iri
 from .sources import chunk_text_from_locator
 from .store import Store
@@ -38,8 +38,16 @@ def _ev_for(eng: Store, assertion_id: str, limit: int = 3) -> list[dict]:
     rows = eng.conn.execute(
         "SELECT v.id, v.quote, v.anchor_type, v.anchor, s.uri, s.sha256 FROM evidence v JOIN source s ON s.id=v.source_id "
         "WHERE v.assertion_id=? LIMIT ?", (assertion_id, limit)).fetchall()
-    return [{"evidence_id": r["id"], "source": r["uri"], "sha256": r["sha256"], "anchor_type": r["anchor_type"],
-             "anchor": json.loads(r["anchor"]), "quote": r["quote"]} for r in rows]
+    out = []
+    for r in rows:
+        anchor = json.loads(r["anchor"])
+        d = {"evidence_id": r["id"], "source": r["uri"], "sha256": r["sha256"], "anchor_type": r["anchor_type"],
+             "anchor": anchor, "quote": r["quote"]}
+        loc = code_location(r["uri"], anchor)
+        if loc:
+            d["location"] = loc            # path:lines @ commit (decision 89)
+        out.append(d)
+    return out
 
 
 def search(eng: Store, text: str, cls: str | None = None, k: int = 5) -> dict:
@@ -104,7 +112,10 @@ def find_entity(eng: Store, ref: str, cls: str | None = None) -> dict | None:
     return None
 
 
-def entity_view(eng: Store, ref: str, cls: str | None = None, as_of: str | None = None) -> dict:
+def entity_view(eng: Store, ref: str, cls: str | None = None, as_of: str | None = None,
+                predicates: list[str] | None = None, classes: list[str] | None = None, depth: int = 1) -> dict:
+    """One entity with its cited facts. `predicates` keeps only those verbs; `classes` keeps only facts whose other
+    end is of those classes (literals are dropped then); `depth` > 1 adds the filtered neighbourhood (decision 85)."""
     e = find_entity(eng, ref, cls)
     if not e:
         return {"error": f"entity not found: {ref}"}
@@ -125,11 +136,33 @@ def entity_view(eng: Store, ref: str, cls: str | None = None, as_of: str | None 
                            if a["object_is_entity"] else a["object"])
         else:
             d["subject"] = {"id": a["subject"], "class": a["scls"], "key": a["skey"], "label": a["slabel"]}
+            pdef = eng.schema.predicates.get(a["predicate"])
+            if pdef and pdef.inverse:      # the reverse reading, e.g. hasPart for partOf (decision 83)
+                d["inverse"] = pdef.inverse
         return d
 
-    return {"entity": {"id": e["id"], "class": e["class"], "key": e["canonical_key"], "label": e["label"]},
-            "as_of": as_of, "outgoing": [fmt(a, True) for a in rows("a.subject=$e")],
-            "incoming": [fmt(a, False) for a in rows("a.object=$e AND a.object_is_entity")]}
+    keep = None
+    if classes:
+        keep = {c for c in eng.schema.classes if any(x in classes for x in eng.schema.ancestors(c))} | set(classes)
+
+    def wanted(a, other_cls) -> bool:
+        return (not predicates or a["predicate"] in predicates) and (keep is None or other_cls in keep)
+
+    names = [{"name": r["raw"], **({"lang": r["lang"]} if r["lang"] else {}), **({"code": True} if r["code"] else {})}
+             for r in eng.conn.execute("SELECT raw, lang, code FROM alias WHERE entity_id=? ORDER BY raw",
+                                       (e["id"],)).fetchall() if r["raw"] != e["label"]]
+    out = {"entity": {"id": e["id"], "class": e["class"], "key": e["canonical_key"], "label": e["label"],
+                      **({"aliases": names} if names else {})},
+           "as_of": as_of,
+           "outgoing": [fmt(a, True) for a in rows("a.subject=$e") if wanted(a, a["ocls"])],
+           "incoming": [fmt(a, False) for a in rows("a.object=$e AND a.object_is_entity") if wanted(a, a["scls"])]}
+    if predicates or classes:
+        out["filters"] = {"predicates": predicates, "classes": classes}
+    if depth > 1:
+        from .graph import neighbourhood
+        nb = neighbourhood(eng, e["id"], None, depth, predicates, classes, as_of)
+        out["neighbourhood"] = {k: nb[k] for k in ("depth", "nodes", "edges", "truncated")}
+    return out
 
 
 SCOPES = ("quote", "section", "document")
@@ -407,6 +440,43 @@ def graph_check_state(eng: Store) -> dict:
             **{k: last.get(k) for k in ("at", "conforms", "violations", "by_kind")}}
 
 
+NAME_PREDICATES = ("name", "title", "label", "alsoKnownAs")
+
+
+def one_representation(eng: Store, max_len: int = 80) -> list[dict]:
+    """Literals that name a known entity, other than the subject itself (decision 91): "owner: Data team" while
+    Team:data exists should be a link, or one fact is a string and the other an entity and they never join.
+    Short string literals only; name-like predicates (name, title, label, alsoKnownAs) and definitions are skipped."""
+    from .align import norm_alias
+    skip = set(NAME_PREDICATES) | {p for p, d in eng.schema.predicates.items() if d.shape == "definition"}
+    preds = [p for p, d in eng.schema.predicates.items()
+             if p not in skip and "string" in d.ranges() and not d.enum]
+    if not preds:
+        return []
+    names: dict[str, set[str]] = {}
+    for r in eng.conn.execute("SELECT a.entity_id, a.norm FROM alias a JOIN entity e ON e.id=a.entity_id "
+                              "WHERE e.namespace=?", (eng.cfg.namespace,)).fetchall():
+        names.setdefault(r["norm"], set()).add(r["entity_id"])
+    out = []
+    ph = ",".join("?" * len(preds))
+    for a in eng.conn.execute(
+            f"SELECT a.id, a.subject, a.predicate, a.object, e.class, e.canonical_key, e.label FROM assertion a "
+            f"JOIN entity e ON e.id=a.subject WHERE a.namespace=? AND NOT a.object_is_entity AND a.status='accepted' "
+            f"AND a.retracted_at IS NULL AND a.predicate IN ({ph}) AND length(a.object) <= ?",
+            (eng.cfg.namespace, *preds, max_len)).fetchall():
+        hits = names.get(norm_alias(a["object"]), set()) - {a["subject"]}
+        for eid in sorted(hits):
+            o = eng.conn.execute("SELECT class, canonical_key, label FROM entity WHERE id=?", (eid,)).fetchone()
+            out.append({"kind": "literal_names_entity", "constraint": "OneRepresentation",
+                        "entity": {"id": a["subject"], "class": a["class"], "key": a["canonical_key"],
+                                   "label": a["label"]},
+                        "predicate": a["predicate"], "assertion_id": a["id"],
+                        "names": {"id": eid, "class": o["class"], "key": o["canonical_key"], "label": o["label"]},
+                        "message": f"{a['predicate']} {a['object']!r} is a string, but {o['class']} {o['label']!r} "
+                                   "exists: make it a link"})
+    return out
+
+
 def graph_check(eng: Store, limit: int = 200, if_needed: bool = False, save: bool = True) -> dict:
     """Full-graph SHACL pass: the gate shapes plus completeness (required predicates) over the whole live view.
 
@@ -441,14 +511,31 @@ def graph_check(eng: Store, limit: int = 200, if_needed: bool = False, save: boo
     for r in rg.subjects(RDF.type, SH.ValidationResult):
         focus, path = str(rg.value(r, SH.focusNode)), rg.value(r, SH.resultPath)
         comp = str(rg.value(r, SH.sourceConstraintComponent)).rsplit("#", 1)[-1].replace("ConstraintComponent", "")
-        pred = str(path).replace(str(O), "") if path is not None else None
+        inv = rg.value(path, SH.inversePath) if path is not None else None
+        pred = str(inv if inv is not None else path).replace(str(O), "") if path is not None else None
+        if inv is not None and comp == "MaxCount":
+            comp = "InverseMaxCount"     # one subject per object (cardinality.subjects: one, decision 83)
         key = (focus, pred, comp)
         if key in seen:
             continue
         seen.add(key)
-        kind = {"MaxCount": "conflict", "MinCount": "missing_required"}.get(comp, "shape")
+        kind = {"MaxCount": "conflict", "InverseMaxCount": "conflict",
+                "MinCount": "missing_required"}.get(comp, "shape")
         out.append({"kind": kind, "constraint": comp, "entity": ent.get(focus, {"iri": focus}), "predicate": pred,
                     "message": str(rg.value(r, SH.resultMessage) or "")})
+    out += one_representation(eng)
+    gl_classes = [c for c, d in eng.schema.classes.items() if d.glossary]
+    gl_kinds = [k for k, d in eng.schema.sources.items() if d.glossary]
+    if gl_classes:                      # entities their domain wants in a glossary and that have no entry (decision 90)
+        cph, kph = ",".join("?" * len(gl_classes)), ",".join("?" * len(gl_kinds)) or "NULL"
+        for e in eng.conn.execute(
+                f"SELECT e.id, e.class, e.canonical_key, e.label FROM entity e WHERE e.namespace=? AND e.class IN ({cph}) "
+                f"AND NOT EXISTS (SELECT 1 FROM assertion a JOIN evidence v ON v.assertion_id=a.id JOIN source s "
+                f"ON s.id=v.source_id WHERE a.subject=e.id AND a.status='accepted' AND a.retracted_at IS NULL "
+                f"AND s.kind IN ({kph})) ORDER BY e.label", (eng.cfg.namespace, *gl_classes, *gl_kinds)).fetchall():
+            out.append({"kind": "no_glossary_entry", "constraint": "Glossary",
+                        "entity": {"id": e["id"], "class": e["class"], "key": e["canonical_key"], "label": e["label"]},
+                        "predicate": None, "message": f"{e['class']} {e['label']!r} has no entry in a glossary source"})
     out.sort(key=lambda v: (v["kind"], v["predicate"] or "", str(v["entity"].get("key") or v["entity"].get("label"))))
     by_kind = {}
     for v in out:
@@ -489,8 +576,11 @@ def run_cqs(eng: Store, path: Path | None = None) -> dict:
     for cq in cqs:
         try:
             got = sparql(eng, cq["sparql"], limit=10_000)["rows"]
-            got_set = sorted(tuple(r.values()) for r in got)
-            want = sorted(tuple(r) for r in cq.get("expect", []))
+            # `ordered: true`: the rows must come back in the expected order (ORDER BY in the query), e.g. the
+            # steps of a process (decision 84); otherwise rows are compared as a set
+            order = (lambda rows: list(rows)) if cq.get("ordered") else sorted
+            got_set = order(tuple(r.values()) for r in got)
+            want = order(tuple(r) for r in cq.get("expect", []))
             ok = got_set == want if "expect" in cq else len(got_set) >= cq.get("min_rows", 1)
             diff = {} if ok else {"got": got_set[:10], "want": want[:10]}
             if not ok and "expect" in cq:   # the full difference: got/want are cut at 10 rows

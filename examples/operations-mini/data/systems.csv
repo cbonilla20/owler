@@ -1,0 +1,4 @@
+system,capability,component,process
+Ledger platform,Invoice export,Ledger API,Release a version
+Ledger platform,Account search,Release pipeline,
+Ledger platform,,Feature flags,

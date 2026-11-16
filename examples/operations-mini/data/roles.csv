@@ -1,0 +1,5 @@
+role,performs,owns,can_access,can_use,can_modify
+Release manager,Release a version,Release a version,Release pipeline,,Release pipeline
+Approver,,,Release pipeline,,
+On-call engineer,Handle a production incident,Handle a production incident,Ledger API,,Feature flags
+Finance analyst,,,,Invoice export,

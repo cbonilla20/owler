@@ -1,0 +1,43 @@
+version: 0.3.0.dev0
+name: shop
+datasets:
+  - name: customers
+    source: customers
+    primary_key: [id]
+    description: People and companies that buy from the shop.
+    ai_context: {synonyms: [clients, buyers]}
+    fields:
+      - name: id
+        expression: {sql: id}
+      - name: full_name
+        expression: {sql: name}
+        description: The customer's legal name.
+        ai_context: {synonyms: [client name]}
+      - name: signup_date
+        expression: {sql: created_at}
+        datatype: Date
+  - name: orders
+    source: orders
+    primary_key: [order_id]
+    fields:
+      - name: order_id
+        expression: {sql: order_id}
+      - name: customer_id
+        expression: {sql: customer_id}
+      - name: status
+        expression: {sql: status}
+    metrics:
+      - name: order_count
+        expression: {sql: COUNT(order_id)}
+  - name: order_lines
+    source: order_lines
+    primary_key: [order_id, line_no]
+relationships:
+  - name: orders_to_customers
+    from: orders
+    to: customers
+    from_columns: [customer_id]
+    to_columns: [id]
+metrics:
+  - name: revenue
+    expression: {sql: SUM(order_lines.amount)}

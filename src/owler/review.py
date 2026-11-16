@@ -171,11 +171,14 @@ def _accept_merge(eng: Engine, pid: str, p: dict, actor: str, note: str | None) 
                 c.execute("UPDATE assertion SET status='retracted', retracted_at=CAST(now() AS TIMESTAMP), "
                           "reason='merged duplicate' WHERE id=?", (a,))
         for pred, d in eng.schema.predicates.items():
-            if d.functional:
-                n = c.execute("SELECT count(DISTINCT object) n FROM assertion WHERE subject=? AND predicate=? AND status='accepted' "
-                              "AND retracted_at IS NULL", (near, pred)).fetchone()["n"]
+            for col, other, one in (("subject", "object", d.one_object()), ("object", "subject", d.one_subject())):
+                if not one:
+                    continue
+                n = c.execute(f"SELECT count(DISTINCT {other}) n FROM assertion WHERE {col}=? AND predicate=? "
+                              "AND status='accepted' AND retracted_at IS NULL", (near, pred)).fetchone()["n"]
                 if n > 1:
-                    raise ReviewError(f"merging would give {eo['label']!r} {n} values for functional predicate {pred!r}; "
+                    side = "values" if col == "subject" else "subjects"
+                    raise ReviewError(f"merging would give {eo['label']!r} {n} {side} for one-value predicate {pred!r}; "
                                       "resolve that conflict first")
         c.execute("UPDATE proposal SET status='rejected', decided_by=?, decided_at=CAST(now() AS TIMESTAMP), decision_note=? "
                   "WHERE kind='merge' AND status='pending' AND id<>? AND (payload LIKE ? OR payload LIKE ?)",

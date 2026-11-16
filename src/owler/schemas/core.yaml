@@ -12,6 +12,8 @@ predicates:
     same_as: dcterms:isPartOf
     description: The first component is a part of the second (a tab inside a page, a file in a folder, a store inside a storage layer, a page routed by an app).
     verb: '{s} is part of {o}'
+    inverse: hasPart
+    reason: Design docs and folder trees describe a system as nested parts; without it, structure is lost.
     domain: Component
     range: Component
     s1: true
@@ -19,17 +21,23 @@ predicates:
     same_as: dcterms:requires
     description: The first component needs the second component to work (it calls, reads or runs on it).
     verb: '{s} depends on {o}'
+    inverse: requiredBy
+    reason: Impact analysis ("what breaks if X changes?") needs who needs whom.
     domain: Component
     range: Component
     s1: true
   informs:
     description: The concept shapes how the component works (the component implements or applies it).
     verb: '{s} shapes how {o} works'
+    inverse: informedBy
+    reason: Links a principle to where it is applied, so "why is it built this way?" has an answer.
     domain: Concept
     range: Component
     s1: true
   linksTo:
     description: A diagram draws an arrow from the first component to the second; the diagram does not say what the arrow means (decision 57).
     verb: '{s} is linked to {o}'
+    inverse: linkedFrom
+    reason: Keeps a diagram arrow whose meaning the source does not state, instead of guessing one.
     domain: Component
     range: Component

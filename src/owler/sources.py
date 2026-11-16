@@ -72,6 +72,22 @@ def _group_paragraphs(text: str, start: int, end: int, limit: int,
     return spans
 
 
+def _yaml_items(text: str) -> list[dict]:
+    """Entries of a YAML file: a top-level list, or the one list a top-level mapping holds (e.g. `entries:`).
+    Dates stay as written (ISO text), so a quote matches the file's own value."""
+    import yaml
+
+    class _Loader(yaml.SafeLoader):
+        pass
+    _Loader.yaml_implicit_resolvers = {k: [(t, r) for t, r in v if t != "tag:yaml.org,2002:timestamp"]
+                                       for k, v in yaml.SafeLoader.yaml_implicit_resolvers.items()}
+    data = yaml.load(text, Loader=_Loader)
+    if isinstance(data, dict):
+        lists = [v for v in data.values() if isinstance(v, list)]
+        data = lists[0] if len(lists) == 1 else []
+    return [d for d in (data or []) if isinstance(d, dict)]
+
+
 def _csv_rows(text: str) -> list[dict]:
     import csv
     import io
@@ -84,6 +100,9 @@ def chunk_blob(fmt: str, text: str) -> list[tuple[str, dict]]:
     if fmt in ("json", "sql"):          # sql: the JSONL snapshot `ingest-db` wrote (decision 81)
         for i, item in enumerate(_json_items(text)):
             out.append((Record.canon_json(item), {"type": "json_index", "index": i}))
+    elif fmt == "yaml":                 # authored entries (decision 91): a list, or a mapping holding one list
+        for i, item in enumerate(_yaml_items(text)):
+            out.append((Record.canon_json(item), {"type": "json_index", "index": i, "yaml": True}))
     elif fmt == "csv":
         for i, row in enumerate(_csv_rows(text)):
             out.append((Record.canon_json(row), {"type": "json_index", "index": i, "csv": True}))
@@ -103,6 +122,10 @@ def chunk_blob(fmt: str, text: str) -> list[tuple[str, dict]]:
         for a, b in _group_paragraphs(text, 0, len(text), 1200):
             if text[a:b].strip():
                 out.append((text[a:b], {"type": "span", "start": a, "end": b}))
+    elif fmt == "code":                 # a file at a commit (decision 89): blocks between blank lines, with lines
+        for a, b in _group_paragraphs(text, 0, len(text), 1500):
+            if text[a:b].strip():
+                out.append((text[a:b], {"type": "span", "start": a, "end": b, "line": text.count("\n", 0, a) + 1}))
     elif fmt == "gitlog":
         pos = 0
         for part in text.split("\x1e"):
@@ -120,7 +143,8 @@ def chunk_text_from_locator(fmt_text: str, locator: dict) -> str:
     if locator["type"] == "span":
         return fmt_text[locator["start"] : locator["end"]]
     if locator["type"] == "json_index":
-        rows = _csv_rows(fmt_text) if locator.get("csv") else _json_items(fmt_text)
+        rows = (_csv_rows(fmt_text) if locator.get("csv") else _yaml_items(fmt_text) if locator.get("yaml")
+                else _json_items(fmt_text))
         return Record.canon_json(rows[locator["index"]])
     raise ValueError(locator)
 

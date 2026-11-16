@@ -1,0 +1,51 @@
+# Competency questions for examples/operations-mini (decision 84). Names are labels, matched exactly.
+- id: ops01
+  question: What are the steps of "Release a version", in order?
+  ordered: true
+  sparql: >-
+    SELECT ?n ?step WHERE { ?p rdfs:label "Release a version" . ?s o:stepOf ?p ; o:position ?n ; rdfs:label ?step }
+    ORDER BY xsd:integer(?n)
+  expect:
+  - ['1', 'Release a version / 1. Freeze the main branch']
+  - ['2', 'Release a version / 2. Run the smoke test against staging']
+  - ['3', 'Release a version / 3. Tag the release commit']
+  - ['4', 'Release a version / 4. Deploy to production with the release pipeline']
+  - ['5', 'Release a version / 5. Announce the release in the changelog channel']
+- id: ops02
+  question: What comes right after "Run the smoke test against staging"?
+  sparql: >-
+    SELECT ?next WHERE { ?s rdfs:label "Release a version / 2. Run the smoke test against staging" ;
+    o:precedes ?n . ?n rdfs:label ?next }
+  expect:
+  - ['Release a version / 3. Tag the release commit']
+- id: ops03
+  question: Who performs the incident process, and which rules govern it (with their wording)?
+  sparql: >-
+    SELECT ?role ?rule ?text WHERE { ?p rdfs:label "Handle a production incident" . ?r o:performs ?p ;
+    rdfs:label ?role . ?x o:governs ?p ; rdfs:label ?rule ; o:statement ?text }
+  expect:
+  - ['On-call engineer', 'Page response time', 'An on-call engineer acknowledges a page within 5 minutes.']
+- id: ops04
+  question: Which rules govern releases and why do they exist?
+  sparql: >-
+    SELECT ?rule ?why WHERE { ?p rdfs:label "Release a version" . ?x o:governs ?p ; rdfs:label ?rule ;
+    o:rationale ?why }
+  expect:
+  - ['No manual production patches', 'A hand patch is not in any tag, so the next release silently reverts it.']
+  - ['Two-person release', 'One person cannot both write and approve what reaches customers.']
+- id: ops05
+  question: Which roles can change something inside the Ledger platform, and what?
+  sparql: >-
+    SELECT ?role ?what WHERE { ?sys rdfs:label "Ledger platform" . ?c o:partOf ?sys ; rdfs:label ?what .
+    ?r o:canModify ?c ; rdfs:label ?role }
+  expect:
+  - ['On-call engineer', 'Feature flags']
+  - ['Release manager', 'Release pipeline']
+- id: ops06
+  question: Which capabilities does the Ledger platform expose, and who may use each?
+  sparql: >-
+    SELECT ?cap ?role WHERE { ?sys rdfs:label "Ledger platform" ; o:exposes ?c . ?c rdfs:label ?cap .
+    OPTIONAL { ?r o:canAccess ?c ; rdfs:label ?role } }
+  expect:
+  - ['Account search', null]
+  - ['Invoice export', 'Finance analyst']

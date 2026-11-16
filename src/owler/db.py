@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS entity(
   UNIQUE(namespace, class, canonical_key));
 CREATE TABLE IF NOT EXISTS alias(
   entity_id TEXT NOT NULL REFERENCES entity(id), norm TEXT NOT NULL, raw TEXT NOT NULL,
+  lang TEXT, code BOOLEAN DEFAULT false,
   PRIMARY KEY(entity_id, norm));
 CREATE TABLE IF NOT EXISTS assertion(
   id TEXT PRIMARY KEY, namespace TEXT NOT NULL,
@@ -121,7 +122,7 @@ def connect(cfg: Config, read_only: bool = False) -> DB:
 # brings a store from format n-1 to n; migrations are idempotent (safe on a fresh store, which the DDL above already
 # creates in the current shape). Writers migrate on open; readers refuse a format they do not know (`owler migrate`).
 
-STORE_FORMAT = 2
+STORE_FORMAT = 3
 
 
 def _m1_review_trail(conn: DB) -> None:
@@ -133,8 +134,15 @@ def _m2_doc_entity(conn: DB) -> None:
     conn.execute("ALTER TABLE source ADD COLUMN IF NOT EXISTS doc_entity TEXT")   # filled by Engine.backfill_doc_entities
 
 
+def _m3_alias_lang(conn: DB) -> None:
+    conn.execute("ALTER TABLE alias ADD COLUMN IF NOT EXISTS lang TEXT")
+    conn.execute("ALTER TABLE alias ADD COLUMN IF NOT EXISTS code BOOLEAN DEFAULT false")
+
+
 MIGRATIONS = [(1, "proposal review trail (decided_at, decided_by, decision_note, result_id)", _m1_review_trail),
-              (2, "source.doc_entity: the entity a document defines (decision 65)", _m2_doc_entity)]
+              (2, "source.doc_entity: the entity a document defines (decision 65)", _m2_doc_entity),
+              (3, "alias.lang and alias.code: a name's language, or that it is an identifier in code (decision 90)",
+               _m3_alias_lang)]
 assert [n for n, _, _ in MIGRATIONS] == list(range(1, STORE_FORMAT + 1))
 
 

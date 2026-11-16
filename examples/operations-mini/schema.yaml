@@ -1,0 +1,50 @@
+# examples/operations-mini: a small, deterministic reference for the operations pack (decision 84).
+# Everything here is read by parsers and maps (S0): no model, no recorded answers. Ingest it with
+#   owler --home /tmp/ops init --domain examples/operations-mini
+#   owler --home /tmp/ops ingest examples/operations-mini/data/runbooks.md --kind runbooks   (and roles, rules, systems)
+version: "ops-mini-1"
+extends: [core, operations]
+classes: {}
+predicates: {}
+sources:
+  runbooks:
+    format: markdown
+    steps: true                  # numbered lists under "## Process: <name>" become ordered Step facts
+  roles:
+    format: csv
+    map:
+      - class: Role
+        label: "{role}"
+        facts:
+          performs: {class: Process, label: "{performs}"}
+          owns: {class: Process, label: "{owns}"}
+          canAccess: {class: Component, label: "{can_access}"}
+      - class: Role                # a second map on the same row: access to a capability, not a component
+        label: "{role}"
+        facts:
+          canAccess: {class: Capability, label: "{can_use}"}
+          canModify: {class: Component, label: "{can_modify}"}
+  rules:
+    format: csv
+    map:
+      - class: Rule
+        label: "{rule}"
+        facts:
+          statement: "{statement}"
+          rationale: "{rationale}"
+          governs: {class: Process, label: "{governs}"}
+  systems:
+    format: csv
+    map:
+      - class: System
+        label: "{system}"
+        facts:
+          exposes: {class: Capability, label: "{capability}"}
+      - class: Component
+        label: "{component}"
+        facts:
+          partOf: {class: System, label: "{system}"}
+      - class: Process
+        label: "{process}"
+        facts:
+          runsIn: {class: System, label: "{system}"}

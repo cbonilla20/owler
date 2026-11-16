@@ -36,6 +36,10 @@ categorizer_app = typer.Typer(help="The optional categorizer: status, local setu
 app.add_typer(categorizer_app, name="categorizer")
 connections_app = typer.Typer(help="Database connections for `format: sql` sources (decision 81)")
 app.add_typer(connections_app, name="connections")
+questions_app = typer.Typer(help="Agent question battery: run it and score it (decision 94)")
+app.add_typer(questions_app, name="questions")
+map_app = typer.Typer(help="Draft `map:` blocks from a semantic-layer model (decision 93)")
+app.add_typer(map_app, name="map")
 profile_app = typer.Typer(help="Models profiles shipped with Owler: list them, install one as your models.yaml")
 app.add_typer(profile_app, name="profile")
 from .review_cli import review_app  # noqa: E402  (review commands live in review_cli.py)
@@ -325,20 +329,31 @@ def ingest_db(connection: str = typer.Argument(..., help="A name from the connec
 
 
 @app.command("ingest-git")
-def ingest_git(repo: Path, kind: str = "git_log", live: bool = False, replay_only: bool = False,
-               no_decision: bool = False, force: bool = False,
+def ingest_git(repo: Path, kind: str = typer.Option(None, help="Source kind (default git_log; with --files, the "
+                                                                "`format: code` kind to use)"),
+               files: list[str] = typer.Option(None, "--files", help="Ingest the repository's files matching this "
+                                               "glob at --commit instead of its log (repeatable, e.g. 'src/**/*.py')"),
+               commit: str = typer.Option("HEAD", help="With --files: the commit, tag or branch to read the files at"),
+               live: bool = False, replay_only: bool = False,
+               no_decision: bool = False, force: bool = False, discover: bool = False,
                report_to: Path = typer.Option(None, "--report", help="Write an ingestion report (markdown) for this log"),
                dashboard_to: Path = DASHBOARD_OPT):
-    """Ingest a git repository's commit log."""
+    """Ingest a git repository's commit log, or with --files its files at a pinned commit (decision 89): each fact
+    then cites `path:lines @ commit`."""
     eng = engine(live, replay_only, decision=not no_decision)
     try:
-        result = eng.ingest_git(repo, kind, force)
+        if files:
+            if not kind:
+                fail("--files needs --kind: a source with `format: code` in schema.yaml")
+            results = eng.ingest_code(repo, kind, files, commit, force, discover)
+        else:
+            results = [eng.ingest_git(repo, kind or "git_log", force)]
     except Exception as e:  # noqa: BLE001 - CLI boundary: one clean error line with the type
         fail(f"{type(e).__name__}: {e}")
-    warn_limits([result], eng.cfg)
-    _ingest_report(eng, [result], report_to)
+    warn_limits(results, eng.cfg)
+    _ingest_report(eng, results, report_to)
     post_dashboard(eng, dashboard_to)
-    emit(result)
+    emit(results[0] if not files else {"ingested": results})
 
 
 @app.command()
@@ -347,9 +362,24 @@ def search(text: str, cls: str = typer.Option(None, "--class"), k: int = 5):
 
 
 @app.command()
-def entity(ref: str, cls: str = typer.Option(None, "--class"), as_of: str = typer.Option(None, help="ISO time")):
-    r = query.entity_view(reader(), ref, cls, as_of)
+def entity(ref: str, cls: str = typer.Option(None, "--class"), as_of: str = typer.Option(None, help="ISO time"),
+           predicate: list[str] = typer.Option(None, "--predicate", help="Only these verbs (repeatable)"),
+           other: list[str] = typer.Option(None, "--other-class", help="Only facts whose other end has this class "
+                                           "(repeatable, subclasses included)"),
+           depth: int = typer.Option(1, help="2-6: also the neighbourhood within that many facts")):
+    """One entity with its cited facts, optionally filtered and with its neighbourhood (decision 85)."""
+    r = query.entity_view(reader(), ref, cls, as_of, predicate or None, other or None, depth)
     emit(r, EXIT_ERR if "error" in r else EXIT_OK)
+
+
+@app.command("path")
+def path_cmd(source: str, target: str, max_depth: int = typer.Option(4, help="1-6"),
+             predicate: list[str] = typer.Option(None, "--predicate", help="Only walk these verbs (repeatable)"),
+             as_of: str = typer.Option(None, help="ISO time")):
+    """Shortest chain of facts between two entities, each step with its quote (decision 85). Exit 2 when none."""
+    from . import graph
+    r = graph.path(reader(), source, target, max_depth, predicate or None, as_of=as_of)
+    emit(r, EXIT_ERR if "error" in r else EXIT_OK if r["found"] else EXIT_CHECK)
 
 
 @app.command()
@@ -411,6 +441,163 @@ def _ingest_report(eng: Engine, results: list[dict], path: Path | None) -> None:
     ids = [r["source_id"] for r in results if r.get("source_id")]
     path.write_text(rep.to_markdown(rep.build(eng, source_ids=ids)))
     print(f"report: {path}", file=sys.stderr)
+
+
+def schema_summary(sc) -> dict:
+    """Classes and verbs of a schema with what each verb means and why it is there (decision 83)."""
+    preds = {}
+    for n, d in sc.predicates.items():
+        card = {"objects": "one" if d.one_object() else "many", "subjects": "one" if d.one_subject() else "many"}
+        preds[n] = {"domain": d.domains(), "range": d.ranges(), "reads_as": d.verb, "inverse": d.inverse,
+                    "cardinality": card, "same_as": d.same_as, "s1": d.s1, "description": d.description,
+                    "reason": d.reason}
+    return {"version": sc.version, "extends": sc.extends,
+            "classes": {n: {"parent": d.parent, "description": d.description} for n, d in sc.classes.items()},
+            "predicates": preds}
+
+
+@app.command()
+def drift(root: Path = typer.Option(None, "--root", help="Folder to look for `file:NAME` sources that have no "
+                                    "recorded origin (stores ingested before decision 88)"),
+          limit: int = typer.Option(20, help="Facts and new items listed per source")):
+    """Compare the store with each source's current state (decision 88): facts whose quote is gone from the file,
+    table or repository they came from, and new sections, rows or commits not ingested yet. Exit 2 on any drift.
+    Read-only; re-ingest a source to catch up."""
+    from . import drift as dr
+    r = dr.check(reader(), root, limit)
+    emit(r, EXIT_CHECK if r["drifted"] else EXIT_OK)
+
+
+@app.command()
+def locate(ref: str = typer.Argument(None, help="Entity (id, key or name); all entities when omitted"),
+           cls: str = typer.Option(None, "--class"),
+           check: bool = typer.Option(True, "--check/--no-check", help="Check tables against the connections "
+                                      "profile and repo paths against git"),
+           repo: list[str] = typer.Option(None, "--repo", help="NAME=FOLDER for repo: locations (repeatable)")):
+    """Where an entity lives (decision 92): its locatedIn* facts (tables, repos, pipelines, object stores, semantic
+    models), each checked where possible. Exit 2 when a check fails."""
+    from . import locations
+    repos = dict(r.split("=", 1) for r in repo or [] if "=" in r)
+    r = locations.locate(reader(), ref, cls, check, repos)
+    emit(r, EXIT_ERR if "error" in r else EXIT_CHECK if r["failed"] else EXIT_OK)
+
+
+def _questions_file(path: Path | None) -> Path:
+    p = path or (load_cfg().domain / "questions.yaml")
+    if not p.is_file():
+        fail(f"no question battery at {p} (questions.yaml in the domain, or --file)")
+    return p
+
+
+@questions_app.command("score")
+def questions_score(answers: Path, file: Path = typer.Option(None, "--file", help="Default: the domain's "
+                                                             "questions.yaml"),
+                    citations: bool = typer.Option(True, "--citations/--no-citations",
+                                                   help="Verify quoted passages against the store's sources")):
+    """Score an answers file (JSON {id: answer} or {id: {answer, tokens, seconds}}): correctness, recall of
+    expected names, verified citations, tokens (decision 94). Exit 2 when an answer is wrong."""
+    from . import questions
+    qs = questions.load(_questions_file(file))
+    r = questions.score(qs, json.loads(answers.read_text()), reader() if citations else None)
+    emit(r, EXIT_OK if r["correct"] == r["questions"] else EXIT_CHECK)
+
+
+@questions_app.command("run")
+def questions_run(cmd: str = typer.Option(..., "--cmd", help="Agent command; {prompt} is one argument, e.g. "
+                                          "'claude -p --output-format json --mcp-config owler-mcp.json {prompt}'"),
+                  out: Path = typer.Option(..., "--out", help="Answers file (resumed if it exists)"),
+                  with_owler: bool = typer.Option(True, "--with-owler/--without-owler",
+                                                  help="Prompt for the Owler MCP tools, or for reading the files"),
+                  data: Path = typer.Option(None, help="--without-owler: the folder the agent reads (default: the "
+                                            "domain's data/)"),
+                  file: Path = typer.Option(None, "--file")):
+    """Ask every question of the battery to an agent, one call each, and save the answers for `questions score`.
+    Each call is a live agent run: it costs tokens (decision 94)."""
+    from . import questions
+    qf = _questions_file(file)
+    questions.run(questions.load(qf), cmd, with_owler, data or (qf.parent / "data"), out)
+    emit({"written": str(out)})
+
+
+@map_app.command("draft")
+def map_draft(model: Path = typer.Option(None, "--from", help="An Apache Ossie model (YAML, spec 0.3)"),
+              db: str = typer.Option(None, "--from-db", help="A connection name or database file: read its "
+                                     "catalog (tables, primary and foreign keys) instead; SQLite and DuckDB"),
+              table: list[str] = typer.Option(None, "--table", help="With --from-db: only these tables (repeatable)"),
+              out: Path = typer.Option(None, "--out", help="Write the draft here (default: print it)")):
+    """Draft classes, predicates and `format: sql` sources with `map:` from an Ossie semantic model or a database's
+    catalog: datasets/tables -> classes and keys, relationships/foreign keys -> links, fields/columns -> literals.
+    Writes a draft for review; schema.yaml is never edited (decision 93)."""
+    import yaml as _yaml
+
+    from . import connections, ossie
+    if bool(model) == bool(db):
+        fail("give one of --from MODEL or --from-db CONNECTION")
+    try:
+        if db:
+            doc, origin = ossie.from_catalog(connections.resolve(db), table or None), f"catalog of {db}"
+        else:
+            doc, origin = _yaml.safe_load(model.read_text()), model.name
+        text, notes = ossie.draft_yaml(doc, origin)
+    except Exception as e:  # noqa: BLE001 - CLI boundary: one clean error line with the type
+        fail(f"{type(e).__name__}: {e}")
+    if out:
+        out.write_text(text)
+        emit({"written": str(out), "notes": notes})
+    if State.json:
+        emit({"draft": text, "notes": notes})
+    close_all()
+    print(text)
+
+
+@app.command("pack")
+def pack_cmd(out: Path = typer.Option(Path("owler-pack"), "--out", help="Folder for pack.md and pack.jsonld"),
+             max_tokens: int = typer.Option(30000, "--max-tokens", help="Budget for pack.md (characters / 4)"),
+             visibility: str = typer.Option(None, help="Only what this audience may see (decision 86)"),
+             profile: str = typer.Option(None, help="Audience profile (decision 86)")):
+    """A compact context pack for agents (decision 87): the most central entities with their key facts and one
+    quote each, under a token budget, as markdown and JSON-LD. Read-only."""
+    from . import pack
+    st = reader()
+    if visibility or profile:
+        from . import audience
+        try:
+            st = audience.view(st, visibility or "internal", profile)
+        except ValueError as e:
+            fail(str(e))
+    r = pack.build(st, max_tokens)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "pack.md").write_text(r.pop("markdown"))
+    (out / "pack.jsonld").write_text(json.dumps(r.pop("jsonld"), indent=1, ensure_ascii=False))
+    emit({**r, "written": [str(out / "pack.md"), str(out / "pack.jsonld")]})
+
+
+@app.command("schema")
+def schema_cmd():
+    """The domain's classes and verbs: domain -> range, how each reads, its inverse, how many values each end may
+    have, and why it is in the schema (decision 83). Reads schema.yaml only; no store needed."""
+    from .schema import load_schema
+    try:
+        sc = load_schema(load_cfg().domain / "schema.yaml")
+    except ValueError as e:
+        fail(str(e))
+    r = schema_summary(sc)
+    if State.json:
+        emit(r)
+    print(f"schema {r['version']}" + (f" (extends {', '.join(r['extends'])})" if r["extends"] else ""))
+    print("\nclasses:")
+    for n, c in r["classes"].items():
+        print(f"  {n}" + (f" < {c['parent']}" if c["parent"] else "") + (f": {c['description']}" if c["description"] else ""))
+    print("\nverbs:")
+    for n, p in r["predicates"].items():
+        card = p["cardinality"]
+        print(f"  {n}: {' | '.join(p['domain'])} -> {' | '.join(p['range'])}"
+              f"  [{card['subjects']}-to-{card['objects']}]" + (f"  inverse {p['inverse']}" if p["inverse"] else ""))
+        if p["reads_as"]:
+            print(f"      reads as: {p['reads_as']}")
+        if p["reason"]:
+            print(f"      why: {p['reason']}")
+    raise typer.Exit(EXIT_OK)
 
 
 @app.command("check-graph")
@@ -581,9 +768,24 @@ def eval_cmd(gold: Path = typer.Option(None, help="gold.yaml; default <domain>/g
 
 @app.command()
 def mcp(allow_review: bool = typer.Option(False, help="Also expose accept/reject tools (opens the store read-write)"),
-        dashboard_to: Path = DASHBOARD_OPT):
+        dashboard_to: Path = DASHBOARD_OPT,
+        visibility: str = typer.Option(None, help="Serve only what this audience may see: public | customer | "
+                                       "internal (schema.yaml `visibility`, decision 86)"),
+        profile: str = typer.Option(None, help="Audience profile: also hide elements whose `profiles` omit it")):
     """Serve the MCP tools over stdio (for Claude Code or any MCP client). Read-only unless --allow-review."""
     from .mcp_server import build_server
+    if visibility or profile:
+        if allow_review:
+            fail("--visibility/--profile serve a read-only view; drop --allow-review")
+        from . import audience
+        try:
+            st = audience.view(reader(), visibility or "internal", profile)
+        except ValueError as e:
+            fail(str(e))
+        for w in st.audience["warnings"]:
+            print(f"warning: {w}", file=sys.stderr)
+        build_server(st).run()
+        return
     if allow_review:
         st = engine(decision=False)
         if dashboard_to is not None:

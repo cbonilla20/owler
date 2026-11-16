@@ -1,0 +1,127 @@
+# Owler operations schema (decision 84): the kinds an operating model is made of, which discovery cannot propose
+# because prose rarely names them as kinds (who does what, under which rule, in which system, in which order).
+# A domain uses it with `extends: [core, operations]` (System is a Component, so partOf and dependsOn apply).
+# Steps come from numbered lists under a "Process: <name>" heading when a source sets `steps: true` (steps.py).
+version: "operations-1"
+classes:
+  Process:
+    description: A recurring piece of work done the same way each time, such as a release, an onboarding or a month-end close.
+  Step:
+    description: One numbered step of a process, in the order the process runs it.
+    merge:
+      embedding: false              # "Run the tests" in two processes are two steps
+  Role:
+    description: A kind of person or team named by what they do, such as on-call engineer, approver or data owner.
+  Rule:
+    description: A policy, constraint or invariant that must hold, such as "only admins can delete a project".
+  Capability:
+    description: Something a system lets its users do, such as exporting invoices or searching orders.
+  System:
+    parent: Component
+    description: An application, platform or service seen as a whole, which users or other systems work with.
+predicates:
+  performs:
+    description: The role carries out the process or step.
+    verb: '{s} performs {o}'
+    inverse: performedBy
+    reason: Answers "who does this?" for a process or a step.
+    domain: Role
+    range: [Process, Step]
+    s1: true
+  governs:
+    description: The rule constrains how the process, step, system, component or capability may work.
+    verb: '{s} governs {o}'
+    inverse: governedBy
+    reason: Answers "which rules apply here?" before something is changed.
+    domain: Rule
+    range: [Process, Step, Component, Capability]
+    s1: true
+  triggers:
+    description: The first thing starts the process (an event in a step, a system or a component).
+    verb: '{s} triggers {o}'
+    inverse: triggeredBy
+    reason: Connects processes into chains, so the effect of one finishing is visible.
+    domain: [Process, Step, Component]
+    range: Process
+    s1: true
+  produces:
+    description: The process or step creates or updates the component (a report, a dataset, a file, a release).
+    verb: '{s} produces {o}'
+    inverse: producedBy
+    reason: Lineage of artefacts back to the work that makes them.
+    domain: [Process, Step]
+    range: Component
+    s1: true
+  canAccess:
+    description: The role may read or use the component or capability.
+    verb: '{s} can access {o}'
+    inverse: accessibleBy
+    reason: Access questions ("who can see X?") without reading every policy page.
+    domain: Role
+    range: [Component, Capability]
+    s1: true
+  canModify:
+    description: The role may change the component (write, configure or delete it).
+    verb: '{s} can modify {o}'
+    inverse: modifiableBy
+    reason: Separates read access from the right to change something.
+    domain: Role
+    range: Component
+    s1: true
+  exposes:
+    description: The system offers the capability to its users.
+    verb: '{s} exposes {o}'
+    inverse: exposedBy
+    reason: Maps what users can do to the system that does it.
+    domain: System
+    range: Capability
+    s1: true
+  owns:
+    description: The role is accountable for the process, rule, component or capability.
+    verb: '{s} owns {o}'
+    inverse: ownedByRole
+    reason: Answers "whom do I ask?" for a process, a rule or a system.
+    domain: Role
+    range: [Process, Rule, Component, Capability]
+    s1: true
+  runsIn:
+    description: The process or component runs inside the system (where it is executed or hosted).
+    verb: '{s} runs in {o}'
+    inverse: hosts
+    reason: Answers "where does this run?" for operations and incidents.
+    domain: [Process, Component]
+    range: System
+    s1: true
+  stepOf:
+    description: The step belongs to the process.
+    inverse: hasStep
+    reason: Keeps a process's steps together; with precedes it gives their order.
+    domain: Step
+    range: Process
+    functional: true
+  precedes:
+    description: The first step comes right before the second in the same process.
+    inverse: precededBy
+    cardinality: {objects: one, subjects: one}
+    reason: Single triples lose the order of a procedure; one next step and one previous step keep it.
+    domain: Step
+    range: Step
+  position:
+    description: The step's number in its process (1 for the first step).
+    reason: Lets a query list a process's steps in order without walking precedes.
+    domain: Step
+    range: string
+    functional: true
+  statement:
+    description: The rule's own wording, as the source states it.
+    reason: A rule is its wording; a link alone cannot say what is allowed.
+    domain: Rule
+    range: string
+    s1: true
+    shape: definition
+  rationale:
+    description: Why the rule exists, as the source states it.
+    reason: Without the reason a rule cannot be judged when a case does not fit it.
+    domain: Rule
+    range: string
+    s1: true

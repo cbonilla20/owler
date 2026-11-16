@@ -4,7 +4,8 @@
 - the schema (classes, predicates, source kinds) with how much of it the data uses;
 - the entity graph: every live fact with all its evidence, each quote re-verified against its source blob;
 - refused candidates by reason, discovery suggestions, merge and other proposals;
-- the full-graph SHACL check (run, not saved), contradictions, competency questions;
+- the full-graph SHACL check (run, not saved), contradictions, competency questions, drift against the sources'
+  current state (decision 88; it reads the files and databases, so `--if-needed` does not see their changes);
 - insights: plain-language findings computed from the above (gaps, hubs, islands, thin evidence, ...).
 
 `to_html()` embeds that data in `dashboard.html` (vanilla JS, no network). Nothing writes to the store or next to it;
@@ -135,6 +136,8 @@ def build(eng: Store, checks: bool = True, limit: int = 2000) -> dict:
                         "required": [], "entities": ents_by_cls[n], "triage": False})
     predicates = [{"name": n, "domain": d.domains(), "range": d.ranges(), "functional": d.functional, "s1": d.s1,
                    "description": d.description, "same_as": d.same_as, "enum": d.enum,
+                   "inverse": d.inverse, "reason": d.reason,
+                   "cardinality": d.cardinality.model_dump() if d.cardinality else None,
                    "live": live_by_pred.get(n, 0), "by_origin": dict(origin_by_pred.get(n, {})),
                    "refused": refused_by_pred.get(n, 0)} for n, d in sc.predicates.items()]
     src_kinds = [{"name": n, "format": d.format, "mapper": d.mapper, "s1": d.s1, "blocks": bool(d.blocks),
@@ -170,9 +173,14 @@ def build(eng: Store, checks: bool = True, limit: int = 2000) -> dict:
             "facts": len(facts), "without_evidence": sum(1 for f in facts if not f["ev"])}
     ok_facts = sum(1 for f in facts if f["ev"] and all(e["ok"] for e in f["ev"]))
     prov["completeness"] = round(ok_facts / len(facts), 4) if facts else 1.0
-    gc = con = cqs = None
+    gc = con = cqs = dr = None
     errors = {}
     if checks:
+        try:
+            from . import drift
+            dr = drift.check(eng, limit=50)
+        except Exception as e:  # noqa: BLE001 - a broken check must not hide the rest of the page (decision 62)
+            errors["drift"] = f"{type(e).__name__}: {e}"
         try:
             gc = query.graph_check(eng, limit=limit, save=False)
         except Exception as e:  # noqa: BLE001 - a broken check must not hide the rest of the page (decision 62)
@@ -204,7 +212,7 @@ def build(eng: Store, checks: bool = True, limit: int = 2000) -> dict:
         "merges": merges, "other_proposals": dict(other),
         "ranks": {"accepted": ranks_acc, "low_support": ranks_low},
         "provenance": prov, "graph_check": gc, "graph_check_saved": query.graph_check_state(eng),
-        "contradictions": con, "cqs": cqs, "errors": errors,
+        "contradictions": con, "cqs": cqs, "drift": dr, "errors": errors,
     }
     data["insights"] = insights(data)
     return data

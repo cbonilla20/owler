@@ -1,0 +1,4 @@
+rule,statement,rationale,governs
+No manual production patches,Production is changed only through the release pipeline.,"A hand patch is not in any tag, so the next release silently reverts it.",Release a version
+Two-person release,Every release needs a sign-off from an approver who did not write the change.,One person cannot both write and approve what reaches customers.,Release a version
+Page response time,An on-call engineer acknowledges a page within 5 minutes.,"Customers notice an outage within minutes; the first response bounds the damage.",Handle a production incident

@@ -30,7 +30,7 @@ from .pipeline import (
 )
 from .s1 import S1Extractor
 from .s2 import Gate
-from .schema import TABULAR, BlocksDef
+from .schema import TABULAR, BlocksDef, GlossaryDef, StepsDef
 from .sources import store_source
 from .store import Store
 from .thresholds import effective
@@ -160,6 +160,10 @@ class Engine(Store):
     # ---- the S1 -> S2 loop for one candidate ---------------------------------------------------
     # ---- commit: stateless filters (pipeline.py), then the stateful steps below, first rejection wins -----------
     def commit(self, cand: Candidate, run_id: str, stats: Stats) -> Outcome:
+        self._run_id = run_id
+        return self._commit(cand, run_id, stats)
+
+    def _commit(self, cand: Candidate, run_id: str, stats: Stats) -> Outcome:
         """One candidate through every check, in order: schema -> grounding (filter chain + quote span) -> entity
         resolution -> gate (structural, SHACL delta, duplicate) -> support (categorizer) -> write. Each step returns a
         rejection reason or None; a reason quarantines the candidate for review."""
@@ -223,10 +227,55 @@ class Engine(Store):
         p.obj_cls = None if p.literal is not None else c.object.cls
         return None
 
+    def _authored_conflicts(self, p: _Pending, authored: bool) -> list:
+        """Live facts that hold the one value `p` would also claim: on the subject (one object) or on the object
+        (one subject), with origin `authored` (`authored=True`) or any other origin (decision 91)."""
+        d = self.schema.predicates[p.cand.predicate]
+        if not (p.rs.entity_id or p.ro):
+            return []
+        op = "=" if authored else "<>"
+        rows = []
+        if d.one_object() and p.rs.entity_id:
+            rows += self.conn.execute(
+                f"SELECT * FROM assertion WHERE subject=? AND predicate=? AND object<>? AND origin{op}'authored' "
+                "AND status='accepted' AND retracted_at IS NULL", (p.sid, p.cand.predicate, p.oid)).fetchall()
+        if d.one_subject() and p.literal is None and p.ro and p.ro.entity_id:
+            rows += self.conn.execute(
+                f"SELECT * FROM assertion WHERE object=? AND object_is_entity AND predicate=? AND subject<>? "
+                f"AND origin{op}'authored' AND status='accepted' AND retracted_at IS NULL",
+                (p.oid, p.cand.predicate, p.sid)).fetchall()
+        return rows
+
+    def _displace(self, a, run_id: str, by: str) -> None:
+        """An extracted fact an authored entry contradicts: retracted and sent to review (decision 91)."""
+        ent = lambda eid: self.conn.execute("SELECT class, canonical_key, label FROM entity WHERE id=?",
+                                            (eid,)).fetchone()
+        s = ent(a["subject"])
+        o = ent(a["object"]) if a["object_is_entity"] else None
+        ev = self.conn.execute("SELECT quote, chunk_id FROM evidence WHERE assertion_id=? ORDER BY id LIMIT 1",
+                               (a["id"],)).fetchone()
+        self.conn.execute("UPDATE assertion SET status='retracted', retracted_at=CAST(now() AS TIMESTAMP), reason=? "
+                          "WHERE id=?", (f"contradicts_authored: {by}", a["id"]))
+        self.propose("quarantine", {
+            "reason": "contradicts_authored", "origin": a["origin"], "retracted": a["id"],
+            "subject": {"cls": s["class"], "key": s["canonical_key"], "label": s["label"]},
+            "predicate": a["predicate"],
+            "object": {"cls": o["class"], "key": o["canonical_key"], "label": o["label"]} if o else a["object"],
+            "quote": ev["quote"] if ev else None, "chunk_id": ev["chunk_id"] if ev else None,
+            "s1_rank": a["s1_rank"], "authored": by}, run_id)
+
     def _gate(self, p: _Pending, stats: Stats) -> str | None:
-        """S2: structural check and SHACL on the 1-hop delta. A fact already accepted only gains evidence."""
+        """S2: structural check and SHACL on the 1-hop delta. A fact already accepted only gains evidence.
+        Authored entries win over extraction on one-value predicates (decision 91)."""
         c = p.cand
         errs = self.gate.structural(c.subject.cls, c.predicate, p.obj_cls, p.literal)
+        if not errs and c.origin != "authored" and self._authored_conflicts(p, authored=True):
+            return "contradicts_authored"
+        if not errs and c.origin == "authored":
+            for a in self._authored_conflicts(p, authored=False):
+                self._displace(a, self._run_id, f"{c.subject.display} {c.predicate} "
+                                                f"{c.object if isinstance(c.object, str) else c.object.display}")
+                stats.c["displaced_by_authored"] += 1
         if not errs:
             errs = self.gate.shacl_delta(p.sid, c.subject.cls, c.predicate,
                                          None if p.literal is not None else p.oid, p.obj_cls, p.literal)
@@ -262,6 +311,9 @@ class Engine(Store):
         loc = json.loads(chunk["locator"])
         anchor = ({"start": loc["start"] + qs, "end": loc["start"] + qe} if loc["type"] == "span"
                   else {"index": loc["index"], "start": qs, "end": qe})
+        if "line" in loc:               # code: the quote's line span in the file at its commit (decision 89)
+            first = loc["line"] + chunk["text"].count("\n", 0, qs)
+            anchor["lines"] = [first, first + quote.count("\n")]
         ctx = chunk["text"][max(0, qs - 40) : qe + 40]
         ctx_hash = hashlib.sha256(ctx.encode()).hexdigest()
 
@@ -270,6 +322,9 @@ class Engine(Store):
         try:
             if dup:
                 aid = dup["id"]
+                if cand.origin == "authored":    # an authored entry restates it: it is now curated (decision 91)
+                    self.conn.execute("UPDATE assertion SET origin='authored' WHERE id=? AND origin<>'authored'",
+                                      (aid,))
                 seen = self.conn.execute("SELECT 1 FROM evidence WHERE assertion_id=? AND chunk_id=? AND quote=?",
                                          (aid, chunk["id"], quote)).fetchone()
                 if seen:
@@ -294,6 +349,12 @@ class Engine(Store):
                                           (eid, norm_alias(res.label), res.label))
                         if res.how == "embedding":
                             stats.c["auto_merges"] += 1
+                if cand.alias:                  # a glossary name: findable by search and resolution (decision 90)
+                    self.conn.execute(
+                        "INSERT INTO alias(entity_id, norm, raw, lang, code) VALUES(?,?,?,?,?) ON CONFLICT DO UPDATE "
+                        "SET lang=coalesce(excluded.lang, alias.lang), code=excluded.code OR alias.code",
+                        (sid, norm_alias(cand.alias["raw"]), cand.alias["raw"], cand.alias.get("lang"),
+                         bool(cand.alias.get("code"))))
                 aid = new_id("A")
                 self.conn.execute(
                     "INSERT INTO assertion(id, namespace, subject, predicate, object, object_is_entity, kind, status,"
@@ -354,7 +415,10 @@ class Engine(Store):
             self.commit(cand, run_id, stats)
 
     # ---- ingestion -----------------------------------------------------------------------------
-    def ingest_bytes(self, data: bytes, uri: str, kind: str, force: bool = False, discover: bool = False) -> dict:
+    def ingest_bytes(self, data: bytes, uri: str, kind: str, force: bool = False, discover: bool = False,
+                     origin: dict | None = None) -> dict:
+        """`origin` says where the bytes came from (a file path, a connection, a repo at a commit), kept in the run's
+        parameters so `owler drift` can compare the store with the source's current state (decision 88)."""
         spec = self.schema.sources.get(kind)
         if not spec:
             raise ValueError(f"source kind {kind!r} not in schema.yaml sources: {list(self.schema.sources)}")
@@ -370,6 +434,7 @@ class Engine(Store):
         run_id = new_id("R")
         self.conn.execute("INSERT INTO run(id, kind, params) VALUES(?,?,?)",
                           (run_id, "ingest", json.dumps({"uri": uri, "kind": kind, "source_id": source_id,
+                                                         **({"origin": origin} if origin else {}),
                                                          **({"discover": True, "model": self.discoverer().llm.cfg.llm_model}
                                                             if discover else {})})))
         chunks = self.conn.execute("SELECT * FROM chunk WHERE source_id=? ORDER BY ord", (source_id,)).fetchall()
@@ -378,6 +443,12 @@ class Engine(Store):
         head = next((ln.strip() for ln in chunks[0]["text"].splitlines() if ln.strip()), "") if chunks else ""
         self._ctx_prefix = f"Document: {head}\n\n" if (doc_ref and head) else ""
         log_facts = self._changelog_candidates(data, chunks, stats) if spec.changelog else {}
+        if spec.steps:
+            for cid, cs in self._steps_candidates(data, chunks, spec.steps, stats).items():
+                log_facts.setdefault(cid, []).extend(cs)
+        if spec.glossary:
+            for cid, cs in self._glossary_candidates(data, chunks, spec.glossary, stats).items():
+                log_facts.setdefault(cid, []).extend(cs)
         for ch in chunks:
             stats.c["chunks"] += 1
             rec = Record(kind, ch["text"], ch["ord"], uri,
@@ -406,12 +477,16 @@ class Engine(Store):
                                       before, after):
                     if a > b:
                         stats.c[name] += a - b
+            if spec.authored:                # reviewed entries, not extraction (decision 91)
+                for c in cands:
+                    if c.origin == "s0":
+                        c.origin = "authored"
             subjects = {}
             self.support_batch(ch["text"], cands)
             for c in cands:
                 c.chunk_id, c.source_id = ch["id"], source_id
                 out = self.commit(c, run_id, stats)
-                if out.status in ("accepted", "duplicate") and c.origin == "s0":
+                if out.status in ("accepted", "duplicate") and c.origin in ("s0", "authored"):
                     subjects[(c.subject.cls, c.subject.key or c.subject.label)] = c.subject
             for ref in subjects.values():
                 self.triage(ref, ch["id"], ch["text"], run_id, stats)
@@ -464,6 +539,42 @@ class Engine(Store):
             stats.c["changelog_facts"] += 1
         return out
 
+    def _glossary_candidates(self, data: bytes, chunks, spec, stats: Stats) -> dict[str, list[Candidate]]:
+        """Definitions and other names from a glossary (decision 90), grouped by the chunk that holds each quote."""
+        from . import glossary
+        cls = spec.cls if isinstance(spec, GlossaryDef) else "Concept"
+        spans = [(json.loads(ch["locator"]), ch["id"]) for ch in chunks]
+        out: dict[str, list[Candidate]] = {}
+        for f in glossary.facts(data.decode("utf-8")):
+            cid = next((i for loc, i in spans if loc["type"] == "span" and loc["start"] <= f.pos
+                        and f.pos + len(f.quote) <= loc["end"]), None)
+            if cid is None:
+                stats.c["glossary_unplaced"] += 1
+                continue
+            ref = Ref(cls, key=self.schema.extract_key(cls, f.term), label=f.term)
+            out.setdefault(cid, []).append(Candidate(ref, f.predicate, f.value, quote=f.quote, origin="s0",
+                                                     alias=f.alias))
+            stats.c["glossary_facts"] += 1
+        return out
+
+    def _steps_candidates(self, data: bytes, chunks, spec, stats: Stats) -> dict[str, list[Candidate]]:
+        """Ordered Step facts from numbered procedures (decision 84), grouped by the chunk that holds each quote."""
+        from . import steps
+        heading = spec.heading if isinstance(spec, StepsDef) else None
+        spans = [(json.loads(ch["locator"]), ch["id"]) for ch in chunks]
+        out: dict[str, list[Candidate]] = {}
+        for f in steps.facts(data.decode("utf-8"), heading):
+            cid = next((i for loc, i in spans if loc["type"] == "span" and loc["start"] <= f.pos
+                        and f.pos + len(f.quote) <= loc["end"]), None)
+            if cid is None:
+                stats.c["steps_unplaced"] += 1
+                continue
+            obj = Ref(f.object[0], label=f.object[1]) if isinstance(f.object, tuple) else f.object
+            out.setdefault(cid, []).append(Candidate(Ref(f.subject[0], label=f.subject[1]), f.predicate, obj,
+                                                     quote=f.quote, origin="s0"))
+            stats.c["step_facts"] += 1
+        return out
+
     def _ingest_finished(self, source_id: str, uri: str, kind: str) -> bool:
         """True when an ingest run for this source wrote its stats (runs are only finished at the very end).
         Runs recorded before `source_id` was stored in params are matched by (uri, kind) of the same content."""
@@ -474,7 +585,8 @@ class Engine(Store):
             (source_id, uri, kind)).fetchone() is not None
 
     def ingest_file(self, path: Path, kind: str, force: bool = False, discover: bool = False) -> dict:
-        return self.ingest_bytes(Path(path).read_bytes(), f"file:{Path(path).name}", kind, force, discover)
+        return self.ingest_bytes(Path(path).read_bytes(), f"file:{Path(path).name}", kind, force, discover,
+                                 origin={"type": "file", "path": str(Path(path).resolve())})
 
     def ingest_db(self, conn: connections.Connection, kind: str, force: bool = False, discover: bool = False) -> dict:
         """Run a `format: sql` source's query on a connection, read-only, and ingest the result (decision 81). The
@@ -484,14 +596,61 @@ class Engine(Store):
         if not spec or spec.format != "sql":
             raise ValueError(f"source kind {kind!r} is not a `format: sql` source in schema.yaml")
         data = connections.snapshot(connections.fetch(conn, spec.query))
-        r = self.ingest_bytes(data, f"db:{conn.name}/{kind}", kind, force, discover)
+        r = self.ingest_bytes(data, f"db:{conn.name}/{kind}", kind, force, discover,
+                              origin={"type": "db", "connection": conn.name, "kind": conn.kind,
+                                      **({"path": str(Path(conn.path).expanduser().resolve())} if conn.path else {})})
         return {**r, "rows": data.count(b"\n")}
+
+    def ingest_code(self, repo: Path, kind: str, globs: list[str], commit: str = "HEAD", force: bool = False,
+                    discover: bool = False) -> list[dict]:
+        """Files of a repository at a pinned commit (decision 89): one source per file, URI
+        `git:<repo>@<sha12>:<path>`; evidence carries the quote's lines, and the blob is the file at that commit."""
+        spec = self.schema.sources.get(kind)
+        if not spec or spec.format != "code":
+            raise ValueError(f"source kind {kind!r} is not a `format: code` source in schema.yaml")
+        repo = Path(repo).resolve()
+        sha, files = git_files(repo, globs, commit)
+        out = []
+        for path, data in files:
+            r = self.ingest_bytes(data, f"git:{repo.name}@{sha[:12]}:{path}", kind, force, discover,
+                                  origin={"type": "git_file", "repo": str(repo), "commit": sha, "path": path})
+            out.append({"file": path, **r})
+        return out
 
     def ingest_git(self, repo: Path, kind: str = "git_log", force: bool = False) -> dict:
         repo = Path(repo)
-        fmt = "%x1e%H%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b"
-        out = subprocess.run(["git", "-C", str(repo), "log", "--no-merges", f"--format={fmt}"],
-                             capture_output=True, check=True).stdout
-        head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, check=True,
-                              text=True).stdout.strip()
-        return self.ingest_bytes(out, f"git:{repo.resolve().name}@{head[:12]}", kind, force)
+        out, head = git_log_bytes(repo)
+        return self.ingest_bytes(out, f"git:{repo.resolve().name}@{head[:12]}", kind, force,
+                                 origin={"type": "git", "repo": str(repo.resolve()), "commit": head})
+
+
+def git_files(repo: Path, globs: list[str], commit: str = "HEAD") -> tuple[str, list[tuple[str, bytes]]]:
+    """(full commit sha, [(path, bytes)]) for the files at `commit` whose path matches one of `globs` (fnmatch;
+    `**/` also matches the top folder). Binary files (not UTF-8) are skipped."""
+    import fnmatch
+    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", f"{commit}^{{commit}}"],
+                         capture_output=True, check=True, text=True).stdout.strip()
+    names = subprocess.run(["git", "-C", str(repo), "ls-tree", "-r", "--name-only", sha],
+                           capture_output=True, check=True, text=True).stdout.splitlines()
+    pats = [g for p in globs for g in ([p, p[3:]] if p.startswith("**/") else [p])]
+    out = []
+    for n in sorted(names):
+        if any(fnmatch.fnmatchcase(n, p) for p in pats):
+            data = subprocess.run(["git", "-C", str(repo), "show", f"{sha}:{n}"], capture_output=True,
+                                  check=True).stdout
+            try:
+                data.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            out.append((n, data))
+    return sha, out
+
+
+def git_log_bytes(repo: Path) -> tuple[bytes, str]:
+    """The log `ingest-git` reads (one record per commit, no merges) and the HEAD it was read at."""
+    fmt = "%x1e%H%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b"
+    out = subprocess.run(["git", "-C", str(repo), "log", "--no-merges", f"--format={fmt}"],
+                         capture_output=True, check=True).stdout
+    head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, check=True,
+                          text=True).stdout.strip()
+    return out, head

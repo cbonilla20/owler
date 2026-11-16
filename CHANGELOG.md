@@ -10,6 +10,23 @@ those commits still says 0.1.0.
 
 ## [Unreleased]
 
+### Added
+- Agent question battery: `questions.yaml` in a domain (10 for the reference domain), `owler questions run --cmd ...` (an agent answers, with or without the Owler MCP tools) and `owler questions score` (correctness, forbidden names, verified citations, tokens) (decision 94).
+- `owler map draft --from model.ossie.yaml`: classes, keys, links, literals and `format: sql` sources with `map:` drafted from an Apache Ossie semantic model, or with `--from-db` from a SQLite or DuckDB catalog (tables, primary and foreign keys), for review (decision 93).
+- Schema pack `locations` and `owler locate` / MCP `owler_locate`: where an entity lives (tables, repo paths, pipelines, object stores, semantic models), with tables checked against the connections profile and repo paths against git; internal only (decision 92).
+- `authored: true` sources (origin `authored`) and `format: yaml`: curated entries win over extraction on one-value predicates, and conflicts go to review as `contradicts_authored`; `check-graph` flags string literals that name another entity (`literal_names_entity`) (decision 91).
+- Glossaries: schema pack `glossary`, `glossary: true` on a markdown source (terms, definitions, other names with language and code flags), `glossary: true` on a class makes `check-graph` list entities with no glossary entry; `owler_entity` shows aliases (decision 90).
+- `format: code` sources and `owler ingest-git REPO --files GLOB --kind K --commit REF`: a repository's files at a pinned commit; evidence shows `path:lines @ commit` and re-verifies against that commit; `drift` compares with HEAD (decision 89).
+- `owler drift` and MCP `owler_drift`: facts whose quote is gone from the file, table or repository they came from, and new items not ingested yet; ingest runs record each source's origin; the dashboard's Checks tab shows it (decision 88).
+- `owler pack --max-tokens N`: a context pack (markdown + JSON-LD) of the most central entities, their facts and one quote each, under a token budget, also per audience; MCP resource `owler://<domain>/<visibility>` (decision 87).
+- `visibility` (`public`, `customer`, `internal`) and `profiles` on classes, predicates and sources in `schema.yaml`; `owler mcp --visibility customer --profile NAME` serves only what that audience may see, tools included (decision 86).
+- `owler path A B` and MCP `owler_path`: the shortest chain of facts between two entities, each step with its quote; `owler entity` / `owler_entity` accept `predicates`, `classes` and `depth` (a filtered neighbourhood) (decision 85).
+- Schema pack `operations` (`extends: [core, operations]`): Process, Step, Role, Rule, Capability, System and their verbs; `steps: true` on a markdown source reads numbered lists under a "Process: <name>" heading as ordered steps; competency questions accept `ordered: true`; reference fixture `examples/operations-mini` (decision 84).
+- Verb metadata in `schema.yaml`: `inverse` (the reverse reading's name), `cardinality` (`objects`/`subjects`: `one` or `many`, enforced by the gate, `check-graph`, `contradictions` and merges) and `reason`; `owler schema` prints every verb with them; `owler_entity` names the inverse of incoming facts (decision 83).
+
+### Changed
+- **Breaking:** store format 3 (`alias.lang`, `alias.code`). A store made by 0.6.0 opens for writing as before (it is migrated on open); a read-only command on it asks for `owler migrate` once (decision 90).
+
 ## [0.6.0] - 2026-11-16
 
 ### Added

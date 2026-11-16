@@ -1,0 +1,17 @@
+# Owler glossary schema (decision 90): definitions and other names of terms, read by a parser from a markdown
+# glossary (`glossary: true` on a source; glossary.py). A domain uses it with `extends: [glossary]` (after core,
+# whose Concept and Component it describes). A domain's own `definition` wins, as for any extended name.
+version: "glossary-1"
+classes: {}
+predicates:
+  definition:
+    description: What the term means, as the glossary or the text defines it.
+    reason: A name without its meaning is ambiguous; the glossary is where a team fixes it.
+    domain: [Concept, Component]
+    range: string
+    shape: definition
+  alsoKnownAs:
+    description: Another name of the same thing (a translation, an abbreviation, or its identifier in code).
+    reason: People, documents and code call one thing by several names; search and entity resolution need them all.
+    domain: [Concept, Component]
+    range: string

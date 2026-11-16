@@ -34,6 +34,9 @@ def ent_iri(entity_id: str) -> URIRef:
     return URIRef(ENT + entity_id)
 
 
+Visibility = typing.Literal["public", "customer", "internal"]   # who may see an element (decision 86)
+
+
 class MergeDef(BaseModel):
     """How unkeyed names of a class are joined by embedding similarity (decision 55). Exact keys and normalised
     aliases always join; this only governs the embedding step."""
@@ -54,6 +57,18 @@ class ClassDef(BaseModel):
     triage: dict | None = None          # {predicate, question, options{name: description}}
     same_as: list[str] = Field(default_factory=list)   # standard classes for the SPARQL view, e.g. prov:Agent
     merge: MergeDef = Field(default_factory=MergeDef)
+    # true: every entity of this class must have an entry in a glossary source; `check-graph` lists those without
+    # one as `no_glossary_entry` (decision 90)
+    glossary: bool = False
+    visibility: Visibility | None = None   # None: the schema's default_visibility (decision 86)
+    profiles: list[str] = Field(default_factory=list)   # audience profiles that may see it; empty: every profile
+
+
+class Cardinality(BaseModel):
+    """How many values each end of a predicate may have (decision 83). `objects: one`: a subject has at most one
+    object (the same as `functional: true`); `subjects: one`: an object has at most one subject."""
+    objects: typing.Literal["one", "many"] = "many"
+    subjects: typing.Literal["one", "many"] = "many"
 
 
 class PredicateDef(BaseModel):
@@ -67,6 +82,21 @@ class PredicateDef(BaseModel):
     same_as: str | None = None          # standard property for the SPARQL view, e.g. dcterms:title
     support_min: float | None = None    # S1 only: this predicate's own support threshold (None: the engine's)
     shape: typing.Literal["definition"] | None = None   # S1 facts must have this shape (decision 71)
+    # Verb metadata (decision 83): the name of the reverse reading ("partOf" -> "hasPart"), how many values each
+    # end may have, and why the verb is in the schema.
+    inverse: str | None = None
+    cardinality: Cardinality | None = None
+    reason: str | None = None
+    visibility: Visibility | None = None   # decision 86
+    profiles: list[str] = Field(default_factory=list)
+
+    def one_object(self) -> bool:
+        """At most one object per subject: `functional: true` or `cardinality.objects: one`."""
+        return self.functional or (self.cardinality is not None and self.cardinality.objects == "one")
+
+    def one_subject(self) -> bool:
+        """At most one subject per object (`cardinality.subjects: one`); only for entity ranges."""
+        return self.cardinality is not None and self.cardinality.subjects == "one"
 
     def sentence(self, name: str, s: str, o: str) -> str:
         """The claim the support check asks about: the `verb` template, else a readable default (decision 64).
@@ -113,16 +143,27 @@ class ArrowsDef(BaseModel):
         return [self._rule(r) for r in (self.default, *self.styles.values(), *self.labels.values())]
 
 
+class GlossaryDef(BaseModel):
+    """Which class a glossary's terms are (decision 90)."""
+    cls: str = Field("Concept", alias="class")
+
+
+class StepsDef(BaseModel):
+    """Which headings introduce a numbered procedure (decision 84): a regex with a `name` group, matched
+    case-insensitively against the heading text. Default: "Process:", "Procedure:", "Runbook:", "Workflow:"."""
+    heading: str | None = None
+
+
 class BlocksDef(BaseModel):
     arrows: ArrowsDef = Field(default_factory=ArrowsDef)
 
 
-FORMATS = ("json", "csv", "sql", "markdown", "text", "gitlog")
-TABULAR = ("json", "csv", "sql")       # one row per chunk; the row is the chunk's canonical JSON
+FORMATS = ("json", "csv", "sql", "yaml", "markdown", "text", "gitlog", "code")   # code: files of a repo at a commit (decision 89)
+TABULAR = ("json", "csv", "sql", "yaml")   # one row per chunk; the row is the chunk's canonical JSON
 
 
 class SourceDef(BaseModel):
-    format: str                         # json | csv | sql | markdown | text | gitlog
+    format: str                         # json | csv | sql | markdown | text | gitlog | code
     mapper: str | None = None           # function name in mappers.py
     # Tabular sources: rows to facts with no Python (decision 80, tables.py). Runs after `mapper` if both are set.
     map: list[RowMap] | None = None
@@ -138,7 +179,20 @@ class SourceDef(BaseModel):
     # Parse the source as a changelog (Keep a Changelog headings and bullets) into Release facts (decision 56).
     # Needs Release, releasedOn, follows and change (extends: [changelog]).
     changelog: bool = False
+    # Read numbered lists under a "Process: <name>" heading as ordered Step facts (decision 84, steps.py).
+    # Needs Process, Step, stepOf, position and precedes (extends: [operations]).
+    steps: bool | StepsDef = False
+    # Read the source as a glossary: headings are terms, their first paragraph the definition, an "Aliases:" line
+    # other names with language or code flags (decision 90, glossary.py). Needs definition and alsoKnownAs.
+    glossary: bool | GlossaryDef = False
+    # Hand-authored, reviewed entries (decision 91): its facts have origin `authored`; an extracted fact that
+    # contradicts one (a second value of a one-value predicate) goes to review instead of the store.
+    authored: bool = False
     doc_entity: str | None = None       # function name returning the document's entity
+    # Who may read what this source says (decision 86): a fact is shown to an audience only with evidence from a
+    # source it may see, so an internal document never leaks through a quote.
+    visibility: Visibility | None = None
+    profiles: list[str] = Field(default_factory=list)
 
 
 class Schema(BaseModel):
@@ -147,6 +201,9 @@ class Schema(BaseModel):
     classes: dict[str, ClassDef]
     predicates: dict[str, PredicateDef]
     sources: dict[str, SourceDef] = Field(default_factory=dict)
+    # Visibility of every class, predicate and source that does not set its own (decision 86). `internal` by
+    # default: an element is shown to a customer-facing view only when the schema says so.
+    default_visibility: Visibility = "internal"
 
     def is_literal_range(self, pred: str) -> bool:
         return all(r in ("string", "date") for r in self.predicates[pred].ranges())
@@ -165,6 +222,17 @@ class Schema(BaseModel):
                 errs.append(f"predicate {p}: shape definition needs range string")
             if d.support_min is not None and not 0 < d.support_min <= 1:
                 errs.append(f"predicate {p}: support_min must be in (0, 1]")
+            if d.functional and d.cardinality and d.cardinality.objects == "many":
+                errs.append(f"predicate {p}: functional: true contradicts cardinality.objects: many")
+            if d.one_subject() and all(r in ("string", "date") for r in d.ranges()):
+                errs.append(f"predicate {p}: cardinality.subjects: one needs an entity range")
+            if d.inverse is not None:
+                if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", d.inverse):
+                    errs.append(f"predicate {p}: inverse {d.inverse!r} must be a name like hasPart")
+                elif d.inverse in self.predicates and d.inverse != p:
+                    errs.append(f"predicate {p}: inverse {d.inverse!r} is already a predicate")
+                elif all(r in ("string", "date") for r in d.ranges()):
+                    errs.append(f"predicate {p}: inverse needs an entity range")
         for c, d in self.classes.items():
             if d.parent and d.parent not in self.classes:
                 errs.append(f"class {c}: unknown parent {d.parent}")
@@ -212,6 +280,30 @@ class Schema(BaseModel):
                 errs.append(f"source {k}: changelog: true needs format markdown or text")
             if s.changelog and "mentions" in self.predicates and "Release" not in self.predicates["mentions"].domains():
                 errs.append(f"source {k}: predicate mentions must have Release in its domain")
+            if s.steps:
+                if not ({"stepOf", "position", "precedes"} <= set(self.predicates)
+                        and {"Process", "Step"} <= set(self.classes)):
+                    errs.append(f"source {k}: steps: true needs Process, Step, stepOf, position and precedes "
+                                "(add extends: [operations])")
+                if s.format not in ("markdown", "text"):
+                    errs.append(f"source {k}: steps: true needs format markdown or text")
+                if isinstance(s.steps, StepsDef) and s.steps.heading:
+                    try:
+                        if "name" not in re.compile(s.steps.heading).groupindex:
+                            errs.append(f"source {k}: steps.heading needs a (?P<name>...) group")
+                    except re.error as e:
+                        errs.append(f"source {k}: steps.heading is not a regex: {e}")
+            if s.glossary:
+                gc = s.glossary.cls if isinstance(s.glossary, GlossaryDef) else "Concept"
+                if gc not in self.classes:
+                    errs.append(f"source {k}: glossary class {gc} undefined")
+                for p in ("definition", "alsoKnownAs"):
+                    if p not in self.predicates:
+                        errs.append(f"source {k}: glossary: true needs {p} (add extends: [glossary])")
+                    elif gc in self.classes and not any(a in self.predicates[p].domains() for a in self.ancestors(gc)):
+                        errs.append(f"source {k}: predicate {p} does not apply to glossary class {gc}")
+                if s.format not in ("markdown", "text"):
+                    errs.append(f"source {k}: glossary: true needs format markdown or text")
             if isinstance(s.s1, list):
                 for p in s.s1:
                     if p not in self.predicates:
@@ -349,8 +441,17 @@ def to_shacl(schema: Schema, completeness: bool = False) -> Graph:
         ps = BNode()
         g.add((shape, SH.property, ps))
         g.add((ps, SH.path, O[p]))
-        if d.functional:
+        if d.one_object():
             g.add((ps, SH.maxCount, Literal(1)))
+        if d.one_subject():
+            inv, path = O[f"shape/inv/{p}"], BNode()
+            g.add((inv, RDF.type, SH.NodeShape))
+            g.add((inv, SH.targetObjectsOf, O[p]))
+            ip = BNode()
+            g.add((inv, SH.property, ip))
+            g.add((path, SH.inversePath, O[p]))
+            g.add((ip, SH.path, path))
+            g.add((ip, SH.maxCount, Literal(1)))
         if schema.is_literal_range(p):
             g.add((ps, SH.nodeKind, SH.Literal))
             if "date" in d.ranges():
