@@ -1,0 +1,57 @@
+# Owler semantic-layer schema (decision 95): an Apache Ossie model read as a source (`ossie: true`), so questions
+# such as "which dataset defines revenue?" are answered with a quote of the model file. Figures are never stored:
+# a metric is its definition, not its value.
+version: "semantic-layer-1"
+classes:
+  Dataset:
+    description: A dataset of a semantic model, read from a table, view or query.
+    merge: {embedding: false}
+  DataField:
+    description: A field of a dataset, named dataset.field.
+    merge: {embedding: false}
+  Metric:
+    description: A metric defined in a semantic model (an aggregation over fields).
+    merge: {embedding: false}
+predicates:
+  readsFrom:
+    description: The table, view or query the dataset reads.
+    reason: Links the semantic model to the warehouse.
+    domain: Dataset
+    range: string
+    functional: true
+  fieldOf:
+    description: The field belongs to the dataset.
+    inverse: hasField
+    reason: Keeps a dataset's fields together.
+    domain: DataField
+    range: Dataset
+    functional: true
+  metricOf:
+    description: The metric is defined on the dataset.
+    inverse: hasMetric
+    reason: Answers "which dataset defines this metric?".
+    domain: Metric
+    range: Dataset
+    functional: true
+  usesDataset:
+    description: The metric's expression reads fields of the dataset.
+    inverse: usedByMetric
+    reason: Answers "which datasets does this metric depend on?" for model-wide metrics.
+    domain: Metric
+    range: Dataset
+  joinsTo:
+    description: The first dataset joins the second (a relationship; the first is the many side).
+    inverse: joinedFrom
+    reason: Join paths, as the semantic model declares them.
+    domain: Dataset
+    range: Dataset
+  expression:
+    description: The SQL expression of the field or metric, as written in the model.
+    reason: The definition of a metric is its expression.
+    domain: [DataField, Metric]
+    range: string
+    functional: true
+  summary:
+    description: The description the model gives.
+    domain: [Dataset, DataField, Metric]
+    range: string

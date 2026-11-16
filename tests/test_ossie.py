@@ -73,3 +73,27 @@ def test_draft_from_a_database_catalog(tmp_path):
             "domain": "People", "range": "Team", "functional": True}, kind
         assert frag["predicates"]["joined"]["range"] == "date", kind
         assert frag["sources"]["people"]["map"][0]["key"] == "people/{handle}"
+
+
+def test_the_model_file_itself_answers_which_dataset_defines_a_metric(tmp_path):
+    dom = tmp_path / "dom"
+    dom.mkdir()
+    (dom / "schema.yaml").write_text("version: sl\nextends: [core, glossary, semantic_layer]\nclasses: {}\n"
+                                     "predicates:\n  alsoKnownAs: {domain: [Dataset, DataField, Metric, Concept, "
+                                     "Component], range: string}\nsources:\n  model: {format: text, ossie: true}\n")
+    cfg = Config.load(tmp_path / "home", dom)
+    cfg.embed_provider, cfg.embed_dim = "hash", 64
+    eng = Engine(cfg, replay_only=True, decision=False)
+    r = eng.ingest_file(MODEL, "model")
+    assert r["quarantine_reasons"] == {} and r["accepted"] > 10
+    rev = query.entity_view(eng, "revenue", "Metric")
+    got = {(f["predicate"], f["object"]["label"] if isinstance(f["object"], dict) else f["object"],
+            f["evidence"][0]["quote"]) for f in rev["outgoing"]}
+    assert ("expression", "SUM(order_lines.amount)", "expression: {sql: SUM(order_lines.amount)}") in got
+    assert any(p == "usesDataset" and o == "order_lines" for p, o, _ in got)
+    oc = query.entity_view(eng, "order_count", "Metric")
+    assert [(f["predicate"], f["object"]["label"]) for f in oc["outgoing"] if f["predicate"] == "metricOf"] == [
+        ("metricOf", "orders")]
+    assert query.entity_view(eng, "clients", "Dataset")["entity"]["label"] == "customers"    # a synonym
+    assert query.verify(eng)["provenance_completeness"] == 1.0
+    eng.close()

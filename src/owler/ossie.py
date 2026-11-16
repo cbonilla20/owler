@@ -220,3 +220,99 @@ def from_catalog(conn, tables: list[str] | None = None) -> dict:
             if rt in pick:
                 rels.append({"name": f"{t}_{a}", "from": t, "to": rt, "from_columns": [a], "to_columns": [b]})
     return {"version": "0.3.0.dev0", "name": conn.name, "datasets": datasets, "relationships": rels}
+
+
+# ---- the model file itself as a source (decision 95) -------------------------------------------------------------
+
+def _line(text: str, mark) -> tuple[str, int]:
+    """The verbatim line a YAML node starts on, and its offset (stripped of indentation)."""
+    start = text.rfind("\n", 0, mark.index) + 1
+    end = text.find("\n", mark.index)
+    line = text[start: end if end >= 0 else len(text)]
+    return line.strip(), start + len(line) - len(line.lstrip())
+
+
+def model_facts(text: str) -> list[tuple[tuple[str, str], str, object, str, int, dict | None]]:
+    """(subject (class, label), predicate, object ((class, label) or literal), quote, pos, alias) for an Ossie
+    model file. Quotes are whole lines of the file: the `name:`, `source:`, `description:` or `sql:` line."""
+    node = yaml.compose(text)
+    out = []
+
+    def get(n, key):
+        if n is None or not isinstance(n, yaml.MappingNode):
+            return None
+        for k, v in n.value:
+            if k.value == key:
+                return v
+        return None
+
+    def scalar(n):
+        return n.value if isinstance(n, yaml.ScalarNode) else None
+
+    def add(subj, pred, obj, n, alias=None):
+        if n is not None:
+            q, pos = _line(text, n.start_mark)
+            out.append((subj, pred, obj, q, pos, alias))
+
+    def common(subj, n):
+        d = get(n, "description")
+        if scalar(d):
+            add(subj, "summary", " ".join(scalar(d).split()), d)
+        ai = get(n, "ai_context")
+        syn = get(ai, "synonyms")
+        if isinstance(syn, yaml.SequenceNode):
+            for s in syn.value:
+                if scalar(s):
+                    add(subj, "alsoKnownAs", scalar(s), s, {"raw": scalar(s), "lang": None, "code": False})
+
+    def expr(n):
+        e = get(n, "expression")
+        sql = get(e, "sql") if isinstance(e, yaml.MappingNode) else e
+        return (scalar(sql), sql) if scalar(sql) else (None, None)
+
+    datasets = {}
+    for d in (get(node, "datasets").value if isinstance(get(node, "datasets"), yaml.SequenceNode) else []):
+        name = scalar(get(d, "name"))
+        if not name:
+            continue
+        ds = ("Dataset", name)
+        datasets[name] = ds
+        src = get(d, "source")
+        if scalar(src):
+            add(ds, "readsFrom", scalar(src), src)
+        common(ds, d)
+        for f in (get(d, "fields").value if isinstance(get(d, "fields"), yaml.SequenceNode) else []):
+            fname = scalar(get(f, "name"))
+            if not fname:
+                continue
+            fs = ("DataField", f"{name}.{fname}")
+            add(fs, "fieldOf", ds, get(f, "name"))
+            sql, sn = expr(f)
+            if sql:
+                add(fs, "expression", sql, sn)
+            common(fs, f)
+        for m in (get(d, "metrics").value if isinstance(get(d, "metrics"), yaml.SequenceNode) else []):
+            mname = scalar(get(m, "name"))
+            if mname:
+                ms = ("Metric", mname)
+                add(ms, "metricOf", ds, get(m, "name"))
+                sql, sn = expr(m)
+                if sql:
+                    add(ms, "expression", sql, sn)
+                common(ms, m)
+    for r in (get(node, "relationships").value if isinstance(get(node, "relationships"), yaml.SequenceNode) else []):
+        fr, to = scalar(get(r, "from")), scalar(get(r, "to"))
+        if fr in datasets and to in datasets:
+            add(datasets[fr], "joinsTo", datasets[to], get(r, "to"))
+    for m in (get(node, "metrics").value if isinstance(get(node, "metrics"), yaml.SequenceNode) else []):
+        mname = scalar(get(m, "name"))
+        if not mname:
+            continue
+        ms = ("Metric", mname)
+        sql, sn = expr(m)
+        if sql:
+            add(ms, "expression", sql, sn)
+            for ds in sorted({x for x in re.findall(r"\b([A-Za-z_]\w*)\.", sql) if x in datasets}):
+                add(ms, "usesDataset", datasets[ds], sn)
+        common(ms, m)
+    return out

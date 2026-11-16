@@ -446,6 +446,9 @@ class Engine(Store):
         if spec.steps:
             for cid, cs in self._steps_candidates(data, chunks, spec.steps, stats).items():
                 log_facts.setdefault(cid, []).extend(cs)
+        if spec.ossie:
+            for cid, cs in self._ossie_candidates(data, chunks, stats).items():
+                log_facts.setdefault(cid, []).extend(cs)
         if spec.glossary:
             for cid, cs in self._glossary_candidates(data, chunks, spec.glossary, stats).items():
                 log_facts.setdefault(cid, []).extend(cs)
@@ -537,6 +540,25 @@ class Engine(Store):
                    else Ref(f.cls, key=f.value) if f.predicate == "mentions" else f.value)
             out.setdefault(cid, []).append(Candidate(rel, f.predicate, obj, quote=f.quote, origin="s0"))
             stats.c["changelog_facts"] += 1
+        return out
+
+    def _ossie_candidates(self, data: bytes, chunks, stats: Stats) -> dict[str, list[Candidate]]:
+        """An Ossie model's datasets, fields, metrics and joins (decision 95), grouped by chunk."""
+        from . import ossie
+        spans = [(json.loads(ch["locator"]), ch["id"]) for ch in chunks]
+        out: dict[str, list[Candidate]] = {}
+        for subj, pred, obj, quote, pos, alias in ossie.model_facts(data.decode("utf-8")):
+            if pred not in self.schema.predicates:
+                continue                                    # alsoKnownAs only with the glossary pack
+            cid = next((i for loc, i in spans if loc["type"] == "span" and loc["start"] <= pos
+                        and pos + len(quote) <= loc["end"]), None)
+            if cid is None:
+                stats.c["ossie_unplaced"] += 1
+                continue
+            o = Ref(obj[0], label=obj[1]) if isinstance(obj, tuple) else obj
+            out.setdefault(cid, []).append(Candidate(Ref(subj[0], label=subj[1]), pred, o, quote=quote, origin="s0",
+                                                     alias=alias))
+            stats.c["ossie_facts"] += 1
         return out
 
     def _glossary_candidates(self, data: bytes, chunks, spec, stats: Stats) -> dict[str, list[Candidate]]:

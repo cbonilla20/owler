@@ -188,6 +188,9 @@ class SourceDef(BaseModel):
     # Hand-authored, reviewed entries (decision 91): its facts have origin `authored`; an extracted fact that
     # contradicts one (a second value of a one-value predicate) goes to review instead of the store.
     authored: bool = False
+    # Read the source as an Apache Ossie semantic model: datasets, fields, metrics and joins as facts quoting the
+    # model's own lines (decision 95). Needs the shipped pack semantic_layer.
+    ossie: bool = False
     doc_entity: str | None = None       # function name returning the document's entity
     # Who may read what this source says (decision 86): a fact is shown to an audience only with evidence from a
     # source it may see, so an internal document never leaks through a quote.
@@ -304,6 +307,12 @@ class Schema(BaseModel):
                         errs.append(f"source {k}: predicate {p} does not apply to glossary class {gc}")
                 if s.format not in ("markdown", "text"):
                     errs.append(f"source {k}: glossary: true needs format markdown or text")
+            if s.ossie:
+                need = {"readsFrom", "fieldOf", "metricOf", "usesDataset", "joinsTo", "expression", "summary"}
+                if not (need <= set(self.predicates) and {"Dataset", "DataField", "Metric"} <= set(self.classes)):
+                    errs.append(f"source {k}: ossie: true needs the semantic_layer pack (add extends: [semantic_layer])")
+                if s.format != "text":
+                    errs.append(f"source {k}: ossie: true needs format text (the model file is read as written)")
             if isinstance(s.s1, list):
                 for p in s.s1:
                     if p not in self.predicates:
