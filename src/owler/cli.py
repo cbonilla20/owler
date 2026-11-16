@@ -266,7 +266,18 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
     """Ingest a file or directory under a frozen schema. Unknowns go to proposals, never to the schema."""
     eng = engine(live, replay_only, decision=not no_decision)
     files = sorted(p for p in path.glob(glob) if p.is_file()) if path.is_dir() else [path]
-    results = []
+    results, agent = [], None
+    if not replay_only:   # an `agent` engine with a harness answers the missing prompts first (decision 78)
+        from .harness import answer_missing
+        try:
+            agent = answer_missing(eng.cfg, eng.conn, files, kind, discover)
+        except Exception as e:  # noqa: BLE001 - CLI boundary
+            fail(f"agent harness: {type(e).__name__}: {e}")
+        failed = [b for r in (agent or {}).get("runs", []) for b in r["failed"]]
+        if failed:
+            fail(f"the agent harness failed {len(failed)} batch(es); answered ones are cached, so rerunning "
+                 "`owler ingest` asks only for the rest. Calls logged in: "
+                 + ", ".join(r["folder"] + "/run-log.jsonl" for r in agent["runs"] if r["failed"]), EXIT_CHECK)
     try:
         for f in files:
             results.append({"file": str(f), **eng.ingest_file(f, kind, force, discover)})
@@ -275,7 +286,8 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
     warn_limits(results, eng.cfg)
     _ingest_report(eng, results, report_to)
     post_dashboard(eng, dashboard_to)
-    emit({"ingested": results, "llm_calls": eng.llm.calls, "llm_cache_hits": eng.llm.hits})
+    emit({"ingested": results, "llm_calls": eng.llm.calls, "llm_cache_hits": eng.llm.hits,
+          **({"agent": agent} if agent else {})})
 
 
 @app.command("ingest-git")

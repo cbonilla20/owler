@@ -15,6 +15,9 @@ from . import query
 from .schema import O, to_shacl
 from .store import Store
 
+# Floors that only the categorizer can meet: `not_measurable` when the profile has none (kind `none`).
+CATEGORIZER_METRICS = ("categorizer_auc", "triage_accuracy", "triage_coverage")
+
 
 def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC", str(s)).strip().lower())
@@ -140,8 +143,12 @@ def evaluate(eng: Store, gold_path: Path) -> dict:
         "non_factual_routed": sum(str(p.get("reason", "")).startswith("non_factual:") for p in quarantine),
     }
     failed, unmeasured = [], []
+    no_categorizer = not eng.cfg.categorizer_configured
     for k, rule in gold.get("thresholds", {}).items():
         v = res.get(k)
+        if no_categorizer and k in CATEGORIZER_METRICS:
+            unmeasured.append(k)        # the profile has no categorizer (kind `none`): it never ran
+            continue
         if k == "categorizer_auc" and v is None and pos and not neg:
             unmeasured.append(k)        # the categorizer ran but no wrong candidate reached it: nothing to separate
             continue

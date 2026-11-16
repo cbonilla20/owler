@@ -11,6 +11,7 @@ those commits still says 0.1.0.
 ## [Unreleased]
 
 ### Added
+- `harness` on an `agent` engine in `models.yaml`: `owler ingest` (and `--discover`) answers the prompts it still needs itself, one headless coding-agent call per batch, in parallel, and reports tokens, cost and time under `agent`; `claude-code` (`claude -p`, no tools) and `command` (any CLI from a template) are built in, other harnesses register under the entry point group `owler.harnesses`; each call is logged to `<home>/agent-runs/*/run-log.jsonl` (decision 78).
 - `owler agent prompts --discover` tells the agent what discovery mode is for: report every relation or kind the schema lacks as `other` / `Other` (decision 76).
 - Engine kind `agent` and `owler agent prompts` / `owler agent answers`: a coding agent (Claude Code subagents on Haiku, `profiles/claude-agent.yaml`, skill `.claude/skills/owler-agent-extract`) answers the S1 prompts instead of a model server; `ingest` replays its answers through the same checks (decision 74).
 - `shape: definition` on a string predicate in `schema.yaml`: model-proposed definitions that are not shaped like one ("X is ...", or text under a heading naming X) are refused as `not_a_definition` (decision 71).
@@ -25,6 +26,7 @@ those commits still says 0.1.0.
 - The dashboard refresh after a write keeps the page's mode: a page built with `--no-checks` stays fast (decision 69).
 
 ### Fixed
+- `eval` with a profile whose categorizer is kind `none` (`profiles/claude-agent.yaml`) reports the categorizer and triage floors under `not_measurable` instead of failing (decision 78).
 - `ingest --discover`: the subject of a candidate can be class `Other` too, so a process, role or business object found as a subject is reported with its kind; cached discovery answers are asked again (decision 77).
 
 
