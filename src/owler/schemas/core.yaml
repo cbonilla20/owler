@@ -19,7 +19,7 @@ predicates:
     s1: true
   dependsOn:
     same_as: dcterms:requires
-    description: The first component needs the second component to work (it calls, reads or runs on it).
+    description: The first component needs the second component to work (it depends on, relies on, calls, waits for, reads from or runs on it).
     verb: '{s} depends on {o}'
     inverse: requiredBy
     reason: Impact analysis ("what breaks if X changes?") needs who needs whom.

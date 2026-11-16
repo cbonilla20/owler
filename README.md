@@ -235,7 +235,7 @@ A domain is a directory: `schema.yaml` (classes, predicates, source kinds), `map
 `def f(rec: Record) -> list[Candidate]`), optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. `owler inspect <dir>`
 profiles data for an agent drafting these. Mapper code is executed without a sandbox: review it.
 
-## Measured on software-gold50 (recorded 2026-11-16)
+## Measured on software-gold50 (recorded 2026-11-16, re-recorded after decision 96)
 
 S1 by Haiku through the headless harness (decision 78), the 4-bit Decision-2.0 categorizer, hashing embeddings.
 The offline replay (`s1_cache.jsonl`) reproduces the same numbers.
@@ -244,11 +244,11 @@ The offline replay (`s1_cache.jsonl`) reproduces the same numbers.
 |---|---|---|
 | Provenance completeness | 1.00 | every accepted assertion re-verifies against its source, table rows included |
 | S0 recall | 1.00 | 367 gold facts: 322 from files, 45 from the team database; 0/9 S0 negatives emitted |
-| S1 precision / recall | 1.00 / 0.889 | 56 of 63 gold facts, no false one. Haiku leaves out some implicit facts ("Instead of the nightly job from ADR-19") |
+| S1 precision / recall | 1.00 / 0.905 | 57 of 63 gold facts, no false one. Haiku leaves out some implicit facts ("Instead of the nightly job from ADR-19") |
 | S1 negatives accepted | 0 / 20 | negated, counterfactual, hypothetical and decoy statements |
 | Categorizer AUC | not measurable | no wrong S1 candidate reached the support check (57 vs 0) |
 | Triage accuracy / coverage | 0.946 / 0.685 | 37 of 54 issues answered; the rest go to review as low confidence |
-| Competency questions | 24 / 29 | 3 of the 4 table questions pass; failed: cq14, cq15 (the implicit ADR-25 -> ADR-19 supersession), cq20 (`dependsOn` stated as "waits for"), cq25 (two issues triaged wrongly with confidence), cq28 (ADR-8 -> MCP server not extracted this run) |
+| Competency questions | 25 / 29 | 3 of the 4 table questions pass; failed: cq14, cq15 (the implicit ADR-25 -> ADR-19 supersession), cq25 (two issues triaged wrongly with confidence), cq28 (ADR-8 -> MCP server not extracted this run) |
 
 On real prose: first real-data trial precision 0.97 (Haiku) vs 0.28 (Nemotron) on the same prompts (decision 74).
 One annotator, one run per recording. Floors in `gold.yaml` are regression guards, not quality claims.

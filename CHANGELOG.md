@@ -26,6 +26,7 @@ those commits still says 0.1.0.
 - Verb metadata in `schema.yaml`: `inverse` (the reverse reading's name), `cardinality` (`objects`/`subjects`: `one` or `many`, enforced by the gate, `check-graph`, `contradictions` and merges) and `reason`; `owler schema` prints every verb with them; `owler_entity` names the inverse of incoming facts (decision 83).
 
 ### Changed
+- `dependsOn` (core and the reference domain) lists its verb synonyms (relies on, calls, waits for, reads from); the S1 prompt changed, so recorded answers miss once; the reference cache is re-recorded: recall 0.905, CQs 25/29 (decision 96).
 - **Breaking:** store format 3 (`alias.lang`, `alias.code`). A store made by 0.6.0 opens for writing as before (it is migrated on open); a read-only command on it asks for `owler migrate` once (decision 90).
 
 ## [0.6.0] - 2026-11-16

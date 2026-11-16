@@ -94,7 +94,7 @@ predicates:
     support_min: 0.35   # the subject is the ADR itself, rarely named in the passage: true facts score 0.32-0.48 (decision 73)
   dependsOn:
     same_as: dcterms:requires
-    description: The first component needs the second component to work.
+    description: The first component needs the second component to work (it depends on, relies on, calls, waits for, reads from or runs on it).
     verb: '{s} depends on {o}'
     domain: Component
     range: Component
