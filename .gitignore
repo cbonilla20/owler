@@ -56,3 +56,6 @@ Pasted image *
 .obsidian/
 docs/reviews/
 docs/archive/
+
+# The how-to video (HyperFrames project and render) stays local
+docs/explainer/video/
