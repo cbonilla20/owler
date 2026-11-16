@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import blocks, changelog
+from . import blocks, changelog, connections, tables
 from .align import Resolver, norm_alias
 from .categorizer import CachingCategorizer, Categorizer, NullCategorizer, yes_prob
 from .config import Config
@@ -30,7 +30,7 @@ from .pipeline import (
 )
 from .s1 import S1Extractor
 from .s2 import Gate
-from .schema import BlocksDef
+from .schema import TABULAR, BlocksDef
 from .sources import store_source
 from .store import Store
 from .thresholds import effective
@@ -381,8 +381,10 @@ class Engine(Store):
         for ch in chunks:
             stats.c["chunks"] += 1
             rec = Record(kind, ch["text"], ch["ord"], uri,
-                         data=json.loads(ch["text"]) if spec.format in ("json", "csv") else None)
+                         data=json.loads(ch["text"]) if spec.format in TABULAR else None)
             cands: list[Candidate] = list(mapper(rec)) if mapper else []
+            if spec.map:
+                cands += tables.candidates(spec.map, rec)          # declarative rows to facts (decision 80)
             cands += log_facts.get(ch["id"], [])
             s1_text = ch["text"]
             if spec.blocks:
@@ -473,6 +475,17 @@ class Engine(Store):
 
     def ingest_file(self, path: Path, kind: str, force: bool = False, discover: bool = False) -> dict:
         return self.ingest_bytes(Path(path).read_bytes(), f"file:{Path(path).name}", kind, force, discover)
+
+    def ingest_db(self, conn: connections.Connection, kind: str, force: bool = False, discover: bool = False) -> dict:
+        """Run a `format: sql` source's query on a connection, read-only, and ingest the result (decision 81). The
+        rows are stored as a canonical JSONL snapshot, so evidence re-verifies against what was read, not against a
+        database that may have changed since; new data gives a new source."""
+        spec = self.schema.sources.get(kind)
+        if not spec or spec.format != "sql":
+            raise ValueError(f"source kind {kind!r} is not a `format: sql` source in schema.yaml")
+        data = connections.snapshot(connections.fetch(conn, spec.query))
+        r = self.ingest_bytes(data, f"db:{conn.name}/{kind}", kind, force, discover)
+        return {**r, "rows": data.count(b"\n")}
 
     def ingest_git(self, repo: Path, kind: str = "git_log", force: bool = False) -> dict:
         repo = Path(repo)

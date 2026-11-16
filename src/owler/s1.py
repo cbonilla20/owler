@@ -61,7 +61,9 @@ def output_schema(schema: Schema, preds_in: list[str] | None = None, discover: b
     item = {
         "type": "object",
         "properties": {
-            "subject_class": {"type": "string", "enum": list(schema.classes) + ([OTHER_C] if discover else [])},
+            # only the classes in scope (decision 80): a class S1 never uses, e.g. one filled from tables, does
+            # not move the cache keys of every prompt
+            "subject_class": {"type": "string", "enum": cls + ([OTHER_C] if discover else [])},
             "subject": {"type": "string"},
             "predicate": {"type": "string", "enum": preds},
             "object_class": {"type": "string", "enum": classes},

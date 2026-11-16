@@ -13,6 +13,11 @@ those commits still says 0.1.0.
 ## [0.6.0] - 2026-11-16
 
 ### Added
+- Tabular sources without Python: a `map:` block on a `csv`, `json` or `sql` source turns each row into facts (keys, literals, links, dates); each fact quotes its `"column": value` pair and re-verifies (decision 80).
+- Databases: `format: sql` sources with a `query`, a connections profile (`owler connections init`, `owler connections list --check`; SQLite, DuckDB, Postgres, MySQL; credentials from environment variables only) and `owler ingest-db CONNECTION` (read-only, rows stored as a snapshot) (decision 81).
+- The reference domain has a team database (`data/team.sql`): `demo` and `smoke` ingest it, with 45 gold facts and four competency questions that join it with the issues and ADRs (decision 80).
+- `owler categorizer status|setup|stop`: the categorizer stays optional; `setup` finds or downloads the 4-bit MLX model, starts its runner and binds it in `models.yaml` when none answers (Apple Silicon, `--trust-remote-code`) (decision 82).
+- `owler smoke --record` asks an `agent` engine's harness for the answers it needs (decision 82).
 - `owler profile list` and `owler profile install NAME`: the shipped models profiles, and a copy of one as `~/.config/owler/models.yaml` (decision 79).
 - The wheel ships `profiles/` and the reference domain `examples/software-gold50`, so `owler smoke`, `owler demo` and the default domain work after `uv tool install` without a checkout (decision 79).
 - `harness` on an `agent` engine in `models.yaml`: `owler ingest` (and `--discover`) answers the prompts it still needs itself, one headless coding-agent call per batch, in parallel, and reports tokens, cost and time under `agent`; `claude-code` (`claude -p`, no tools) and `command` (any CLI from a template) are built in, other harnesses register under the entry point group `owler.harnesses`; each call is logged to `<home>/agent-runs/*/run-log.jsonl` (decision 78).
@@ -22,6 +27,9 @@ those commits still says 0.1.0.
 - Pinned lint rules and a pre-commit hook (`git config core.hooksPath scripts/hooks`) running ruff and the offline tests (decision 70).
 
 ### Changed
+- **Breaking:** the S1 output schema lists only the classes in scope as subjects, so answers recorded before miss once; the golden cache is re-recorded (precision 1.00, recall 0.889, CQs 24/29) (decision 80).
+- `profiles/m4-omlx.yaml`: the Haiku engine answers headlessly during ingest (`harness: claude-code`) (decision 82).
+- `doctor` reports the agent harness, the connections profile, and how to set up a categorizer when none is configured (decisions 81, 82).
 - README: an Install section with the requirements of each profile; `doctor` and the S1 error point at `owler profile install` instead of the checkout's `profiles/` (decision 79).
 - The agent's `TASK.md` asks it to parse its answers file as JSON before replying (one hand-written answer was missing a closing brace in the second real-data trial) (decision 74).
 - **Breaking:** the S1 prompt changed, so answers cached or recorded with the previous prompt no longer match: re-record a domain's `s1_cache.jsonl` (`owler agent prompts` + `answers`, or `demo --live` with a local model) and expect a re-ingest to ask again (decision 75).

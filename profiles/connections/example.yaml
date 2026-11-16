@@ -1,0 +1,17 @@
+# Database connections for `format: sql` sources (decision 81). Copy with `owler connections init`, edit, then
+# `owler connections list --check`. Every connection opens read-only; credentials never go in this file:
+# `dsn_env` names an environment variable (an OWLER_* one may also live in ./.env or ~/.config/owler/.env).
+version: 1
+connections:
+  team_db:                       # SQLite file
+    kind: sqlite
+    path: ~/data/team.sqlite
+  # warehouse:                   # DuckDB file
+  #   kind: duckdb
+  #   path: ~/data/warehouse.duckdb
+  # crm:                         # PostgreSQL, through DuckDB's postgres extension (downloaded on first use)
+  #   kind: postgres
+  #   dsn_env: OWLER_CRM_DSN     # e.g. postgresql://reader:secret@db.internal:5432/crm
+  # erp:                         # MySQL, through DuckDB's mysql extension
+  #   kind: mysql
+  #   dsn_env: OWLER_ERP_DSN     # e.g. host=db.internal user=reader password=secret database=erp

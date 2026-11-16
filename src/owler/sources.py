@@ -81,7 +81,7 @@ def _csv_rows(text: str) -> list[dict]:
 
 def chunk_blob(fmt: str, text: str) -> list[tuple[str, dict]]:
     out: list[tuple[str, dict]] = []
-    if fmt == "json":
+    if fmt in ("json", "sql"):          # sql: the JSONL snapshot `ingest-db` wrote (decision 81)
         for i, item in enumerate(_json_items(text)):
             out.append((Record.canon_json(item), {"type": "json_index", "index": i}))
     elif fmt == "csv":

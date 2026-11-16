@@ -13,6 +13,9 @@ from rdflib import BNode, Graph, Literal, Namespace, URIRef
 from rdflib.collection import Collection
 from rdflib.namespace import RDF, RDFS, SH
 
+from .tables import RowMap
+from .tables import check as check_map
+
 O = Namespace("https://owler.dev/o/")
 # Standard vocabularies a schema may map to with `same_as` (projection only; the store keeps its own terms).
 VOCAB = {"prov": Namespace("http://www.w3.org/ns/prov#"), "dcterms": Namespace("http://purl.org/dc/terms/"),
@@ -114,9 +117,17 @@ class BlocksDef(BaseModel):
     arrows: ArrowsDef = Field(default_factory=ArrowsDef)
 
 
+FORMATS = ("json", "csv", "sql", "markdown", "text", "gitlog")
+TABULAR = ("json", "csv", "sql")       # one row per chunk; the row is the chunk's canonical JSON
+
+
 class SourceDef(BaseModel):
-    format: str                         # json | markdown | text | gitlog
+    format: str                         # json | csv | sql | markdown | text | gitlog
     mapper: str | None = None           # function name in mappers.py
+    # Tabular sources: rows to facts with no Python (decision 80, tables.py). Runs after `mapper` if both are set.
+    map: list[RowMap] | None = None
+    # format: sql: the read-only query `owler ingest-db` runs on a connection (decision 81, connections.py)
+    query: str | None = None
     # S1 on this source: false, true (every predicate with s1: true) or a list of predicates. A list keeps the
     # extractor's prompt small: only those predicates and the classes they use (decision 46).
     s1: bool | list[str] = False
@@ -172,6 +183,16 @@ class Schema(BaseModel):
                 except ValueError as e:
                     errs.append(f"class {c}: {e}")
         for k, s in self.sources.items():
+            if s.format not in FORMATS:
+                errs.append(f"source {k}: format {s.format!r} is not one of {list(FORMATS)}")
+            if s.format == "sql" and not (s.query or "").strip():
+                errs.append(f"source {k}: format sql needs a query")
+            if s.query and s.format != "sql":
+                errs.append(f"source {k}: query needs format sql")
+            if s.map is not None:
+                if s.format not in TABULAR:
+                    errs.append(f"source {k}: map needs a tabular format ({', '.join(TABULAR)})")
+                errs += check_map(s.map, self, k)
             if s.blocks and not ({"partOf", "dependsOn"} <= set(self.predicates) and "Component" in self.classes):
                 errs.append(f"source {k}: blocks: true needs Component, partOf and dependsOn (add extends: [core])")
             if isinstance(s.blocks, BlocksDef):

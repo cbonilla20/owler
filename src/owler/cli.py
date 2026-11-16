@@ -12,8 +12,10 @@ from pathlib import Path
 import typer
 
 from . import (
+    connections,
     paths,
     query,
+    reference,
 )
 from .categorizer import make_categorizer
 from .config import Config
@@ -30,6 +32,10 @@ cache_app = typer.Typer(help="S1 record/replay cache")
 app.add_typer(cache_app, name="cache")
 agent_app = typer.Typer(help="Extraction by a coding agent: engine kind `agent` (decision 74)")
 app.add_typer(agent_app, name="agent")
+categorizer_app = typer.Typer(help="The optional categorizer: status, local setup, stop (decision 82)")
+app.add_typer(categorizer_app, name="categorizer")
+connections_app = typer.Typer(help="Database connections for `format: sql` sources (decision 81)")
+app.add_typer(connections_app, name="connections")
 profile_app = typer.Typer(help="Models profiles shipped with Owler: list them, install one as your models.yaml")
 app.add_typer(profile_app, name="profile")
 from .review_cli import review_app  # noqa: E402  (review commands live in review_cli.py)
@@ -291,6 +297,31 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
     post_dashboard(eng, dashboard_to)
     emit({"ingested": results, "llm_calls": eng.llm.calls, "llm_cache_hits": eng.llm.hits,
           **({"agent": agent} if agent else {})})
+
+
+@app.command("ingest-db")
+def ingest_db(connection: str = typer.Argument(..., help="A name from the connections profile, or a .sqlite/.db/"
+                                                         ".duckdb file"),
+              kind: list[str] = typer.Option(None, "--kind", help="`format: sql` source(s) in schema.yaml "
+                                                                   "(default: all of them)"),
+              force: bool = False, discover: bool = typer.Option(False, help="Discovery mode for S1 on the rows"),
+              report_to: Path = typer.Option(None, "--report", help="Write an ingestion report (markdown)"),
+              dashboard_to: Path = DASHBOARD_OPT):
+    """Read `format: sql` sources from a database, read-only, and ingest the rows (decisions 80, 81)."""
+    eng = engine()
+    kinds = kind or [k for k, s in eng.schema.sources.items() if s.format == "sql"]
+    if not kinds:
+        fail("schema.yaml has no `format: sql` source")
+    results = []
+    try:
+        conn = connections.resolve(connection)
+        for k in kinds:
+            results.append({"file": f"db:{conn.name}/{k}", **eng.ingest_db(conn, k, force, discover)})
+    except Exception as e:  # noqa: BLE001 - CLI boundary
+        fail(f"ingest-db: {type(e).__name__}: {e}")
+    _ingest_report(eng, results, report_to)
+    post_dashboard(eng, dashboard_to)
+    emit({"ingested": results, "connection": conn.describe()})
 
 
 @app.command("ingest-git")
@@ -606,13 +637,9 @@ def demo(offline: bool = typer.Option(False, help="Hash embeddings + recorded mo
             for line in cache_file.read_text().splitlines():
                 d = json.loads(line)
                 eng.conn.execute("INSERT OR REPLACE INTO llm_cache(key, response) VALUES(?,?)", (d["key"], d["response"]))
-        data = domain / "data"
-        runs = []
-        for kind, f in [("github_issues", data / "issues.json"), ("git_log", data / "git_log.txt")] + \
-                [("adr", p) for p in sorted((data / "adr").glob("*.md"))]:
-            r = eng.ingest_file(f, kind)
-            runs.append({"file": f.name, "accepted": r.get("accepted", 0), "quarantined": r.get("quarantined", 0),
-                         "seconds": r.get("seconds"), **{k: v for k, v in r.items() if "truncated" in k or "windows" in k}})
+        runs = [{"file": r["file"], "accepted": r.get("accepted", 0), "quarantined": r.get("quarantined", 0),
+                 "seconds": r.get("seconds"), **{k: v for k, v in r.items() if "truncated" in k or "windows" in k}}
+                for r in reference.ingest(eng, domain)]          # files, then the team database's tables
         warn_limits(runs, cfg)
         res = run_eval(eng, domain / "gold.yaml")
         adr7 = query.entity_view(eng, "ADR-7", "Decision")
@@ -624,7 +651,7 @@ def demo(offline: bool = typer.Option(False, help="Hash embeddings + recorded mo
     post_dashboard(eng, dashboard_to)
     if State.json:
         emit(out, EXIT_OK if res["passed"] else EXIT_CHECK)
-    print(f"Built store at {home}/owler.db from {domain}/data\n")
+    print(f"Built store at {home}/owler.db from {domain}/data (files and the team database)\n")
     for r in runs:
         print(f"  ingested {r['file']:<28} accepted={r['accepted']:<3} quarantined={r['quarantined']:<2} {r['seconds']}s")
     st = out["stats"]
@@ -639,7 +666,7 @@ def demo(offline: bool = typer.Option(False, help="Hash embeddings + recorded mo
           f"recall {e['s1_recall']} | categorizer AUC {e['categorizer_auc']} | triage {e['triage_accuracy']}")
     print("Threshold failures:", e["threshold_failures"] or "none")
     close_all()
-    print(f"\nTry next:  uv run owler --home {home} entity ADR-7   |   ... search 'which storage did we choose'   |   ... sql 'select * from assertion limit 5'")
+    print(f"\nTry next:  uv run owler --home {home} entity ADR-7   |   ... entity team/data   |   ... search 'which storage did we choose'   |   ... sql 'select * from assertion limit 5'")
     raise typer.Exit(EXIT_OK if res["passed"] else EXIT_CHECK)
 
 
@@ -681,6 +708,65 @@ def profile_install(name: str = typer.Argument(..., help="A name from `owler pro
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(src.read_text())
     emit({"installed": name, "to": str(dst), "next": "owler doctor"})
+
+
+@categorizer_app.command("status")
+def categorizer_status():
+    """What the models profile binds as categorizer and whether it answers."""
+    from .categorizer_setup import status
+    emit(status())
+
+
+@categorizer_app.command("setup")
+def categorizer_setup(model_dir: Path = typer.Option(None, help="Decision-2.0 MLX folder (default: an oMLX copy, "
+                                                                "Owler's data folder, else download)"),
+                      port: int = typer.Option(8000, help="Loopback port for the runner"),
+                      trust_remote_code: bool = typer.Option(False, help="Allow the runner shipped in the model "
+                                                                         "folder to execute"),
+                      download: bool = typer.Option(True, help="Download the model when no folder is found"),
+                      write_profile: bool = typer.Option(True, help="Bind the runner as categorizer in models.yaml")):
+    """Prepare and start a local categorizer when none is set (Apple Silicon). Optional: Owler runs without one."""
+    from .categorizer_setup import setup
+    try:
+        out = setup(model_dir, port, trust_remote_code, download, write_profile)
+    except PermissionError as e:
+        fail(str(e), EXIT_DEP)
+    except Exception as e:  # noqa: BLE001 - CLI boundary
+        fail(f"categorizer setup: {type(e).__name__}: {e}", EXIT_DEP)
+    emit(out)
+
+
+@categorizer_app.command("stop")
+def categorizer_stop():
+    """Stop the runner `categorizer setup` started."""
+    from .categorizer_setup import stop
+    emit(stop())
+
+
+@connections_app.command("list")
+def connections_list(check: bool = typer.Option(False, help="Probe each connection with SELECT 1")):
+    """The connections profile in effect and its connections (DSNs are never printed)."""
+    try:
+        f = connections.find_file()
+        prof = connections.load(f)
+    except Exception as e:  # noqa: BLE001 - CLI boundary
+        fail(str(e))
+    out = {"file": str(f) if f else None, "searched": [str(p) for p in connections.candidates()],
+           "connections": {}}
+    for name, c in (prof.connections.items() if prof else []):
+        out["connections"][name] = {"source": c.describe(), **({"error": connections.probe(c)} if check else {})}
+    emit(out)
+
+
+@connections_app.command("init")
+def connections_init(force: bool = typer.Option(False, help="Replace an existing connections.yaml")):
+    """Copy the connections template to ~/.config/owler/connections.yaml (OWLER_CONFIG_DIR overrides the folder)."""
+    dst = paths.config_dir() / "connections.yaml"
+    if dst.exists() and not force:
+        fail(f"{dst} exists: pass --force to replace it")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text((paths.profiles_dir() / "connections" / "example.yaml").read_text())
+    emit({"written": str(dst), "next": "edit it, then `owler connections list --check`"})
 
 
 @agent_app.command("prompts")
@@ -735,7 +821,6 @@ def smoke(domain: Path = typer.Option(None, "--domain", help="Default: --domain 
     cfg = Config(home=tmp, domain=domain, embed_provider="hash", embed_dim=256,
                  models_file=str(pinned) if pinned else None)
     cache_file = domain / "s1_cache.jsonl"
-    data = domain / "data"
     try:
         cat = make_categorizer(cfg) if record else None
         eng = Engine(cfg, live=record, replay_only=not record, categorizer=cat)
@@ -746,10 +831,16 @@ def smoke(domain: Path = typer.Option(None, "--domain", help="Default: --domain 
             for line in cache_file.read_text().splitlines():
                 d = json.loads(line)
                 eng.conn.execute("INSERT OR REPLACE INTO llm_cache(key, response) VALUES(?,?)", (d["key"], d["response"]))
-        steps = [("github_issues", data / "issues.json"), ("git_log", data / "git_log.txt")] + \
-                [("adr", f) for f in sorted((data / "adr").glob("*.md"))]
-        for kind, f in steps:
-            eng.ingest_file(f, kind)
+        if record:                                  # an agent engine with a harness answers first (decision 78)
+            from .harness import answer_missing
+            by_kind: dict[str, list[Path]] = {}
+            for kind, f in reference.file_steps(domain):
+                by_kind.setdefault(kind, []).append(f)
+            for kind, files in by_kind.items():
+                a = answer_missing(eng.cfg, eng.conn, files, kind)
+                if a and any(r["failed"] for r in a["runs"]):
+                    fail(f"agent harness failed batches for {kind}: rerun `owler smoke --record`", EXIT_CHECK)
+        reference.ingest(eng, domain)
         if record:
             rows = eng.conn.execute("SELECT key, response FROM llm_cache ORDER BY key").fetchall()
             cache_file.write_text("".join(json.dumps({"key": r["key"], "response": r["response"]}) + "\n" for r in rows))
