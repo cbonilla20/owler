@@ -31,7 +31,7 @@ from .pipeline import (
 from .s1 import S1Extractor
 from .s2 import Gate
 from .schema import TABULAR, BlocksDef, GlossaryDef, StepsDef
-from .sources import store_source
+from .sources import section_path, store_source
 from .store import Store
 from .thresholds import effective
 
@@ -378,7 +378,7 @@ class Engine(Store):
         stats.c["accepted" if status == "accepted" else "duplicate_new_evidence"] += 1
         return Outcome(status, None, aid)
 
-    def support_batch(self, text: str, cands: list[Candidate]) -> None:
+    def support_batch(self, text: str, cands: list[Candidate], context: str = "") -> None:
         """One categorizer pass answers every yes/no question about this chunk; sets cand.s1_rank = P(yes)."""
         todo = [c for c in cands if c.origin == "s1" and c.kind == "fact" and c.s1_rank is None
                 and c.predicate in self.schema.predicates]
@@ -389,7 +389,8 @@ class Engine(Store):
             o = c.object.display if isinstance(c.object, Ref) else c.object
             claim = self.schema.predicates[c.predicate].sentence(c.predicate, c.subject.display, o)
             qs[f"q{i}"] = {"type": "noul", "instructions": f"Does the text state that {claim}?"}
-        ans = self.categorizer.decide(self._ctx_prefix + text, qs)
+        sect = f"Section: {context}\n\n" if context else ""
+        ans = self.categorizer.decide(self._ctx_prefix + sect + text, qs)
         for i, c in enumerate(todo):
             c.s1_rank = yes_prob(ans[f"q{i}"])
 
@@ -452,6 +453,7 @@ class Engine(Store):
         if spec.glossary:
             for cid, cs in self._glossary_candidates(data, chunks, spec.glossary, stats).items():
                 log_facts.setdefault(cid, []).extend(cs)
+        text_all = data.decode("utf-8", errors="replace") if spec.sections else ""
         for ch in chunks:
             stats.c["chunks"] += 1
             rec = Record(kind, ch["text"], ch["ord"], uri,
@@ -461,6 +463,11 @@ class Engine(Store):
                 cands += tables.candidates(spec.map, rec)          # declarative rows to facts (decision 80)
             cands += log_facts.get(ch["id"], [])
             s1_text = ch["text"]
+            ctx = ""
+            if spec.sections:              # decision 102: the headings this chunk sits under, as context
+                loc = json.loads(ch["locator"])
+                if loc.get("type") == "span":
+                    ctx = " > ".join(section_path(text_all, loc["start"]))
             if spec.blocks:
                 bf = blocks.facts(ch["text"], spec.blocks.arrows if isinstance(spec.blocks, BlocksDef) else None)
                 cands += [Candidate(Ref("Component", label=f.subject), f.predicate, Ref("Component", label=f.object),
@@ -472,7 +479,7 @@ class Engine(Store):
                 before = (s1x.bad_outputs, s1x.windows_extra, s1x.truncated_chunks, s1x.truncated_chars)
                 calls, hits = s1x.llm.calls, s1x.llm.hits
                 for preds in spec.s1_passes():         # one prompt per pass (decision 97)
-                    cands += s1x.extract(s1_text, doc_ref, preds, discover)
+                    cands += s1x.extract(s1_text, doc_ref, preds, discover, ctx)
                 stats.c["s1_chunks"] += 1
                 stats.c["s1_model_calls"] += s1x.llm.calls - calls       # live calls (cache hits counted apart)
                 stats.c["s1_cache_hits"] += s1x.llm.hits - hits
@@ -486,7 +493,7 @@ class Engine(Store):
                     if c.origin == "s0":
                         c.origin = "authored"
             subjects = {}
-            self.support_batch(ch["text"], cands)
+            self.support_batch(ch["text"], cands, ctx)
             for c in cands:
                 c.chunk_id, c.source_id = ch["id"], source_id
                 out = self.commit(c, run_id, stats)

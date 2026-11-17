@@ -37,7 +37,7 @@ def test_schema_needs_the_pack_and_a_named_group(tmp_path):
         with pytest.raises(ValueError, match=msg):
             load_schema(tmp_path / "schema.yaml")
     sc = load_schema(OPS / "schema.yaml")
-    assert sc.ancestors("System") == ["System", "Component"] and sc.predicates["precedes"].one_subject()
+    assert sc.ancestors("System") == ["System", "Component", "Thing"] and sc.predicates["precedes"].one_subject()
 
 
 def test_operations_reference_is_complete(tmp_path):

@@ -5,7 +5,7 @@
 version: "operations-1"
 classes:
   Process:
-    description: A recurring piece of work done the same way each time, such as a release, an onboarding or a month-end close.
+    description: A recurring piece of work done the same way each time, such as a release, an onboarding or a month-end close; name the whole process as well as each of its stages.
   Step:
     description: One numbered step of a process, in the order the process runs it.
     merge:
@@ -29,12 +29,12 @@ predicates:
     range: [Process, Step]
     s1: true
   governs:
-    description: The rule constrains how the process, step, system, component or capability may work.
+    description: The rule constrains the second thing, such as how a process, system or capability may work or what a business object may hold or do.
     verb: '{s} governs {o}'
     inverse: governedBy
     reason: Answers "which rules apply here?" before something is changed.
     domain: Rule
-    range: [Process, Step, Component, Capability]
+    range: Thing                    # any class (decision 101): a pack cannot name a domain's business objects
     s1: true
   triggers:
     description: The first thing starts the process (an event in a step, a system or a component).
@@ -91,6 +91,14 @@ predicates:
     reason: Answers "where does this run?" for operations and incidents.
     domain: [Process, Component]
     range: System
+    s1: true
+  stageOf:
+    description: The first process is one stage of the second, larger process (a review stage of a release, an apply stage of a planning cycle).
+    verb: '{s} is a stage of {o}'
+    inverse: hasStage
+    reason: Keeps an end-to-end process together when each of its stages is written up in its own section (decision 102).
+    domain: Process
+    range: Process
     s1: true
   stepOf:
     description: The step belongs to the process.

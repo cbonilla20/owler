@@ -56,6 +56,27 @@ def _inside(pos: int, spans: list[tuple[int, int]]) -> bool:
     return any(a < pos < b for a, b in spans)
 
 
+_HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$", re.MULTILINE)
+
+
+def section_path(text: str, start: int) -> list[str]:
+    """The markdown headings text[start:] sits under, outermost first (decision 102). A heading at `start` itself is
+    the chunk's own and is not part of the path; headings inside fenced code are not headings."""
+    fences = fenced_spans(text)
+    stack: list[tuple[int, str]] = []
+    for m in _HEADING.finditer(text, 0, start):
+        if _inside(m.start(), fences):
+            continue
+        lvl = len(m.group(1))
+        while stack and stack[-1][0] >= lvl:
+            stack.pop()
+        stack.append((lvl, re.sub(r"[*_`]+", "", m.group(2)).strip()))
+    own = _HEADING.match(text, start)
+    if own and not _inside(start, fences):        # the chunk's own heading closes the deeper sections above it
+        stack = [x for x in stack if x[0] < len(own.group(1))]
+    return [t for _, t in stack]
+
+
 def _group_paragraphs(text: str, start: int, end: int, limit: int,
                       fences: list[tuple[int, int]] | None = None) -> list[tuple[int, int]]:
     """Split text[start:end] on blank lines into spans no longer than `limit` (best effort), never inside a fence."""

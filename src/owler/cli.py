@@ -469,6 +469,20 @@ def drift(root: Path = typer.Option(None, "--root", help="Folder to look for `fi
 
 
 @app.command()
+def consolidate(apply: bool = typer.Option(False, "--apply", help="Merge (default: only list what would merge)"),
+                dashboard_to: Path = DASHBOARD_OPT):
+    """One name, one thing (decision 103): merge entities S1 filed under different classes into the best supported
+    one, when every fact still fits its class. Entities with deterministic or reviewed facts never move. Each merge
+    is an accepted `merge` proposal (reason cross_class)."""
+    from . import consolidate as co
+    eng = engine(decision=False)
+    r = co.run(eng, apply)
+    if r["merged"]:
+        post_dashboard(eng, dashboard_to)
+    emit(r)
+
+
+@app.command()
 def locate(ref: str = typer.Argument(None, help="Entity (id, key or name); all entities when omitted"),
            cls: str = typer.Option(None, "--class"),
            check: bool = typer.Option(True, "--check/--no-check", help="Check tables against the connections "

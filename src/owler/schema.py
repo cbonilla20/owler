@@ -17,6 +17,8 @@ from .tables import RowMap
 from .tables import check as check_map
 
 O = Namespace("https://owler.dev/o/")
+ANY = "Thing"                           # the class every class is (decision 101); not definable
+
 # Standard vocabularies a schema may map to with `same_as` (projection only; the store keeps its own terms).
 VOCAB = {"prov": Namespace("http://www.w3.org/ns/prov#"), "dcterms": Namespace("http://purl.org/dc/terms/"),
          "schema": Namespace("https://schema.org/")}
@@ -89,6 +91,7 @@ class PredicateDef(BaseModel):
     reason: str | None = None
     visibility: Visibility | None = None   # decision 86
     profiles: list[str] = Field(default_factory=list)
+    replace: bool = False               # redefining an inherited predicate: drop its domain and range (decision 100)
 
     def one_object(self) -> bool:
         """At most one object per subject: `functional: true` or `cardinality.objects: one`."""
@@ -193,6 +196,9 @@ class SourceDef(BaseModel):
     # Read the source as an Apache Ossie semantic model: datasets, fields, metrics and joins as facts quoting the
     # model's own lines (decision 95). Needs the shipped pack semantic_layer.
     ossie: bool = False
+    # Markdown: give S1 and the support check the headings each chunk sits under ("Workflows > Review and apply"),
+    # as context only (decision 102). A stage written up in its own section can then be tied to its process.
+    sections: bool = False
     doc_entity: str | None = None       # function name returning the document's entity
 
     def s1_passes(self) -> list[list[str] | None]:
@@ -224,11 +230,12 @@ class Schema(BaseModel):
         return all(r in ("string", "date") for r in self.predicates[pred].ranges())
 
     def ancestors(self, cls: str) -> list[str]:
+        """The class, its parents, and `Thing`: a domain or range of Thing accepts any class (decision 101)."""
         out, cur = [], cls
-        while cur:
+        while cur and cur != ANY:
             out.append(cur)
             cur = self.classes[cur].parent
-        return out
+        return out + [ANY]
 
     def validate_self(self) -> list[str]:
         errs = []
@@ -295,6 +302,8 @@ class Schema(BaseModel):
                 errs.append(f"source {k}: changelog: true needs format markdown or text")
             if s.changelog and "mentions" in self.predicates and "Release" not in self.predicates["mentions"].domains():
                 errs.append(f"source {k}: predicate mentions must have Release in its domain")
+            if s.sections and s.format != "markdown":
+                errs.append(f"source {k}: sections: true needs format markdown")
             if s.steps:
                 if not ({"stepOf", "position", "precedes"} <= set(self.predicates)
                         and {"Process", "Step"} <= set(self.classes)):
@@ -333,12 +342,14 @@ class Schema(BaseModel):
                         errs.append(f"source {k}: s1 predicate {p} undefined")
                     elif not self.predicates[p].s1:
                         errs.append(f"source {k}: predicate {p} has s1: false and cannot be extracted")
+        if ANY in self.classes:
+            errs.append(f"class {ANY}: the name is reserved (a domain or range of {ANY} means any class)")
         for p, d in self.predicates.items():
             for c in d.domains():
-                if c not in self.classes:
+                if c not in self.classes and c != ANY:
                     errs.append(f"predicate {p}: unknown domain {c}")
             for r in d.ranges():
-                if r not in self.classes and r not in ("string", "date"):
+                if r not in self.classes and r not in ("string", "date", ANY):
                     errs.append(f"predicate {p}: unknown range {r}")
             if d.same_as:
                 try:
@@ -389,6 +400,34 @@ class Schema(BaseModel):
 CORE_DIR = Path(__file__).parent / "schemas"
 
 
+def _as_list(x) -> list:
+    return [x] if isinstance(x, str) else list(x or [])
+
+
+def _fold_predicate(mine: dict, base: dict) -> dict:
+    """A predicate the extending file redefines (decision 100). Its own fields win, but the inherited domain and
+    range are kept next to its own, so a domain's `performs` (Component -> Process) does not silently remove a pack's
+    `performs` (Role -> Process): the merged predicate takes both, and its description says both readings.
+    `replace: true` on the extending definition keeps the old rule (its definition alone). Literal and entity
+    ranges never mix: if either side is a literal range, the extending definition is kept as written."""
+    mine = dict(mine)
+    if mine.pop("replace", False) or not isinstance(base, dict):
+        return mine
+    lit = lambda r: any(x in ("string", "date") for x in r)
+    md, mr, bd, br = (_as_list(mine.get("domain")), _as_list(mine.get("range")),
+                      _as_list(base.get("domain")), _as_list(base.get("range")))
+    if not (md and mr and bd and br) or lit(mr) or lit(br):
+        return mine
+    if set(bd) <= set(md) and set(br) <= set(mr):
+        return mine                     # nothing inherited would be lost: the definition stays exactly as written
+    mine["domain"] = md + [c for c in bd if c not in md]
+    mine["range"] = mr + [c for c in br if c not in mr]
+    own, inherited = (mine.get("description") or "").strip(), (base.get("description") or "").strip()
+    if inherited and inherited != own:
+        mine["description"] = f"{own} Also: {inherited}" if own else inherited
+    return mine
+
+
 def _load_raw(path: Path, seen: tuple = ()) -> dict:
     """Read a schema file and fold in what it extends. The extending file's own names win and keep their order;
     inherited names are appended after them."""
@@ -402,6 +441,9 @@ def _load_raw(path: Path, seen: tuple = ()) -> dict:
             raise ValueError(f"{path.name}: extends {base!r}, which is not a shipped schema ({sorted(p.stem for p in CORE_DIR.glob('*.yaml'))}) or a file")
         b = _load_raw(bp, seen + (path,))
         mine_preds = set(raw.get("predicates") or {})
+        for k, v in list((raw.get("predicates") or {}).items()):
+            if isinstance(v, dict) and k in (b.get("predicates") or {}):
+                raw["predicates"][k] = _fold_predicate(v, b["predicates"][k])
         for part in ("classes", "predicates"):
             mine = raw.get(part) or {}
             raw[part] = {**mine, **{k: v for k, v in (b.get(part) or {}).items() if k not in mine}}
@@ -430,6 +472,8 @@ def schema_graph(schema: Schema) -> Graph:
 
 
 def _class_or(g: Graph, node, names: list[str]):
+    if ANY in names:
+        return                          # any class: the structural gate has already checked it is an entity
     if len(names) == 1:
         g.add((node, SH["class"], O[names[0]]))
         return

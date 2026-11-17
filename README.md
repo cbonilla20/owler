@@ -176,6 +176,9 @@ Shipped schema packs add what a team's operating model needs; a domain lists the
 | `authored: true` | a source of reviewed entries (`format: yaml` works too): its facts win over extraction on one-value predicates; conflicts go to review |
 | `format: code` | `owler ingest-git REPO --files 'src/**/*.py' --kind K --commit TAG`: facts cite `path:lines @ commit` |
 | verb metadata | `inverse`, `cardinality: {objects, subjects}` and `reason` on any predicate; `owler schema` prints them |
+| `sections: true` | on a markdown source: the extractor and the support check see the headings a chunk sits under, so a stage written up in its own section can be tied to its process (`stageOf`) |
+| redefining a pack's verb | a domain's own `performs` adds its domain and range to the pack's instead of hiding them; `replace: true` keeps only the domain's |
+| `Thing` | as a domain or range: any class (the pack's `governs` uses it, so a rule can govern a domain's own business objects) |
 
 `examples/operations-mini` is a small reference domain for the first pack (no model needed).
 
@@ -183,6 +186,7 @@ Shipped schema packs add what a team's operating model needs; a domain lists the
 owler path "#33" "@heidi"                         # the shortest chain of facts between two entities, with quotes
 owler entity ADR-3 --predicate supersedes --depth 3   # a filtered neighbourhood
 owler drift                                       # facts whose quote is gone from the file/table/repo; new items
+owler consolidate --apply                         # one name filed under two classes by S1: merged when every fact fits
 owler pack --max-tokens 30000 --out pack/         # a context pack (markdown + JSON-LD) for an agent to load
 owler mcp --visibility customer --profile support # serve only what that audience may see (schema `visibility`)
 owler map draft --from model.ossie.yaml           # a map: draft from an Apache Ossie model (or --from-db CONNECTION)

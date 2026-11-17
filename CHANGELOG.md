@@ -11,6 +11,9 @@ those commits still says 0.1.0.
 ## [Unreleased]
 
 ### Added
+- `owler consolidate [--apply]`: entities S1 filed under two or more classes with the same name merge into the best supported one when every fact fits its class; entities with deterministic or reviewed facts never move; each merge is an accepted `merge` proposal with reason `cross_class` (decision 103).
+- `sections: true` on a markdown source: S1 and the support check see the headings each chunk sits under; the `operations` pack gains `stageOf` (a process is a stage of a larger one) (decision 102).
+- `Thing` as a domain or range means any class; the `operations` pack's `governs` now takes any class as its object, so a rule can govern a domain's business objects (decision 101).
 - `s1:` on a source may be a list of passes (`[[a, b], [c]]`), one prompt each; the reference domain extracts rejected alternatives (`rejectsAlternative`) in a pass of its own, with cq30 (decision 97).
 - `ossie: true` with the `semantic_layer` pack: an Apache Ossie model file ingested as a source (datasets, fields, metrics, joins, synonyms), each fact quoting the model's line (decision 95).
 - Agent question battery: `questions.yaml` in a domain (10 for the reference domain), `owler questions run --cmd ...` (an agent answers, with or without the Owler MCP tools) and `owler questions score` (correctness, forbidden names, verified citations, tokens) (decision 94).
@@ -27,10 +30,14 @@ those commits still says 0.1.0.
 - Verb metadata in `schema.yaml`: `inverse` (the reverse reading's name), `cardinality` (`objects`/`subjects`: `one` or `many`, enforced by the gate, `check-graph`, `contradictions` and merges) and `reason`; `owler schema` prints every verb with them; `owler_entity` names the inverse of incoming facts (decision 83).
 
 ### Changed
+- A predicate a domain redefines keeps the inherited domain and range next to its own (and says both readings in its description), instead of hiding the pack's; `replace: true` keeps the old rule (decision 100).
 - `owler questions score` counts only double-quoted passages as citations (not code spans or prose between mispaired quotes); `run` records cost and turns; first baseline recorded: 9/10 with Owler vs 5/10 without (decision 99).
 - A pack's `inverse` name gives way to a predicate the domain defines under that name, instead of refusing the schema (decision 98).
 - `dependsOn` (core and the reference domain) lists its verb synonyms (relies on, calls, waits for, reads from); the S1 prompt changed, so recorded answers miss once; the reference cache is re-recorded: recall 0.905, CQs 25/29 (decision 96).
 - **Breaking:** store format 3 (`alias.lang`, `alias.code`). A store made by 0.6.0 opens for writing as before (it is migrated on open); a read-only command on it asks for `owler migrate` once (decision 90).
+
+### Fixed
+- Accepting a merge failed whenever the removed entity was the subject of a fact (DuckDB cannot update a foreign-key column a row with evidence uses); those facts now move as copies that take over their evidence (decision 103).
 
 ## [0.6.0] - 2026-11-16
 
