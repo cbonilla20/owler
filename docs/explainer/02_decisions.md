@@ -1,6 +1,6 @@
 # Owler: design decisions and objections
 
-> The full numbered log is `docs/decisions.md` (82 entries for Owler 0.6.0). This file explains the choices that need the most defence.
+> The full numbered log is `docs/decisions.md` (103 entries: 82 for Owler 0.6.0, then the roadmap's second pass). This file explains the choices that need the most defence.
 
 ## 1. The decisions in one table
 
@@ -23,6 +23,11 @@
 | Diagrams in documents | Parsed by rules (S0); hidden from the extractor | Exact names and structure; no guessed dependencies | Let the extractor read diagram code |
 | New categories | Discovery run with a larger model; its output reaches review only | Categories come from evidence; nothing unreviewed is stored | Let the schema grow from extraction |
 | Refusals that are right in substance | Reviewer correction; every check runs again | Knowledge is kept without weakening any rule | Accept as-is, or lose it |
+| Operating models | `operations`, `glossary`, `locations`, `semantic_layer` packs; procedures read by a parser; verb cardinality enforced as SHACL | Processes, roles, rules and step order that prose never names as kinds | Let the extractor guess kinds; document cardinality only |
+| Curated knowledge | `authored: true` sources win on one-value predicates; the replaced fact goes to review | Reviewed truth is not overruled by extraction | Treat curated entries like any extraction |
+| Freshness | Evidence pinned (bytes, row snapshot, commit); `drift` compares with the live source and reports | Every fact re-verifies offline, and staleness is visible | Live reads; silent re-extraction |
+| Audiences | A separate in-memory view per visibility and profile | Nothing hidden can leak through a tool that forgot a filter | A filter inside each tool |
+| Same name, two classes | `consolidate`: S1-only entities merge into the best supported class when every fact fits | One thing per name without overriding tables or reviewers | Leave the split; merge by embedding |
 
 ## 2. Reasoning per decision
 
@@ -65,13 +70,28 @@ A Python mapper per table was the only path for structured data. A `map:` block 
 ### 2.5c An optional categorizer
 The categorizer needs its own model and server. A first user should not need either. Without it, the support and triage checks are skipped and reported as not measurable, never as passed. `owler categorizer setup` prepares a local one only when asked and only when none answers; it never runs the model folder's Python without `--trust-remote-code` (decision 82).
 
+### 2.5d Packs for what prose never names
+A comparison with a hand-authored ontology (2026-11-16) showed that the blind trial's biggest gap was kinds: processes, roles and rules, and the order of steps. The `operations` pack adds them; a parser reads numbered procedures exactly, as it reads changelogs (decisions 84, 102).
+- **Buys:** on the second trial's blind re-run, 5 of 7 processes (3 before) and verbs 0.95 (0.85). One run, one labeller.
+- **Cost found later:** a domain that redefined a pack verb hid the pack's reading, silently; no role performed anything. The merged verb now keeps both domains and ranges; `replace: true` keeps the old rule (decision 100). A pack cannot name a domain's classes, so `Thing` means any class (decision 101).
+- **Limit:** the pack was shaped by the comparison it was then scored against, so the re-run is not fully blind.
+
+### 2.5e Curated, pinned, and checked against today
+Three decisions keep the store honest over time. Authored entries are the reviewed truth and win on one-value predicates (91). Code is cited at a pinned commit, so evidence re-verifies offline (89). `drift` reads each source again from its recorded origin and reports facts whose quote is gone (88).
+- **Rejected:** re-extracting on every change, or reading live at query time. Both break the rule that every fact re-verifies from stored bytes.
+- **Cost:** drift reports; a person or a re-ingest acts on it.
+
+### 2.5f A view per audience
+One store could not be shown to a customer-facing agent. Filtering inside each tool leaks through the first tool that forgets. A view that does not hold the rows cannot leak them (86). The context pack and the MCP resource use the same view (87).
+- **Cost:** a view is built in memory at server start. Review, proposals, reports and drift are not served to a view.
+
 ### 2.6 Hybrid key policy
 Machine ids (`#12`, `PR#7`, `ADR-7`, SHAs) are strict: a key that does not match its pattern is quarantined as `bad_key:<Class>`. Human handles are loose: they are normalised (NFC) and match a wide Unicode pattern.
 - **Why:** a malformed machine id is almost always a mapper bug. A handle with an accent is a person.
 - **Limit:** a reviewer cannot accept a `bad_key`. Fix the data or the mapper.
 
 ### 2.7 End-to-end tests only
-Agents wait for tests. Unit tests of internals grew faster than they protected anything. The suite exercises the real paths on the gold dataset (93 tests, about 20 seconds, one golden build per run), parsers and filters are tested as functions, and the live check is a separate, opt-in test. A pre-commit hook and a minimal Linux CI run the same suite.
+Agents wait for tests. Unit tests of internals grew faster than they protected anything. The suite exercises the real paths on the gold dataset (123 tests, about 23 seconds, one golden build per run), parsers and filters are tested as functions, and the live check is a separate, opt-in test. A pre-commit hook and a minimal Linux CI run the same suite.
 - **We give up:** fast localisation of a failure. An e2e failure says what broke, not always where.
 
 ## 3. Cross-cutting risks
@@ -84,13 +104,15 @@ Agents wait for tests. Unit tests of internals grew faster than they protected a
 | Key leakage | The model key is sent only to loopback hosts unless `OWLER_ALLOW_REMOTE=1` |
 | Documents sent to a provider | The `claude-agent` and `m4-omlx` profiles send prose to Anthropic. `doctor` and the README say so; local engines remain |
 | Database credentials | Only through environment variables (`dsn_env`); a `dsn` in the file is refused; every connection opens read-only |
+| `owler locate` runs a query | Only a plain dotted identifier in `SELECT * FROM <table> LIMIT 0`; anything else is refused. Never served to an audience view |
+| Internal facts shown to customers | Audience views hold only visible rows; a visible table whose `map:` fills a hidden element is a start-up warning |
 | Metrics on small fictional data | Reported next to every number. Real-data runs are open |
 | One annotator for the gold | No agreement score. Debatable labels are listed in the dataset README |
 
 ## 4. Objections, with answers
 
 **O1. "A regex and a few rules would do. Why a model at all?"**
-For tables, they do. S0 is exactly that, now with table maps, and reaches recall 1.0 on 367 facts. Prose is different: `supersedes` appears in three styles, `dependsOn` in many words, and in Spanish. The extractor recovers 0.89 of 63 prose facts with no false one. A rule set for the same text would be longer than the schema.
+For tables, they do. S0 is exactly that, now with table maps, and reaches recall 1.0 on 367 facts. Prose is different: `supersedes` appears in three styles, `dependsOn` in many words, and in Spanish. The extractor recovers 0.90 of 71 prose facts with no false one. A rule set for the same text would be longer than the schema.
 *Valid if:* a rule set reaches the same recall on held-out ADRs.
 
 **O2. "The gold set is made by the same people who build the engine."**
@@ -114,8 +136,8 @@ Because the schema is the contract that SHACL, the competency questions and the 
 
 ## 5. Recommendations
 
-1. Done for two real projects: Haiku as extractor (precision 0.97 on the first). Next: the blind second-trial run with Haiku through the harness.
-2. Add a second annotator for a sample of the gold.
-3. Record `affects` and `dependsOn` misses by phrasing, and try a second extraction pass for them.
+1. Done for two real projects: Haiku as extractor (precision 0.97 on the first; 0.86 strict on the blind re-run of the second). Next: cut the two main error kinds there, headings taken as entities and class or predicate slips.
+2. Add a second annotator for a sample of the gold, and for the real-data labels.
+3. Done: `dependsOn` synonyms in the prompt (decision 96) and a separate pass for `rejectsAlternative` (decision 97). Next: implicit supersession.
 4. Add `vss` and `fts` when a store passes 50,000 chunks.
-5. Draft a `map:` from a database catalog (tables, foreign keys) the way `--discover` drafts a schema; test Postgres and MySQL against real servers.
+5. Done for SQLite and DuckDB: `map draft --from-db` drafts from a catalog (decision 93). Next: Postgres and MySQL, tested against real servers.

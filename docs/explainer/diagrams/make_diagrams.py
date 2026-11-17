@@ -104,17 +104,19 @@ def elbow_h_v_h(x1, y1, x2, y2, mid):
 def architecture():
     s = Svg("architecture", 1040, 600, "Owler architecture",
             "Sources (files, tables, databases) are stored by hash and chunked. S0 rules, table maps and parsers read structured input; the S1 extractor (a coding agent or an LLM) reads prose only. "
+            "Parsers read procedures, glossaries and Ossie models; curated (authored) sources win over extraction. "
             "Every candidate passes pre-checks, entity matching, the S2 gate and, for S1 facts, the support check before it reaches the fact store. "
+            "Upkeep (consolidate, drift, check-graph, verify) keeps the store true; reads include paths, context packs and audience views. "
             "Refused candidates go to the proposals queue, where a person or agent reviews them. Three model roles serve the pipeline and never write.")
     # proposals and review (top)
     s.node(312, 40, 144, 64, "Review", ["accept, correct, relabel;", "each change re-checked"], "step")
     s.node(484, 40, 532, 64, "Proposals queue", ["refused candidates with their reason, schema gaps from discovery,", "schema and merge proposals"], "warn")
     s.arrow("M484,72 H456")
     # ingest
-    s.node(24, 176, 112, 88, "Sources", ["issues JSON, git log", "ADRs, design docs", "CSV, SQL databases"], "ext")
+    s.node(24, 168, 112, 104, "Sources", ["issues, git log,", "docs, ADRs, code", "at a commit; CSV,", "YAML, SQL dbs"], "ext")
     s.node(160, 184, 128, 72, "Source store", ["raw bytes by SHA-256,", "split into chunks"], "store")
-    s.node(312, 112, 144, 72, "Rules, maps, parsers", ["records, table rows (map:);", "diagrams, trees, changelogs"], "step", "S0")
-    s.node(312, 256, 144, 72, "Extractor", ["prose only; agent or LLM;", "predicates listed per source"], "step", "S1")
+    s.node(312, 112, 144, 72, "Rules, maps, parsers", ["rows (map:), authored;", "diagrams, steps,", "glossary, Ossie"], "step", "S0")
+    s.node(312, 256, 144, 72, "Extractor", ["prose only; agent or LLM;", "passes per source,", "section path as context"], "step", "S1")
     s.arrow("M136,220 H160")
     s.arrow(elbow_h_v_h(288, 208, 312, 152, 300))
     s.arrow(elbow_h_v_h(288, 232, 312, 296, 300))
@@ -135,8 +137,10 @@ def architecture():
     s.vlabel(540, 144, "REFUSED", "right")
     s.vlabel(668, 144, "MERGE?", "right")
     # store and reads
-    s.node(864, 352, 152, 72, "Fact store", ["DuckDB, store format 2:", "assertions, evidence"], "focal")
-    s.node(864, 472, 152, 72, "Query tools", ["CLI, MCP, SPARQL + PROV,", "dashboard, check-graph"], "step")
+    s.node(864, 352, 152, 72, "Fact store", ["DuckDB, store format 3:", "assertions, evidence"], "focal")
+    s.node(864, 472, 152, 72, "Query tools", ["CLI, MCP, SPARQL, path,", "context pack, dashboard;", "audience views"], "step")
+    s.node(688, 480, 152, 64, "Upkeep", ["consolidate, drift,", "check-graph, verify"], "step")
+    s.arrow(elbow_h_v_h(840, 512, 864, 400, 856))
     s.arrow("M980,256 V352", "accent")
     s.vlabel(980, 304, "COMMIT", "right")
     s.arrow("M940,424 V472")
@@ -151,8 +155,9 @@ def architecture():
     s.arrow("M424,376 V328", dash=True)
     s.arrow("M668,376 V256", dash=True)
     s.arrow("M820,376 V300 Q820,292 828,292 H872 Q880,292 880,284 V256", dash=True)
-    s.text(296, 488, "Roles are bound in models.yaml (where databases live: connections.yaml); they propose or score, never write.", 9, MUTED, 400, "start", False, True)
-    s.text(296, 501, "The categorizer is optional and also triages S0 records. Schema = Owler core (Component, Concept, ...) + a domain pack.", 9, MUTED, 400, "start", False, True)
+    s.text(24, 488, "Roles are bound in models.yaml (databases: connections.yaml); they propose or score, never write.", 9, MUTED, 400, "start", False, True)
+    s.text(24, 501, "The categorizer is optional and also triages S0 records.", 9, MUTED, 400, "start", False, True)
+    s.text(24, 514, "Schema = Owler core + packs (operations, glossary, locations, semantic_layer) + the domain's own.", 9, MUTED, 400, "start", False, True)
     s.legend(568, [("ext", "input"), ("store", "raw sources"), ("step", "processing step"), ("focal", "gate and validated store"),
                    ("opt", "model role"), ("warn", "refused, kept for review")])
     s.save()
