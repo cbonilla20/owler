@@ -58,17 +58,28 @@ Without a profile, Owler runs offline: hashing embeddings, no categorizer, and S
 
 A second, small model (Decision-2.0, a System One classifier) can check each extracted fact against its text and
 triage issues. Without it, facts are still checked by quote, modality and the gate; `eval` lists its metrics as not
-measurable. To use it (decision 82):
+measurable. `owler categorizer setup` picks a deployment for the machine it runs on (decisions 82, 104):
+
+| Machine | Backend | Model | Accelerator |
+|---|---|---|---|
+| macOS, Apple Silicon | `mlx` | `moritalous/Decision-2.0-Sol-2B-MLX-4bit` (4-bit, ~1 GB) | Metal |
+| Linux | `torch` | `vllm-sr/Decision-2.0-Sol-2B` (original) | CUDA (NVIDIA); ROCm with `--torch-index`; else CPU |
+| Windows | `torch` | `vllm-sr/Decision-2.0-Sol-2B` | CUDA with `--torch-index` (PyPI torch is CPU-only there); else CPU |
+| macOS, Intel | `torch` | `vllm-sr/Decision-2.0-Sol-2B` | CPU |
+| Anywhere | `--url` | whatever the server runs | a GPU box, container or cluster already serving System One |
 
 ```bash
-owler categorizer status                       # what the profile binds and whether it answers
-owler categorizer setup --trust-remote-code    # Apple Silicon: finds or downloads the 4-bit MLX model (~1 GB),
-                                               # starts its runner on :8000 and binds it in models.yaml (backup kept)
+owler categorizer status                                   # what is bound, and what this machine would use
+owler categorizer setup --trust-remote-code                # auto: downloads, serves on 127.0.0.1:8000, binds it
+owler categorizer setup --backend torch --device cuda --trust-remote-code
+owler categorizer setup --url http://gpu-box:8000/v1 --api-key-env OWLER_CAT_KEY   # bind a remote server
 owler categorizer stop
 ```
 
-`setup` does nothing when a categorizer already answers. The runner is Python shipped in the model folder, so it
-needs `--trust-remote-code`; read it first. Elsewhere use kind `transformers_classifier` (`owler[torch]`).
+`setup` does nothing when a categorizer already answers; it keeps a backup of `models.yaml` when it binds one. Each
+local server runs in a throwaway uv environment, so Owler's own environment never needs torch or mlx. The model
+folder's Python is executed, so it needs `--trust-remote-code`; read it first. The in-process kinds
+(`transformers_classifier`, `mlx_classifier`) remain available by hand.
 
 ### Using `owler` from any folder
 

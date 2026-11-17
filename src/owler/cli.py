@@ -32,7 +32,7 @@ cache_app = typer.Typer(help="S1 record/replay cache")
 app.add_typer(cache_app, name="cache")
 agent_app = typer.Typer(help="Extraction by a coding agent: engine kind `agent` (decision 74)")
 app.add_typer(agent_app, name="agent")
-categorizer_app = typer.Typer(help="The optional categorizer: status, local setup, stop (decision 82)")
+categorizer_app = typer.Typer(help="The optional categorizer: status, setup for this machine or a remote server, stop (decisions 82, 104)")
 app.add_typer(categorizer_app, name="categorizer")
 connections_app = typer.Typer(help="Database connections for `format: sql` sources (decision 81)")
 app.add_typer(connections_app, name="connections")
@@ -934,17 +934,29 @@ def categorizer_status():
 
 
 @categorizer_app.command("setup")
-def categorizer_setup(model_dir: Path = typer.Option(None, help="Decision-2.0 MLX folder (default: an oMLX copy, "
-                                                                "Owler's data folder, else download)"),
-                      port: int = typer.Option(8000, help="Loopback port for the runner"),
-                      trust_remote_code: bool = typer.Option(False, help="Allow the runner shipped in the model "
+def categorizer_setup(backend: str = typer.Option("auto", help="auto (by OS and hardware), mlx (Apple Silicon) or "
+                                                               "torch (Linux, Windows, Intel macOS: CUDA, ROCm or CPU)"),
+                      url: str = typer.Option(None, help="Bind an existing System One server instead of starting one "
+                                                         "(e.g. http://gpu-box:8000/v1)"),
+                      device: str = typer.Option("auto", help="torch backend: auto, cuda, mps or cpu"),
+                      torch_index: str = typer.Option(None, help="torch backend: a PyTorch wheel index for uv (a CUDA "
+                                                                 "build on Windows, a ROCm build on Linux)"),
+                      api_key_env: str = typer.Option(None, help="With --url: the environment variable holding the "
+                                                                 "server's key"),
+                      model_dir: Path = typer.Option(None, help="Model folder (default: Owler's data folder, an oMLX "
+                                                                "copy for mlx, else download)"),
+                      port: int = typer.Option(8000, help="Loopback port for the server"),
+                      trust_remote_code: bool = typer.Option(False, help="Allow the Python shipped in the model "
                                                                          "folder to execute"),
                       download: bool = typer.Option(True, help="Download the model when no folder is found"),
-                      write_profile: bool = typer.Option(True, help="Bind the runner as categorizer in models.yaml")):
-    """Prepare and start a local categorizer when none is set (Apple Silicon). Optional: Owler runs without one."""
+                      write_profile: bool = typer.Option(True, help="Bind the server as categorizer in models.yaml")):
+    """Prepare a categorizer for this machine when none is set (any OS), or bind one that runs elsewhere.
+    Optional: Owler runs without one. `owler categorizer status` shows what this machine would use."""
     from .categorizer_setup import setup
     try:
-        out = setup(model_dir, port, trust_remote_code, download, write_profile)
+        out = setup(model_dir=model_dir, port=port, trust_remote_code=trust_remote_code, download_ok=download,
+                    write_profile=write_profile, backend=backend, device=device, url=url, torch_index=torch_index,
+                    api_key_env=api_key_env)
     except PermissionError as e:
         fail(str(e), EXIT_DEP)
     except Exception as e:  # noqa: BLE001 - CLI boundary
