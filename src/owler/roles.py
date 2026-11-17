@@ -35,13 +35,40 @@ class CategorizerThresholds(BaseModel):
     triage_min: float | None = None
 
 
+class AgentHarness(BaseModel):
+    """How Owler calls a coding agent headlessly for an `agent` engine (decision 78). Present: `owler ingest` answers
+    the prompts it still needs itself, in parallel batches; absent: the manual path (`owler agent prompts`/`answers`).
+    `name` is a registered harness (`claude-code`, `command`, or one an installed package registers under the entry
+    point group `owler.harnesses`), never an import path. `command` runs `cmd`, a template with {model}, {effort},
+    {system_file}, {schema_file}: the prompt goes on stdin, the answers JSON comes back on stdout."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = "claude-code"
+    model: str | None = None          # model flag for the harness; default: the engine's `model`
+    effort: str | None = None
+    jobs: int = 8                     # batches answered at once
+    batch: int = 15                   # prompts per call
+    timeout: float = 900              # seconds per call
+    retries: int = 1
+    cmd: str | None = None            # `command` only
+    bare: bool = False                # `claude-code` only: --bare (needs ANTHROPIC_API_KEY)
+
+    @model_validator(mode="after")
+    def _check(self):
+        if self.name == "command" and not self.cmd:
+            raise ValueError("harness 'command' needs 'cmd'")
+        if self.jobs < 1 or self.batch < 1:
+            raise ValueError("harness jobs and batch must be >= 1")
+        return self
+
+
 class EngineSpec(BaseModel):
     """One engine. Nothing machine-specific is built in: URLs, model names, paths and key names all come from here.
 
     `path` accepts `~` and `${VAR}`. `api_key_env` names the environment variable holding this engine's key
     (default OWLER_LLM_KEY); keys are sent only to loopback URLs unless OWLER_ALLOW_REMOTE=1.
-    `agent` (decision 74): no server; a coding agent answers the prompts `owler agent prompts` writes, and
-    `owler agent answers` loads them into the cache under `model`, the name that tags them (e.g. claude-haiku-5-5).
+    `agent` (decision 74): no server; a coding agent answers the S1 prompts and its answers are cached under `model`,
+    the name that tags them (e.g. claude-haiku-5-5). With `harness`, `owler ingest` calls the agent itself (decision
+    78); without it, `owler agent prompts` writes the prompts and `owler agent answers` loads the answers.
     `model` on a categorizer is its identity: the cache key and, for `http_systemone`, the name the server must report.
     """
     model_config = ConfigDict(extra="forbid")
@@ -58,6 +85,7 @@ class EngineSpec(BaseModel):
                                               # {enable_thinking: true}. With oMLX, thinking needs json_mode: free
                                               # (schema-constrained decoding suppresses it; decision 54)
     thresholds: CategorizerThresholds | None = None
+    harness: AgentHarness | None = None        # agent: call the coding agent headlessly during ingest (decision 78)
 
     @model_validator(mode="after")
     def _needs(self):
@@ -73,6 +101,8 @@ class EngineSpec(BaseModel):
             raise ValueError(f"thresholds only apply to categorizer engines, not {self.kind!r}")
         if self.chat_template_kwargs is not None and self.kind != "openai_chat":
             raise ValueError(f"chat_template_kwargs only applies to openai_chat engines, not {self.kind!r}")
+        if self.harness is not None and self.kind != "agent":
+            raise ValueError(f"harness only applies to agent engines, not {self.kind!r}")
         if self.api_key_env is not None and self.kind not in HTTP_KINDS:
             raise ValueError(f"api_key_env only applies to network engines, not {self.kind!r}")
         return self

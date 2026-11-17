@@ -69,6 +69,13 @@ class Gate:
                 g.add((s, O[pred], ent_iri(r["object"])))
             else:
                 g.add((s, O[pred], Literal(r["object"])))
+        if obj_id and self.schema.predicates[pred].one_subject():   # other subjects of this object (decision 83)
+            for r in self.conn.execute(
+                "SELECT a.subject, e.class FROM assertion a JOIN entity e ON e.id=a.subject WHERE a.object=? "
+                "AND a.object_is_entity AND a.predicate=? AND a.status='accepted' AND a.retracted_at IS NULL",
+                (obj_id, pred)).fetchall():
+                g.add((ent_iri(r["subject"]), RDF.type, O[r["class"]]))
+                g.add((ent_iri(r["subject"]), O[pred], ent_iri(obj_id)))
         self.shacl_calls += 1
         conforms, _, text = validate(g, shacl_graph=self.shapes, inference="none", advanced=False)
         if conforms:

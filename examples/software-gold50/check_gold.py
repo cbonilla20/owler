@@ -141,9 +141,9 @@ def _no_model(*a, **k):
 
 
 def ingest_all(eng: Engine) -> list[dict]:
-    steps = [("github_issues", DATA / "issues.json"), ("git_log", DATA / "git_log.txt")] + \
-            [("adr", p) for p in sorted((DATA / "adr").glob("*.md"))]
-    return [{"file": f.name, **eng.ingest_file(f, kind)} for kind, f in steps]
+    """Every reference input, the team database included (decisions 80, 81), as `demo` and `smoke` ingest them."""
+    from owler import reference
+    return reference.ingest(eng, DATA.parent)
 
 
 def accepted_facts(eng: Engine) -> set[str]:

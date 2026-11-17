@@ -32,8 +32,17 @@ classes:
     description: An architecture decision record, identified like ADR-7.
     key_pattern: 'ADR-\d+'
     required: [title, status]
+  Team:
+    description: A team that people belong to and that owns components, identified like team/data.
+    key_pattern: 'team/[a-z0-9-]+'
+    key_case: lower
+    required: [name]
   Component:
     description: A named part of the software system, for example the Storage layer or the MCP server.
+  Alternative:
+    description: An option that a decision considered and did not choose, such as a technology (LanceDB) or an approach (mocking a service).
+    merge:
+      embedding: false
 predicates:
   title:
     same_as: dcterms:title
@@ -89,10 +98,34 @@ predicates:
     support_min: 0.35   # the subject is the ADR itself, rarely named in the passage: true facts score 0.32-0.48 (decision 73)
   dependsOn:
     same_as: dcterms:requires
-    description: The first component needs the second component to work.
+    description: The first component needs the second component to work (it depends on, relies on, calls, waits for, reads from or runs on it).
     verb: '{s} depends on {o}'
     domain: Component
     range: Component
+    s1: true
+  name:
+    same_as: schema:name
+    description: Full name of a person or name of a team.
+    domain: [Person, Team]
+    range: string
+  memberOf:
+    description: The team a person belongs to.
+    domain: Person
+    range: Team
+  ledBy:
+    description: The person who leads a team.
+    domain: Team
+    range: Person
+  ownedBy:
+    description: The team that owns a component.
+    domain: Component
+    range: Team
+  rejectsAlternative:
+    description: The decision considered the option and did not choose it ('We did not choose LanceDB', 'We considered X. We did not adopt it').
+      The rejection is itself the fact, so its modality is factual. Name the option as the text names it.
+    verb: '{s} considered {o} and did not choose it'
+    domain: Decision
+    range: Alternative
     s1: true
 sources:
   github_issues:
@@ -104,5 +137,35 @@ sources:
   adr:
     format: markdown
     mapper: adr
-    s1: [supersedes, affects, dependsOn]   # what ADR prose states; keeps the extractor's prompt small
+    s1: [[supersedes, affects, dependsOn], [rejectsAlternative]]   # two prompts: a rejection is factual only in its own pass (decision 97)
     doc_entity: adr_entity
+  # Tables from the team database (data/team.sql): `owler ingest-db <connection>` runs each query read-only and the
+  # `map:` turns every row into facts, no Python (decisions 80, 81).
+  teams:
+    format: sql
+    query: SELECT team_id, name, lead FROM teams
+    map:
+      - class: Team
+        key: "team/{team_id}"
+        facts:
+          name: "{name}"
+          ledBy: {class: Person, key: "@{lead}"}
+  people:
+    format: sql
+    query: SELECT handle, full_name, team_id, joined FROM people
+    map:
+      - class: Person
+        key: "@{handle}"
+        valid_from: "{joined}"
+        facts:
+          name: "{full_name}"
+          memberOf: {class: Team, key: "team/{team_id}"}
+  ownership:
+    format: sql
+    query: SELECT component, team_id, since FROM ownership
+    map:
+      - class: Component
+        label: "{component}"
+        valid_from: "{since}"
+        facts:
+          ownedBy: {class: Team, key: "team/{team_id}"}

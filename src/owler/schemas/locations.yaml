@@ -1,0 +1,40 @@
+# Owler locations schema (decision 92): where an entity can be looked up, as text values `owler locate` checks.
+# A domain uses it with `extends: [locations]` after core (the predicates describe Component and Concept; a domain
+# can redefine one to widen its domain). Locations are internal by default: an audience view (decision 86) never
+# shows them unless the domain marks them otherwise.
+#   locatedInTable:         CONNECTION:table or CONNECTION:schema.table   (checked: the table answers a query)
+#   locatedInRepo:          REPO:path/in/repo                             (checked: the path exists at HEAD)
+#   locatedInPipeline, locatedInObjectStore, locatedInSemanticModel: free text, listed but not checked
+version: "locations-1"
+classes: {}
+predicates:
+  locatedInTable:
+    description: A database table that holds the entity's data, written as connection:table.
+    reason: Answers "which table holds X?" with a name that is checked against the database.
+    domain: [Component, Concept]
+    range: string
+    visibility: internal
+  locatedInRepo:
+    description: A file or folder of a repository that implements or defines the entity, written as repo:path.
+    reason: Points from a concept to the code, checked against the repository.
+    domain: [Component, Concept]
+    range: string
+    visibility: internal
+  locatedInPipeline:
+    description: A data pipeline or job that produces or moves the entity's data.
+    reason: Lineage questions start from the job that writes the data.
+    domain: [Component, Concept]
+    range: string
+    visibility: internal
+  locatedInObjectStore:
+    description: An object-store path (bucket and prefix) where the entity's files live.
+    reason: Raw files are often the only copy of some data.
+    domain: [Component, Concept]
+    range: string
+    visibility: internal
+  locatedInSemanticModel:
+    description: A model of a semantic layer (a dataset, view or metric definition) that exposes the entity.
+    reason: Metrics stay in the semantic layer; Owler links to them instead of copying figures.
+    domain: [Component, Concept]
+    range: string
+    visibility: internal

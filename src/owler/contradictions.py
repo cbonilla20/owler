@@ -10,6 +10,7 @@ Three kinds, each with the quotes on both sides:
   subject and predicate is shown as `newer`; the verdict is `changed` when they state something else for it, `not
   restated` when they say nothing (the fact may still hold: a reviewer confirms or retracts it).
 - `one_value_conflict`: a one-value (functional) predicate with two live values.
+- `one_subject_conflict`: a predicate with `cardinality.subjects: one` whose object has two live subjects.
 
 Documents are known through each source kind's `doc_entity` mapper, recorded at ingest (`source.doc_entity`): this
 module never runs domain code. Nothing is changed: a reviewer decides.
@@ -138,8 +139,8 @@ def find(eng: Store, limit: int = 200) -> dict:
                     "replaced_by": sorted(_name(eng, x) for x in newer_docs), "newer": newer,
                     "verdict": "changed" if newer else "not restated"})
 
-    # 3. one_value_conflict: two live values of a functional predicate
-    funcs = [p for p, d in eng.schema.predicates.items() if d.functional]
+    # 3. one_value_conflict: two live values of a one-value predicate (functional or cardinality, decision 83)
+    funcs = [p for p, d in eng.schema.predicates.items() if d.one_object()]
     if funcs:
         ph = ",".join("?" * len(funcs))
         for g in eng.conn.execute(
@@ -150,6 +151,18 @@ def find(eng: Store, limit: int = 200) -> dict:
                 f"SELECT * FROM assertion a WHERE subject=? AND predicate=? AND {LIVE} ORDER BY id",
                 (g["subject"], g["predicate"])).fetchall()]
             out.append({"kind": "one_value_conflict", "subject": _name(eng, g["subject"]),
+                        "predicate": g["predicate"], "values": vals})
+    invs = [p for p, d in eng.schema.predicates.items() if d.one_subject()]
+    if invs:
+        ph = ",".join("?" * len(invs))
+        for g in eng.conn.execute(
+                f"SELECT object, predicate FROM assertion a WHERE a.namespace=? AND a.object_is_entity AND predicate IN "
+                f"({ph}) AND {LIVE} GROUP BY object, predicate HAVING count(DISTINCT subject) > 1",
+                (eng.cfg.namespace, *invs)).fetchall():
+            vals = [{**_fact(eng, a), "evidence": _clean(_evidence(eng, a["id"], docs))} for a in eng.conn.execute(
+                f"SELECT * FROM assertion a WHERE object=? AND predicate=? AND {LIVE} ORDER BY id",
+                (g["object"], g["predicate"])).fetchall()]
+            out.append({"kind": "one_subject_conflict", "object": _name(eng, g["object"]),
                         "predicate": g["predicate"], "values": vals})
 
     by_kind: dict[str, int] = {}

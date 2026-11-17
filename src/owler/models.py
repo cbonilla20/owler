@@ -32,6 +32,7 @@ class Candidate:
     note: str | None = None
     modality: str = "factual"   # factual | hypothetical | counterfactual | negated (set by the extractor)
     gap: dict | None = None     # discovery mode: {relation, subject_kind, object_kind} when nothing in the schema fits
+    alias: dict | None = None   # glossary (decision 90): {raw, lang, code} stored as a name of the subject when accepted
 
 
 @dataclass

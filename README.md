@@ -6,41 +6,69 @@ An ontology engine and harness that pairs a coding agent with a deterministic en
 
 It is built from four layers: the **harness** (CLI, MCP, review loop, `doctor`, models profiles), the **engine** (S0 mappers, S1 extraction, filter chain, gate, DuckDB store), a **domain** (`schema.yaml` + `mappers.py`), and **test assets** (`examples/software-gold50`, the golden dataset used to measure all of it).
 
-```
-S0 mappers (deterministic) ─┐
-S1 LLM extraction (oMLX) ───┼─► alignment ─► S2 gate (structural + SHACL on the delta) ─► DuckDB file  ─► Parquet snapshots
-S1 categorizer (Decision-2.0)┘                                                              ├─ CLI / MCP (read-only)
-                                                                                            └─ rdflib SPARQL view
-```
+![Owler architecture: sources, S0 rules and table maps, the S1 extractor, pre-checks, entity matching, the S2 gate, the optional support check, the fact store and the query tools; refused candidates go to the proposals queue](docs/explainer/diagrams/architecture.svg)
+
+A fact enters only through the main row; anything refused waits in the proposals queue with its reason. The full technical explainer (an interactive page with every diagram) is `docs/explainer/owler.html`.
 
 Decisions: `docs/decisions.md`. Open items: `docs/open-questions.md`. Runtime and benchmarks (server, models, memory): `docs/environment/`. Next steps and scenarios: `docs/roadmap.md`. Doc index: `docs/README.md`. Council adjudication: `docs/adjudication.md`.
 
-## Setup
+## Install
 
-Owler's code names no server, model or path. All of that lives in a **models profile** (decision 52).
+**Requirements:** Python 3.12+ and [uv](https://docs.astral.sh/uv/). Tested on an Apple M4 Max (macOS); CI runs
+the offline tests on Linux.
+
+The repository is private for now: you need read access to `cbonilla20/owler` (ask the owner), or the wheel file
+the owner sends you.
 
 ```bash
-uv sync                      # core only: no torch, no mlx
-cp profiles/m4-omlx.yaml ~/.config/owler/models.yaml      # or profiles/openai-compatible.yaml, filled in
-uv run owler doctor          # shows what each role resolves to and probes every server
-uv tool install --editable . # optional: a global `owler` command that works from any folder
+uv tool install git+ssh://git@github.com/cbonilla20/owler.git@v0.6.0   # or: uv tool install owler-0.6.0-py3-none-any.whl
+owler --version
+owler smoke                           # offline, no model: the bundled golden domain, recorded answers, all checks
+owler demo --offline                  # builds ./.owler/demo from the bundled example and shows what it knows
+```
+
+`smoke` and `demo --offline` need nothing else. To extract facts from **your own** documents, Owler needs a model
+for the S1 extractor role, chosen in a **models profile** (decision 52). Pick one:
+
+| Profile (`owler profile install NAME`) | You also need | Notes |
+|---|---|---|
+| `claude-agent` (simplest) | [Claude Code](https://claude.com/claude-code) logged in (`claude` on your `PATH`) | `owler ingest` calls `claude -p` on Haiku, one call per batch of 15 prompts (decision 78). About $0.03 for the 20 golden ADRs. **Your documents go to Anthropic**: decide that per project. No categorizer |
+| `openai-compatible` | Any OpenAI-compatible server (Ollama, LM Studio, vLLM, llama.cpp, a hosted API); edit the copied file | Fill in the URL, model names and `api_key_env` |
+| `m4-omlx` | Apple Silicon, local model servers | The profile Owler is tested with: Haiku extracts, local models embed, the optional categorizer checks |
+
+```bash
+owler profile list                    # what ships, and where `install` writes (~/.config/owler/models.yaml)
+owler profile install claude-agent
+owler doctor                          # what each role resolves to; probes every server
+```
+
+From a checkout (development):
+
+```bash
+uv sync                               # core only: no torch, no mlx
+uv run owler profile install m4-omlx  # or edit profiles/*.yaml and point OWLER_MODELS at it
+uv run owler doctor
+git config core.hooksPath scripts/hooks   # ruff + offline tests before each commit
 ```
 
 Without a profile, Owler runs offline: hashing embeddings, no categorizer, and S1 only from recorded answers
 (`demo --offline`, `smoke` and the tests still run).
 
-| Profile | For |
-|---|---|
-| `profiles/m4-omlx.yaml` | This machine: oMLX on `:8999` (Nemotron, Qwen, embeddinggemma-2) and the 4-bit MLX categorizer on `:8000`, started with `scripts/serve-categorizer-mlx.sh ~/.omlx/models/moritalous/Decision-2.0-Sol-2B-MLX-4bit` |
-| `profiles/openai-compatible.yaml` | Template for any OpenAI-compatible server (vLLM, llama.cpp, Ollama, LM Studio, a hosted API) and any System One categorizer server |
-| `examples/software-gold50/recorded-with.yaml` | The models that recorded the golden set's replay cache; replay loads it, so tests pass on any machine |
+### The categorizer is optional
 
-If the generator and the categorizer do not fit in memory together, `scripts/phased-ingest.sh` runs them one after
-the other through the cache (decision 53).
+A second, small model (Decision-2.0, a System One classifier) can check each extracted fact against its text and
+triage issues. Without it, facts are still checked by quote, modality and the gate; `eval` lists its metrics as not
+measurable. To use it (decision 82):
 
-The categorizer is reached over HTTP by default (`http_systemone`). To load it inside the Owler process instead, use
-kind `mlx_classifier` (`uv sync --extra mlx`, Apple Silicon) or `transformers_classifier` (`uv sync --extra torch`,
-cpu/cuda/mps).
+```bash
+owler categorizer status                       # what the profile binds and whether it answers
+owler categorizer setup --trust-remote-code    # Apple Silicon: finds or downloads the 4-bit MLX model (~1 GB),
+                                               # starts its runner on :8000 and binds it in models.yaml (backup kept)
+owler categorizer stop
+```
+
+`setup` does nothing when a categorizer already answers. The runner is Python shipped in the model folder, so it
+needs `--trust-remote-code`; read it first. Elsewhere use kind `transformers_classifier` (`owler[torch]`).
 
 ### Using `owler` from any folder
 
@@ -49,7 +77,7 @@ The CLI does not depend on this checkout or on the folder you run it in (decisio
 | Setting | Comes from (first match wins) |
 |---|---|
 | Store (`--home`) | `--home`, `OWLER_HOME` in the environment or in `./.env` of the folder you are in, else `./.owler` |
-| Domain (`--domain`) | `--domain`, the domain saved by `owler init` (absolute path), `OWLER_DOMAIN` (environment or `./.env`), else this checkout's `examples/software-gold50` |
+| Domain (`--domain`) | `--domain`, the domain saved by `owler init` (absolute path), `OWLER_DOMAIN` (environment or `./.env`), else the bundled `examples/software-gold50` |
 | Model keys | the environment, `./.env`, `~/.config/owler/.env`, this checkout's `.env`; each engine names its variable (`api_key_env`, default `OWLER_LLM_KEY`) |
 | Models profile | `OWLER_MODELS`, `~/.config/owler/models.yaml`, this checkout's untracked `models.yaml` (never the current folder); none = offline mode |
 
@@ -63,6 +91,8 @@ owler report --source ARCHITECTURE        # the same report later, for the whole
 ```
 
 ### New material: discover, review, then extract strictly
+
+![Onboarding: a discovery run proposes schema additions, a person edits schema.yaml, strict runs follow](docs/explainer/diagrams/onboarding.svg)
 
 1. `owler ingest docs --kind doc --discover --report report.md` on a scratch store. The extractor may answer
    `other` (with a relation) or class `Other` (with a kind) when nothing in the schema fits. Those candidates are
@@ -101,6 +131,69 @@ sources:
 Define `mentions` (domain `Release`, range your keyed classes, e.g. `[Issue, Decision]`) to link changelog entries
 to the issues and decisions they cite.
 
+### Tables and databases: rows to facts, no Python
+
+A tabular source (`format: csv`, `json` or `sql`) is read one row per chunk, and a `map:` says which entities a row
+describes (decision 80). Each fact quotes its `"column": value` pair, so it re-verifies like a quote from prose.
+For databases, the query lives in `schema.yaml` and the connection in a **connections profile**, like the models
+profile (decision 81):
+
+![Tables and databases: connections.yaml and a format: sql source feed ingest-db, which stores a row snapshot; the map turns each row into facts that join the prose](docs/explainer/diagrams/tables.svg)
+
+```yaml
+sources:
+  ownership:
+    format: sql                       # or csv / json for files, with `owler ingest FILE --kind ownership`
+    query: SELECT component, team_id, since FROM ownership
+    map:
+      - class: Component
+        label: "{component}"          # key: for classes with a key_pattern, label: for named ones
+        valid_from: "{since}"
+        facts:
+          ownedBy: {class: Team, key: "team/{team_id}"}   # a link; "{column}" alone is a literal
+```
+
+```bash
+owler connections init                # ~/.config/owler/connections.yaml: sqlite, duckdb, postgres, mysql
+owler connections list --check        # probes each one (DSNs come from env vars, never from the file)
+owler ingest-db team_db               # every `format: sql` source, read-only; or a .sqlite/.duckdb path
+```
+
+Every ingest stores the rows it read as a snapshot, so evidence points at what was read, not at a database that
+changed since; the same rows give `unchanged`, new rows a new source. Postgres and MySQL go through DuckDB's
+extensions (downloaded on first use); SQLite and DuckDB files need nothing. The golden domain has a team database
+(`data/team.sql`) that `demo` and `smoke` load: its rows join the ADR prose ("which team owns what ADR-10 changes?").
+
+### Operating models, glossaries, code and curated entries
+
+Shipped schema packs add what a team's operating model needs; a domain lists them in `extends:` (decisions 84-92):
+
+| Pack / flag | What it adds |
+|---|---|
+| `operations` | `Process`, `Step`, `Role`, `Rule`, `Capability`, `System` and verbs such as `performs`, `governs`, `runsIn`; `steps: true` on a markdown source reads numbered lists under "## Process: <name>" as ordered steps |
+| `glossary` | `definition`, `alsoKnownAs`; `glossary: true` on a markdown source reads terms, definitions and other names (language, code identifiers); `glossary: true` on a class makes `check-graph` list entities without an entry |
+| `locations` | `locatedInTable` (`connection:table`), `locatedInRepo` (`repo:path`), pipelines, object stores, semantic models; `owler locate` checks them |
+| `authored: true` | a source of reviewed entries (`format: yaml` works too): its facts win over extraction on one-value predicates; conflicts go to review |
+| `format: code` | `owler ingest-git REPO --files 'src/**/*.py' --kind K --commit TAG`: facts cite `path:lines @ commit` |
+| verb metadata | `inverse`, `cardinality: {objects, subjects}` and `reason` on any predicate; `owler schema` prints them |
+| `sections: true` | on a markdown source: the extractor and the support check see the headings a chunk sits under, so a stage written up in its own section can be tied to its process (`stageOf`) |
+| redefining a pack's verb | a domain's own `performs` adds its domain and range to the pack's instead of hiding them; `replace: true` keeps only the domain's |
+| `Thing` | as a domain or range: any class (the pack's `governs` uses it, so a rule can govern a domain's own business objects) |
+
+`examples/operations-mini` is a small reference domain for the first pack (no model needed).
+
+```bash
+owler path "#33" "@heidi"                         # the shortest chain of facts between two entities, with quotes
+owler entity ADR-3 --predicate supersedes --depth 3   # a filtered neighbourhood
+owler drift                                       # facts whose quote is gone from the file/table/repo; new items
+owler consolidate --apply                         # one name filed under two classes by S1: merged when every fact fits
+owler pack --max-tokens 30000 --out pack/         # a context pack (markdown + JSON-LD) for an agent to load
+owler mcp --visibility customer --profile support # serve only what that audience may see (schema `visibility`)
+owler map draft --from model.ossie.yaml           # a map: draft from an Apache Ossie model (or --from-db CONNECTION)
+owler questions run --cmd 'claude -p --output-format json {prompt}' --out answers.json   # live agent: costs tokens
+owler questions score answers.json                # correctness, forbidden names, verified citations, tokens
+```
+
 ## Test it
 
 ```bash
@@ -115,6 +208,7 @@ uv run owler --json smoke          # hermetic end-to-end with thresholds (exit 2
 # then explore the store the demo built
 H=.owler/demo
 uv run owler --home $H entity ADR-7              # cited assertions
+uv run owler --home $H entity team/data          # a team from the team database, its lead and components
 uv run owler --home $H search "which storage did we choose"
 uv run owler --home $H sparql 'SELECT ?k WHERE { ?d a o:Decision ; o:status "accepted" ; o:key ?k }'
 uv run owler --home $H sql "select predicate, origin, count(*) from assertion group by all"
@@ -145,35 +239,33 @@ A domain is a directory: `schema.yaml` (classes, predicates, source kinds), `map
 `def f(rec: Record) -> list[Candidate]`), optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. `owler inspect <dir>`
 profiles data for an agent drafting these. Mapper code is executed without a sandbox: review it.
 
-## Measured on software-gold50 (recorded 2026-11-14)
+## Measured on software-gold50 (recorded 2026-11-16, re-recorded after decisions 96 and 97)
 
-S1 by Claude Code subagents on Haiku (engine kind `agent`, decision 75) + Decision-2.0-Sol-2B-MLX-4bit (categorizer,
-decision 51), hashing embeddings. The offline replay (`s1_cache.jsonl`) reproduces the same numbers. In brackets: the
-previous recording, Nemotron-3.5-Bolt-E4B, on the same gold.
+S1 by Haiku through the headless harness (decision 78), the 4-bit Decision-2.0 categorizer, hashing embeddings.
+The offline replay (`s1_cache.jsonl`) reproduces the same numbers.
 
 | Metric | Value | Note |
 |---|---|---|
-| Provenance completeness | 1.00 | every accepted assertion re-verifies against its source |
-| S0 recall | 1.00 | 324 gold facts; 0/9 S0 negatives emitted |
-| S1 precision / recall | 1.00 / 0.825 (0.949 / 0.889) | 52 of 63 gold facts, no false one; `supersedes` 4/5, `affects` 25/31 (28/31), `dependsOn` 23/27. Haiku leaves out implicit facts ("Instead of the nightly job from ADR-19") that Nemotron stated |
+| Provenance completeness | 1.00 | every accepted assertion re-verifies against its source, table rows included |
+| S0 recall | 1.00 | 367 gold facts: 322 from files, 45 from the team database; 0/9 S0 negatives emitted |
+| S1 precision / recall | 1.00 / 0.901 | 64 of 71 gold facts (7 of 8 rejected alternatives, decision 97), no false one. Haiku leaves out some implicit facts ("Instead of the nightly job from ADR-19") |
 | S1 negatives accepted | 0 / 20 | negated, counterfactual, hypothetical and decoy statements |
-| Categorizer AUC (supported vs not) | not measurable (0.897) | no wrong S1 candidate reached the support check (53 vs 0) |
-| Triage accuracy / coverage | 0.946 / 0.685 | 37 of 54 issues answered (`triage_min` 0.65 for the 4-bit model, decision 73); the rest go to review as low confidence |
-| Competency questions | 20 / 25 (22 / 25) | failed: cq14, cq15 (the implicit ADR-25 -> ADR-19 supersession), cq20, cq24 (`dependsOn` stated as "waits for", "relies on"), cq25 (two issues triaged wrongly with confidence) |
+| Categorizer AUC | 0.969 | 64 true vs 2 wrong S1 candidates reached the support check; both wrong ones were refused |
+| Triage accuracy / coverage | 0.946 / 0.685 | 37 of 54 issues answered; the rest go to review as low confidence |
+| Competency questions | 26 / 30 | 3 of the 4 table questions pass; failed: cq14, cq15 (the implicit ADR-25 -> ADR-19 supersession), cq25 (two issues triaged wrongly with confidence), cq28 (ADR-8 -> MCP server not extracted this run) |
 
-On real prose the gap reverses: first real-data trial precision 0.97 (Haiku) vs 0.28 (Nemotron) on the same prompts
-(decision 74). Categorizer memory (Owler process peak): 6.5 GB with 4-bit MLX, 13.3 GB with float32; demo 16 s vs 38 s with S1 replayed.
-One annotator, one run per model. Floors in `gold.yaml` are regression guards, not quality claims.
+On real prose: first real-data trial precision 0.97 (Haiku) vs 0.28 (Nemotron) on the same prompts (decision 74).
+One annotator, one run per recording. Floors in `gold.yaml` are regression guards, not quality claims.
 
 ## Known limitations
 - Input limits (`config.json` or `owler init` flags): `s1_max_chars` (3500) per S1 call, `s1_overflow` = `window`
   (default: long chunks go in overlapping windows, nothing dropped) or `truncate`; `triage_max_chars` (2000, head only).
   Every cut is counted in the ingest stats (`s1_truncated_*`, `s1_windows_extra`, `triage_truncated*`) and warned on stderr.
-- S1 recall is low with a 2B generator; the gate protects precision, not recall.
+- The gate protects precision, not recall: a fact the extractor leaves out is simply missing.
 - The quote chosen by S1 can be a nearby sentence that does not itself state the fact; the categorizer checks the
   fact against the whole chunk plus document title. Evidence-sentence selection is not verified.
 - Categorizer probabilities are uncalibrated (ranking only); thresholds are set per model in the profile.
-- Hash embedder is a test fallback only; real runs use `embeddinggemma-2`.
+- Hash embedder is a test fallback only; real runs should use an embeddings engine.
 - DuckDB is single-writer: while `owler mcp` is running, ingestion is refused with a clear message (stop the server first).
 - Entity/text search is brute force (cosine over all entity embeddings, keyword match over chunks): fine for thousands of rows, not millions. DuckDB `vss` (HNSW) and `fts` (BM25) are the upgrade path; both are extensions that download once.
 - No audio/image ingestion, no distributed mode, no reasoning beyond SHACL/SPARQL.
@@ -188,15 +280,16 @@ Tasks ask for a role; the profile says which engine serves it. Roles: `s1_extrac
 resolves to and warns if an endpoint is not on this machine. A replay of recorded answers only works for the models
 that were recorded (decision 25), which is why replay loads `recorded-with.yaml`.
 
-The shipped M4 profile extracts and discovers with the Haiku agent (decision 75); Nemotron (thinking off), Qwen,
-Spark-X2.6-4B and Nemotron with thinking stay as local engines in it. Decision 61 has the comparison: the golden set alone does
-not predict yield on long real documents, and Qwen's answers vary from run to run on oMLX, so repeat a live
-comparison before trusting it.
+Decisions 61 and 75 compare the models tried; the golden set alone does not predict yield on long real documents.
 
 ### A coding agent as the extractor (no model server, decision 74)
 
-An engine of kind `agent` (`profiles/claude-agent.yaml`: Claude Code subagents on Haiku for both extraction roles, hash
-embeddings, no categorizer) has no server. Owler writes the prompts, the agent answers, Owler checks:
+An engine of kind `agent` (`profiles/claude-agent.yaml`: Haiku for both extraction roles, hash embeddings, no
+categorizer) has no server. With `harness: {name: claude-code}` (the shipped profiles), `owler ingest` asks `claude -p`
+itself, one call per batch, and reports tokens and cost (decision 78). Without a harness, the manual path:
+
+![Agent harness: owler ingest batches the missing prompts, calls claude -p per batch in parallel, validates every answer, caches it and replays it through the unchanged pipeline](docs/explainer/diagrams/agent-harness.svg)
+
 
 ```bash
 uv run owler agent prompts DOCS --kind doc --glob '**/*.md' [--discover] --out batches/   # reads the store only
@@ -210,6 +303,8 @@ stops with `AgentAnswerMissing`. Your documents go to the agent's provider. Meas
 real-data trial precision 0.97 (29/30) against Nemotron's 0.28; golden set precision 1.00, recall 0.81.
 
 ## Reviewing proposals
+
+![Life of one candidate: schema, modality, self loop and quote checks, entity matching, the gate and the support check; a failed check sends it to review with a reason](docs/explainer/diagrams/lifecycle.svg)
 
 ```
 uv run owler review list                      # pending items (quarantined facts, merges, schema suggestions)

@@ -10,7 +10,7 @@
 :root {
   --ink: #0F172A; --paper: #F8FAFC; --card: #FFFFFF; --muted: #64748B; --line: #E2E8F0; --soft: #F1F5F9;
   --cyan: #06B6D4; --cyan-ink: #0E7490; --amber: #F59E0B;
-  --o-s0: #6366F1; --o-s1: #0891B2; --o-review: #D97706;          /* origin series (validated, light) */
+  --o-s0: #6366F1; --o-s1: #0891B2; --o-review: #D97706; --o-authored: #059669;          /* origin series (validated, light) */
   --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b;
   --r: 10px; --shadow: 0 10px 15px -3px rgba(0,0,0,.08), 0 4px 6px -4px rgba(0,0,0,.06);
   --sans: Inter, "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -75,7 +75,7 @@ td.num, th.num { text-align: right; font-family: var(--mono); font-size: 12.5px;
 .quote.bad { border-left-color: var(--critical); }
 .ok { color: #087a08; font-weight: 700; } .nok { color: var(--critical); font-weight: 700; }
 .badge { font: 600 11px var(--mono); padding: 1px 6px; border-radius: 4px; color: #fff; }
-.b-s0 { background: var(--o-s0); } .b-s1 { background: var(--o-s1); } .b-review { background: var(--o-review); }
+.b-s0 { background: var(--o-s0); } .b-s1 { background: var(--o-s1); } .b-review { background: var(--o-review); } .b-authored { background: var(--o-authored); }
 .b-other { background: var(--muted); }
 .muted { color: var(--muted); } .small { font-size: 12px; }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
@@ -162,9 +162,9 @@ const CLS_COLOR = {};
 D.classes.filter(c => c.entities).forEach((c, i) => CLS_COLOR[c.name] = i < SLOTS.length ? SLOTS[i] : OTHER);
 D.classes.filter(c => !c.entities).forEach(c => CLS_COLOR[c.name] = OTHER);
 const ccol = c => CLS_COLOR[c] || OTHER;
-const ORIGINS = ["s0", "s1", "review"];
-const OCOL = {s0: "#6366F1", s1: "#0891B2", review: "#D97706"};
-const ONAME = {s0: "S0 mapper", s1: "S1 model", review: "review"};
+const ORIGINS = ["authored", "s0", "s1", "review"];
+const OCOL = {authored: "#059669", s0: "#6366F1", s1: "#0891B2", review: "#D97706"};
+const ONAME = {authored: "authored", s0: "S0 mapper", s1: "S1 model", review: "review"};
 const ename = id => { const e = E.get(id); return e ? (e.key || e.label) : id; };
 const elink = id => { const e = E.get(id);
   return e ? `<a data-ent="${esc(id)}"><span class="dot" style="background:${ccol(e.cls)}"></span> ${esc(e.key || e.label)}</a>`
@@ -566,9 +566,9 @@ function renderSchema() {
     <h2>Predicates</h2>
     <div class="card scroll"><table><tr><th>Predicate</th><th>Domain → range</th><th>Flags</th><th class="num">Live</th><th>by origin</th><th class="num">Refused</th><th></th><th>Description</th></tr>
       ${D.predicates.slice().sort((a, b) => b.live - a.live).map(p => `<tr><td class="mono">${esc(p.name)}</td><td class="small">${p.domain.map(esc).join(" | ")} → ${p.range.map(esc).join(" | ")}${p.enum ? `<div class="muted">{${p.enum.map(esc).join(", ")}}</div>` : ""}</td>
-        <td class="small">${[p.s1 ? "S1" : "", p.functional ? "one value" : "", p.same_as ? esc(p.same_as) : ""].filter(Boolean).join(" · ")}</td>
+        <td class="small">${[p.s1 ? "S1" : "", (p.functional || (p.cardinality && p.cardinality.objects === "one")) ? "one value" : "", (p.cardinality && p.cardinality.subjects === "one") ? "one subject" : "", p.inverse ? `inverse ${esc(p.inverse)}` : "", p.same_as ? esc(p.same_as) : ""].filter(Boolean).join(" · ")}</td>
         <td class="num">${p.live}</td><td class="small">${ORIGINS.filter(o => p.by_origin[o]).map(o => `${obadge(o)} ${p.by_origin[o]}`).join(" ")}</td><td class="num">${p.refused}</td>
-        <td>${bar(p.live, "#0891B2")}<br>${bar(p.refused, "#D97706")}</td><td class="small muted">${esc(p.description)}</td></tr>`).join("")}</table>
+        <td>${bar(p.live, "#0891B2")}<br>${bar(p.refused, "#D97706")}</td><td class="small muted">${esc(p.description)}${p.reason ? `<div><i>Why:</i> ${esc(p.reason)}</div>` : ""}</td></tr>`).join("")}</table>
       <div class="legend" style="margin-top:8px"><span><i class="sw" style="background:#0891B2"></i>live facts</span><span><i class="sw" style="background:#D97706"></i>refused candidates</span></div></div>
     <div class="grid two" style="margin-top:14px">
     <div class="card scroll"><h3 style="margin-top:0">Classes</h3><table><tr><th>Class</th><th class="num">Entities</th><th>Key</th><th>Required</th></tr>
@@ -665,10 +665,17 @@ function renderChecks() {
   const thHTML = `<table><tr><th>Threshold</th><th>Applies to</th><th>Value</th><th>Source</th></tr>
     ${[...TH.global.map(e => ({...e, scope: "everything"})), ...TH.overrides.map(e => ({...e, scope: e.predicate ? "predicate " + e.predicate : "class " + e["class"]}))]
       .map(e => `<tr><td class="mono">${esc(e.name)}</td><td>${esc(e.scope)}</td><td class="mono">${esc(String(e.value))}</td><td class="small muted">${esc(e.source)}</td></tr>`).join("")}</table>`;
+  const DR = D.drift;
+  const driftHTML = !DR ? `<div class="muted">${D.errors && D.errors.drift ? esc(D.errors.drift) : "Not run (built with --no-checks)."}</div>` :
+    `<table><tr><th>Source</th><th>Status</th><th class="num">Facts gone</th><th class="num">New items</th><th>Examples</th></tr>
+    ${DR.results.map(r => `<tr><td class="mono small">${esc(r.uri)}</td><td>${esc(r.status)}${r.detail ? `<div class="small muted">${esc(r.detail)}</div>` : ""}</td>
+      <td class="num">${r.facts_gone ?? ""}</td><td class="num">${r.new_items ?? ""}</td>
+      <td class="small">${(r.facts_gone_list || []).slice(0, 3).map(f => `<div>✗ ${esc(f.subject)} ${esc(f.predicate)} ${esc(String(f.object))}: “${esc(f.quote)}”</div>`).join("")}${(r.new_items_list || []).slice(0, 3).map(t => `<div>+ ${esc(t)}</div>`).join("")}</td></tr>`).join("")}</table>`;
   $("#t-checks").innerHTML = `
     <h2>Full-graph SHACL check</h2><div class="sub">Gate shapes plus required predicates over the whole live graph. Merges, retractions and schema edits can break rules that held at write time.</div><div class="card">${gcHTML}</div>
     <h2>Contradictions and stale documents</h2><div class="sub">Facts another passage denies, facts only a replaced document states, and one-value predicates with two values.</div><div class="card">${conHTML}</div>
     <h2>Competency questions ${cqs ? `<span class="muted small">${cqs.passed}/${cqs.total}</span>` : ""}</h2><div class="sub">The questions this ontology must answer (cqs.yaml), run as SPARQL against the live graph.</div><div class="card">${cqHTML}</div>
+    <h2>Drift against the sources ${D.drift ? `<span class="muted small">${D.drift.drifted} of ${D.drift.sources} sources</span>` : ""}</h2><div class="sub">Each source read again where it came from: facts whose quote is no longer there, and sections, rows or commits not ingested yet. Re-ingest a source to catch up.</div><div class="card">${driftHTML}</div>
     <h2>Thresholds in effect</h2><div class="sub">Each value and where it came from: schema.yaml (per predicate or class) &gt; store config.json &gt; categorizer engine in the models profile &gt; default.</div><div class="card">${thHTML}</div>`;
 }
 

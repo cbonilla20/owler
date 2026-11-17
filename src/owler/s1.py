@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .llm import LLM, BadModelOutput
 from .models import Candidate, Ref
-from .schema import Schema
+from .schema import ANY, Schema
 
 SYSTEM = (
     "You extract facts from a document chunk into JSON. Use ONLY the allowed classes and predicates. "
@@ -45,6 +45,8 @@ def schema_card(schema: Schema, preds: list[str] | None = None) -> str:
         d = schema.classes[c]
         kp = f" (id pattern {d.key_pattern})" if d.key_pattern else ""
         lines.append(f"- {c}{kp}: {d.description}")
+    if any(ANY in schema.predicates[p].domains() + schema.predicates[p].ranges() for p in plist if schema.predicates[p].s1):
+        lines.append(f"- {ANY}: any of the classes above")
     lines.append("Predicates:")
     for p in plist:
         d = schema.predicates[p]
@@ -61,7 +63,9 @@ def output_schema(schema: Schema, preds_in: list[str] | None = None, discover: b
     item = {
         "type": "object",
         "properties": {
-            "subject_class": {"type": "string", "enum": list(schema.classes) + ([OTHER_C] if discover else [])},
+            # only the classes in scope (decision 80): a class S1 never uses, e.g. one filled from tables, does
+            # not move the cache keys of every prompt
+            "subject_class": {"type": "string", "enum": cls + ([OTHER_C] if discover else [])},
             "subject": {"type": "string"},
             "predicate": {"type": "string", "enum": preds},
             "object_class": {"type": "string", "enum": classes},
@@ -116,7 +120,7 @@ class S1Extractor:
         return self._scopes[key]
 
     def extract(self, text: str, doc_entity: Ref | None, preds: list[str] | None = None,
-                discover: bool = False) -> list[Candidate]:
+                discover: bool = False, context: str = "") -> list[Candidate]:
         """`preds`: the predicates this source may yield (None = every s1 predicate, the original prompt).
         `discover`: allow 'other' / 'Other' answers for facts the schema cannot hold (they always go to review)."""
         card, out_schema = self._prompt(preds, discover)
@@ -133,7 +137,7 @@ class S1Extractor:
             self.windows_extra += len(parts) - 1
         cands, seen = [], set()
         for part in parts:
-            for c in self._extract_one(part, doc_entity, card, out_schema, discover):
+            for c in self._extract_one(part, doc_entity, card, out_schema, discover, context):
                 k = (c.subject.cls, c.subject.key or c.subject.label, c.predicate, str(c.object), c.quote)
                 if k not in seen:       # overlapping windows can return the same fact twice
                     seen.add(k)
@@ -141,8 +145,10 @@ class S1Extractor:
         return cands
 
     def _extract_one(self, text: str, doc_entity: Ref | None, card: str, out_schema: dict,
-                     discover: bool = False) -> list[Candidate]:
+                     discover: bool = False, context: str = "") -> list[Candidate]:
         doc = f"This document is about {doc_entity.cls} {doc_entity.display}.\n" if doc_entity else ""
+        if context:                     # decision 102; without it the prompt is unchanged, so caches stay valid
+            doc += f"Section: {context} (where the text sits in its document; quote only from the text).\n"
         user = f"{card}\n\n{doc}Text:\n{text}"
         try:
             res = self.llm.chat_json(SYSTEM + (DISCOVER if discover else ""), user, out_schema, name="facts")

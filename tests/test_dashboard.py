@@ -49,7 +49,7 @@ def test_dashboard_is_read_only_and_every_fact_links_to_a_verified_quote(home, t
         assert f["s"] in ents and (not f["ent"] or f["o"] in ents)
         assert f["ev"] and all(e["ok"] and e["q"] for e in f["ev"])
     assert d["provenance"]["completeness"] == 1.0
-    assert d["graph_check"]["conforms"] is not None and d["cqs"]["total"] == 25
+    assert d["graph_check"]["conforms"] is not None and d["cqs"]["total"] == 30
     assert d["contradictions"]["by_kind"].get("superseded_source")
     assert {i["level"] for i in d["insights"]} <= {"good", "warn", "bad", "info"}
     assert sum(p["n"] for p in d["pairs"]) == sum(1 for f in d["facts"] if f["ent"])

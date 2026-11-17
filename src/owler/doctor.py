@@ -35,7 +35,7 @@ def run_checks(cfg: Config, env_files: list[str]) -> list[dict]:
         src = (Path(cfg.models_file) if cfg.models_file else None) or find_models_file()
         if src is None:
             return ("no models profile: offline mode (hash embeddings, no categorizer, S1 from recorded answers only). "
-                    "Copy one from profiles/ to ~/.config/owler/models.yaml or set OWLER_MODELS")
+                    "Run `owler profile install NAME` (see `owler profile list`) or set OWLER_MODELS")
         urls = {u for u in (cfg.llm_base_url, cfg.discover_base_url, cfg.embed_base_url, cfg.decision_url) if u}
         remote = sorted(u for u in urls if not is_loopback(u))
         if remote:
@@ -99,8 +99,18 @@ def run_checks(cfg: Config, env_files: list[str]) -> list[dict]:
     if cfg.llm_base_url:
         chk("llm_chat", chat)
     elif cfg.llm_kind == "agent":
-        chk("llm_chat", lambda: f"{cfg.llm_model} is a coding agent (decision 74): no server to call; answers come "
-                                "from `owler agent prompts` -> agent -> `owler agent answers`", required=False)
+        def agent():
+            h = cfg.llm_harness
+            if h:
+                import shutil
+                exe = "claude" if h["name"] == "claude-code" else None
+                if exe and not shutil.which(exe):
+                    raise RuntimeError(f"harness {h['name']} needs `{exe}` on PATH (install Claude Code and log in)")
+                return (f"{cfg.llm_model} is a coding agent: `owler ingest` calls harness {h['name']} per batch of "
+                        f"{h['batch']} (decision 78); your documents go to its provider")
+            return (f"{cfg.llm_model} is a coding agent (decision 74): no server to call; answers come from "
+                    "`owler agent prompts` -> agent -> `owler agent answers`")
+        chk("llm_chat", agent, required=False)
 
     def categorizer():
         from .categorizer import model_files_problem
@@ -123,5 +133,18 @@ def run_checks(cfg: Config, env_files: list[str]) -> list[dict]:
     if cfg.categorizer_configured:
         chk("categorizer", categorizer, required=False)
     else:
-        chk("categorizer", lambda: "not configured (categorizer steps will be skipped)", required=False)
+        chk("categorizer", lambda: "not configured (optional: support and triage checks are skipped; "
+                                   "`owler categorizer setup` prepares a local one)", required=False)
+
+    def dbs():
+        from . import connections
+        f = connections.find_file()
+        prof = connections.load(f)
+        if not prof:
+            return "no connections profile (optional: `owler connections init` for `format: sql` sources)"
+        bad = {n: e for n, c in prof.connections.items() if (e := connections.probe(c))}
+        if bad:
+            raise RuntimeError(f"{f}: " + "; ".join(f"{n}: {e}" for n, e in bad.items()))
+        return f"{f}: {', '.join(prof.connections) or 'none'} answered"
+    chk("connections", dbs, required=False)
     return checks

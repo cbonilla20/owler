@@ -8,6 +8,16 @@ description: Run Owler's S1 extraction or schema discovery with Claude Code suba
 Owler writes the prompts, subagents answer them, Owler checks and replays the answers. The pipeline (quote
 grounding, modality, gate, categorizer if configured) is the same as with a local model.
 
+## Headless first (decision 78)
+
+If the engine in the models profile has a `harness` (e.g. `harness: {name: claude-code}`), there is nothing to do
+here: `owler ingest` (and `ingest --discover`) answers the missing prompts itself with one headless call per batch
+and reports tokens and cost under `agent`. Run the ingest with Bash (in the background for a large corpus) and read
+only its summary. A failed batch stops the ingest with exit 2; rerun it and only the missing prompts are asked.
+The documents go to the harness's provider on every such ingest: for material that is not the user's own (client
+repos, work projects), confirm first. The steps below are the manual path, for an engine without a harness (Claude
+Code subagents answer the batches).
+
 ## Before you start
 
 - The models profile must bind the role to an `agent` engine (`profiles/claude-agent.yaml`, or `haiku_agent` in

@@ -1,7 +1,8 @@
 # Models profile with no local model server (decision 74): a coding agent extracts, the engine checks.
-# Claude Code subagents on Haiku answer the S1 prompts that `owler agent prompts` writes; `owler agent answers` loads
-# them; `owler ingest` replays them through the unchanged pipeline. The loop is the skill in
-# .claude/skills/owler-agent-extract/SKILL.md. Your documents go to the agent's provider: decide that per project.
+# With `harness`, `owler ingest` asks Claude Code headlessly (`claude -p` on Haiku, one call per batch) for the
+# prompts it still needs, then replays the answers through the unchanged pipeline (decision 78). Remove `harness` to
+# answer by hand instead (`owler agent prompts` / `answers`, skill .claude/skills/owler-agent-extract/SKILL.md).
+# Your documents go to the agent's provider, on every ingest: decide that per project.
 # Copy to ~/.config/owler/models.yaml (or point OWLER_MODELS at it), then run `owler doctor`.
 version: 1
 
@@ -9,6 +10,7 @@ engines:
   haiku_agent:
     kind: agent
     model: claude-haiku-5-5        # tags the cached answers; change it when another model answers
+    harness: {name: claude-code, jobs: 8, batch: 15}
   hash_embed:                      # no model; surface similarity only (embeddings are a later experiment)
     kind: hash
     dim: 256

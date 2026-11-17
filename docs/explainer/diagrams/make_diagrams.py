@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generates the Owler explainer diagrams (Zarb skin, light). Run: python3 make_diagrams.py  -> writes *.svg here."""
 from html import escape
+from itertools import pairwise
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -102,18 +103,20 @@ def elbow_h_v_h(x1, y1, x2, y2, mid):
 # ------------------------------------------------------------------------------------------------ 1. architecture
 def architecture():
     s = Svg("architecture", 1040, 600, "Owler architecture",
-            "Sources are stored by hash and chunked. S0 rule-based mappers read structured records; the S1 LLM extractor reads documents only. "
+            "Sources (files, tables, databases) are stored by hash and chunked. S0 rules, table maps and parsers read structured input; the S1 extractor (a coding agent or an LLM) reads prose only. "
+            "Parsers read procedures, glossaries and Ossie models; curated (authored) sources win over extraction. "
             "Every candidate passes pre-checks, entity matching, the S2 gate and, for S1 facts, the support check before it reaches the fact store. "
+            "Upkeep (consolidate, drift, check-graph, verify) keeps the store true; reads include paths, context packs and audience views. "
             "Refused candidates go to the proposals queue, where a person or agent reviews them. Three model roles serve the pipeline and never write.")
     # proposals and review (top)
     s.node(312, 40, 144, 64, "Review", ["accept, correct, relabel;", "each change re-checked"], "step")
     s.node(484, 40, 532, 64, "Proposals queue", ["refused candidates with their reason, schema gaps from discovery,", "schema and merge proposals"], "warn")
     s.arrow("M484,72 H456")
     # ingest
-    s.node(24, 184, 112, 72, "Sources", ["issue tracker JSON", "git log", "ADR markdown"], "ext")
+    s.node(24, 168, 112, 104, "Sources", ["issues, git log,", "docs, ADRs, code", "at a commit; CSV,", "YAML, SQL dbs"], "ext")
     s.node(160, 184, 128, 72, "Source store", ["raw bytes by SHA-256,", "split into chunks"], "store")
-    s.node(312, 112, 144, 72, "Rules and parsers", ["records; diagrams and", "folder trees in docs"], "step", "S0")
-    s.node(312, 256, 144, 72, "LLM extractor", ["prose only; predicates", "listed per source"], "step", "S1")
+    s.node(312, 112, 144, 72, "Rules, maps, parsers", ["rows (map:), authored;", "diagrams, steps,", "glossary, Ossie"], "step", "S0")
+    s.node(312, 256, 144, 72, "Extractor", ["prose only; agent or LLM;", "passes per source,", "section path as context"], "step", "S1")
     s.arrow("M136,220 H160")
     s.arrow(elbow_h_v_h(288, 208, 312, 152, 300))
     s.arrow(elbow_h_v_h(288, 232, 312, 296, 300))
@@ -121,7 +124,7 @@ def architecture():
     s.node(484, 184, 112, 72, "Pre-checks", ["schema, modality,", "self loop, quote"], "step")
     s.node(616, 184, 104, 72, "Entity matching", ["key, alias,", "vector"], "step")
     s.node(740, 184, 104, 72, "Gate", ["types, enums,", "SHACL, 1 hop"], "focal", "S2")
-    s.node(864, 184, 152, 72, "Support check", ["S1 facts only:", "P(yes) must be >= 0.5"], "step")
+    s.node(864, 184, 152, 72, "Support check", ["S1 facts only, optional:", "P(yes) >= support_min"], "step")
     s.arrow(elbow_h_v_h(456, 152, 484, 208, 470))
     s.arrow(elbow_h_v_h(456, 296, 484, 232, 470))
     s.arrow("M596,220 H616")
@@ -134,24 +137,27 @@ def architecture():
     s.vlabel(540, 144, "REFUSED", "right")
     s.vlabel(668, 144, "MERGE?", "right")
     # store and reads
-    s.node(864, 352, 152, 72, "Fact store", ["DuckDB file: assertions,", "evidence, entities"], "focal")
-    s.node(864, 472, 152, 72, "Query tools", ["CLI, MCP, SPARQL + PROV,", "report, check-graph"], "step")
+    s.node(864, 352, 152, 72, "Fact store", ["DuckDB, store format 3:", "assertions, evidence"], "focal")
+    s.node(864, 472, 152, 72, "Query tools", ["CLI, MCP, SPARQL, path,", "context pack, dashboard;", "audience views"], "step")
+    s.node(688, 480, 152, 64, "Upkeep", ["consolidate, drift,", "check-graph, verify"], "step")
+    s.arrow(elbow_h_v_h(840, 512, 864, 400, 856))
     s.arrow("M980,256 V352", "accent")
     s.vlabel(980, 304, "COMMIT", "right")
     s.arrow("M940,424 V472")
     s.vlabel(940, 448, "READ", "right")
     # model roles
     s.zone(296, 344, 556, 120, "MODEL ROLES")
-    s.node(468, 376, 136, 72, "s1_discoverer", ["--discover only:", "Qwen3.6 35B"], "opt")
+    s.node(468, 376, 136, 72, "s1_discoverer", ["--discover only;", "review only"], "opt")
     s.arrow("M536,376 V356 Q536,348 528,348 H448 Q440,348 440,340 V328", dash=True)
-    s.node(312, 376, 144, 72, "s1_extractor", ["chat endpoint (oMLX)", "Nemotron-3.5-Bolt"], "opt")
-    s.node(616, 376, 104, 72, "embedder", ["oMLX endpoint", "embeddinggemma"], "opt")
-    s.node(740, 376, 104, 72, "categorizer", ["in process, GPU", "Decision-2.0 2B"], "opt")
+    s.node(312, 376, 144, 72, "s1_extractor", ["Haiku via claude -p,", "or any chat endpoint"], "opt")
+    s.node(616, 376, 104, 72, "embedder", ["endpoint,", "or hash"], "opt")
+    s.node(740, 376, 104, 72, "categorizer", ["optional;", "Decision-2.0 4-bit"], "opt")
     s.arrow("M424,376 V328", dash=True)
     s.arrow("M668,376 V256", dash=True)
     s.arrow("M820,376 V300 Q820,292 828,292 H872 Q880,292 880,284 V256", dash=True)
-    s.text(296, 488, "Roles are bound in models.yaml; they score or propose, never write. The categorizer also labels S0 records;", 9, MUTED, 400, "start", False, True)
-    s.text(296, 501, "the discoverer's answers only reach review. Schema = Owler core (Component, Concept, partOf, ...) + a domain pack.", 9, MUTED, 400, "start", False, True)
+    s.text(24, 488, "Roles are bound in models.yaml (databases: connections.yaml); they propose or score, never write.", 9, MUTED, 400, "start", False, True)
+    s.text(24, 501, "The categorizer is optional and also triages S0 records.", 9, MUTED, 400, "start", False, True)
+    s.text(24, 514, "Schema = Owler core + packs (operations, glossary, locations, semantic_layer) + the domain's own.", 9, MUTED, 400, "start", False, True)
     s.legend(568, [("ext", "input"), ("store", "raw sources"), ("step", "processing step"), ("focal", "gate and validated store"),
                    ("opt", "model role"), ("warn", "refused, kept for review")])
     s.save()
@@ -184,7 +190,7 @@ def lifecycle():
         ("4 Quote", ["Is the quote in", "the chunk?"], ["quote_not_in_source", "quote_too_short"], None),
         ("Match", ["Reuse known", "entities"], [], "key, alias, vector"),
         ("5 Gate", ["Types fit? Only", "one value allowed?"], ["gate: types,", "enum, SHACL", "conflict: 2nd value"], None),
-        ("6 Support", ["Does the quote", "state this fact?"], ["low_support", "P(yes) < 0.5"], "S1 FACTS ONLY"),
+        ("6 Support", ["Does the quote", "state this fact?"], ["low_support", "P(yes) < support_min"], "S1, IF SET"),
     ]
     xs = [X0 + i * (W + GAP) for i in range(len(steps))]
     for x, (name, qs, codes, note) in zip(xs, steps):
@@ -241,11 +247,11 @@ def lifecycle():
 def gold_anatomy():
     s = Svg("gold-anatomy", 960, 460, "Anatomy of the golden dataset",
             "The data folder feeds the gold files: gold.yaml, s1_evidence.yaml, negatives.yaml and cqs.yaml. check_gold.py and the evaluator read them, and s1_cache.jsonl replays recorded model answers.")
-    s.node(24, 168, 168, 120, "data/", ["issues.json 70 records", "git_log.txt 27 commits", "adr/ 20 ADRs"], "ext")
-    s.node(272, 40, 208, 80, "gold.yaml", ["s0 324  s1 63  triage 54", "thresholds (floors)"], "focal")
+    s.node(24, 168, 168, 120, "data/", ["issues.json 70 records", "git_log.txt 27 commits", "adr/ 20 ADRs", "team.sql 3 tables"], "ext")
+    s.node(272, 40, 208, 80, "gold.yaml", ["s0 367  s1 63  triage 54", "thresholds (floors)"], "focal")
     s.node(272, 148, 208, 80, "s1_evidence.yaml", ["quote + source + explicit flag", "for each of the 63 S1 facts"], "step")
     s.node(272, 256, 208, 80, "negatives.yaml", ["29 look-alikes that must", "NOT become facts"], "warn")
-    s.node(272, 364, 208, 56, "cqs.yaml", ["25 competency questions (SPARQL)"], "step")
+    s.node(272, 364, 208, 56, "cqs.yaml", ["29 competency questions (SPARQL)"], "step")
     s.node(560, 40, 160, 80, "evaluate.py", ["precision, recall, AUC", "triage, CQ, provenance"], "step")
     s.node(560, 200, 160, 96, "check_gold.py", ["static + rules-only + oracle", "runs; live audit"], "step")
     s.node(784, 148, 152, 80, "s1_cache.jsonl", ["recorded model answers", "offline replay"], "store")
@@ -282,7 +288,7 @@ def verification():
              ("3 Oracle run", ["LLM answers = gold facts", "scorer answers = gold triage"], "focal"),
              ("4 Live audit", ["real LLM, embedder and", "categorizer; --home store"], "step")]
     proves = [("Proves", ["gold matches schema.yaml", "and the sources byte for byte", "s1_evidence == gold s1"]),
-              ("Proves", ["S0 recall 324/324", "lists S0 negatives the", "mappers emit (known gaps)"]),
+              ("Proves", ["S0 recall 1.0 on files", "lists S0 negatives the", "mappers emit (known gaps)"]),
               ("Proves", ["gold passes gate + SHACL", "P = R = 1.0, CQ 25/25", "17 negatives routed away"]),
               ("Measures", ["precision, recall, AUC,", "triage, CQ, quarantines;", "negatives wrongly accepted"])]
     for i in range(4):
@@ -331,7 +337,7 @@ def review():
 # ------------------------------------------------------------------------------------------------ 6. onboarding
 def onboarding():
     s = Svg("onboarding", 1040, 420, "Onboarding a new domain",
-            "New material is first ingested with --discover by a larger model; the report groups what the schema cannot hold. "
+            "New material is first ingested with --discover by a stronger model; the report groups what the schema cannot hold. "
             "A person writes the schema from Owler's core plus a domain pack, listing per source what the extractor may propose and "
             "turning on parsers for diagrams and trees. Strict ingest follows; review accepts, corrects or rejects, and a new gap "
             "loops back to the schema.")
@@ -344,7 +350,7 @@ def onboarding():
     xs = [24 + i * 168 for i in range(6)]
     for x, (name, subs, kind, tag) in zip(xs, steps):
         s.node(x, 132, 148, 96, name, subs, kind, tag)
-    for a, b in zip(xs, xs[1:]):
+    for a, b in pairwise(xs):
         s.arrow(f"M{a + 148},180 H{b}")
     s.arrow(f"M{xs[5] + 74},132 V100 Q{xs[5] + 74},92 {xs[5] + 66},92 H{xs[3] + 82} Q{xs[3] + 74},92 {xs[3] + 74},100 V132")
     s.label((xs[5] + xs[3]) / 2 + 74, 92, "NEW GAP: CHANGE THE SCHEMA")
@@ -353,14 +359,86 @@ def onboarding():
     s.node(xs[4], 264, 148, 64, "Small prompt", ["each source lists", "its few predicates"], "store")
     for x in (xs[1], xs[3], xs[4]):
         s.arrow(f"M{x + 74},228 V264", dash=True)
-    s.text(24, 64, "A LARGER MODEL FINDS THE CATEGORIES ONCE; THE GATE AND THE SCHEMA KEEP EVERY LATER RUN STRICT", 8, MUTED, 500, "start", True)
+    s.text(24, 64, "A STRONGER MODEL FINDS THE CATEGORIES ONCE; THE GATE AND THE SCHEMA KEEP EVERY LATER RUN STRICT", 8, MUTED, 500, "start", True)
     s.legend(372, [("ext", "input"), ("opt", "model role, review only"), ("step", "step"), ("focal", "the contract"),
                    ("store", "rule"), ("warn", "guard")])
     s.save()
 
 
+# ------------------------------------------------------------------------------------------------ 7. agent harness
+def agent_harness():
+    s = Svg("agent-harness", 1040, 420, "A coding agent as the extractor",
+            "owler ingest collects only the S1 prompts the store has no answer for, writes them in batches and asks a "
+            "headless coding agent (claude -p on Haiku, no tools) for each batch in parallel. Every answer is validated "
+            "against its output schema before it enters the cache; the ingest then replays the cache through the "
+            "unchanged pipeline. Failed batches are retried, then the ingest stops with the answered ones kept.")
+    s.text(24, 32, "THE AGENT ONLY ANSWERS PROMPTS; THE SAME CHECKS, GATE AND EVIDENCE RULES DECIDE (DECISIONS 74, 78)", 8, MUTED, 500, "start", True)
+    y, h = 64, 76
+    s.node(24, y, 120, h, "owler ingest", ["files, --discover", "or smoke --record"], "ext")
+    s.node(172, y, 136, h, "Missing prompts", ["only prompts with", "no cached answer"], "store")
+    s.node(336, y, 128, h, "Batches", ["batch-NNN.json,", "15 prompts each"], "step")
+    s.node(492, y, 160, h, "Headless harness", ["claude -p, no tools,", "--json-schema reply"], "focal", "8 IN PARALLEL")
+    s.node(680, y, 136, h, "Validate", ["every key against", "its output schema"], "step")
+    s.node(844, y, 172, h, "S1 cache", ["keyed by model, prompt,", "schema and input"], "store")
+    for a, b in ((144, 172), (308, 336), (464, 492), (652, 680), (816, 844)):
+        s.arrow(f"M{a},{y + h // 2} H{b}", "accent" if a == 816 else "default")
+    # below: replay into the unchanged pipeline
+    s.node(844, 216, 172, 72, "Replay", ["filters, gate, support:", "the same as any model"], "step")
+    s.node(844, 328, 172, 64, "Fact store", ["facts with verbatim quotes"], "focal")
+    s.arrow(f"M930,{y + h} V216", "accent")
+    s.arrow("M930,288 V328", "accent")
+    # failures and logs
+    s.node(624, 216, 192, 72, "Retry, then stop", ["exit 2; answered batches stay", "cached, a rerun asks the rest"], "warn")
+    s.arrow(f"M748,{y + h} V216", "warn", dash=True)
+    s.vlabel(748, 178, "INVALID", "right")
+    s.node(416, 216, 176, 72, "run-log.jsonl", ["tokens, cost, seconds,", "errors per call"], "store")
+    s.arrow(f"M572,{y + h} V216", dash=True)
+    # manual path and adapters
+    s.node(24, 216, 340, 72, "Without a harness: the manual path", ["owler agent prompts -> subagents answer the batches", "-> owler agent answers (same validation)"], "opt")
+    s.node(24, 328, 340, 64, "Other harnesses", ["kind command (any CLI from a template) or a package", "registered under the entry point owler.harnesses"], "opt")
+    s.text(416, 340, "Golden set, fresh store: 72 prompts, 5 batches,", 10, INK, 600)
+    s.text(416, 356, "30 s, $0.03, 0 quotes not in the text;", 10, INK, 600)
+    s.text(416, 372, "S1 precision 1.00, recall 0.937 (one run).", 10, INK, 600)
+    s.text(416, 388, "Your documents go to the agent's provider.", 9, MUTED, 400, "start", False, True)
+    s.save()
+
+
+# ------------------------------------------------------------------------------------------------ 8. tables and databases
+def tables():
+    s = Svg("tables", 1040, 460, "Tables and databases as sources",
+            "The domain says what to read: a format: sql source with a query and a map. The user says where: a "
+            "connections profile with read-only connections whose credentials come from environment variables. "
+            "owler ingest-db runs the query, stores the rows as a canonical JSONL snapshot and chunks it one row per "
+            "chunk. The map turns each row into facts whose quote is the column and value pair, so they re-verify. "
+            "The facts take the same write path and join the entities found in prose.")
+    s.text(24, 32, "ROWS TO FACTS WITHOUT PYTHON; EVIDENCE POINTS AT THE ROWS THAT WERE READ (DECISIONS 80, 81)", 8, MUTED, 500, "start", True)
+    s.node(24, 60, 168, 76, "Database", ["SQLite, DuckDB files;", "Postgres, MySQL via DuckDB"], "ext")
+    s.node(24, 168, 168, 76, "connections.yaml", ["WHERE: per user,", "DSN from env vars only"], "opt")
+    s.node(24, 276, 168, 92, "schema.yaml source", ["WHAT: format: sql,", "query, map: (class, key,", "facts, valid_from)"], "opt")
+    s.node(232, 160, 136, 92, "ingest-db", ["runs the query", "read-only; one", "source per kind"], "focal")
+    s.arrow("M192,98 H212 Q220,98 220,106 V192 Q220,200 228,200 H232")
+    s.arrow("M192,206 H232")
+    s.arrow("M192,322 H212 Q220,322 220,314 V220 Q220,212 228,212 H232")
+    s.node(400, 160, 148, 92, "Row snapshot", ["canonical JSONL, sorted;", "stored by SHA-256:", "same rows = unchanged"], "store")
+    s.node(580, 160, 140, 92, "Row chunk", ['{"component": "Gate",', '"since": "2024-03-01",', '"team_id": "platform"}'], "step")
+    s.node(752, 160, 128, 92, "map:", ["row -> facts; quote =", '"team_id": "platform"'], "step")
+    s.node(912, 160, 104, 92, "Write path", ["checks, gate,", "evidence"], "step")
+    for a, b in ((368, 400), (548, 580), (720, 752), (880, 912)):
+        s.arrow(f"M{a},206 H{b}")
+    s.node(912, 300, 104, 64, "Fact store", ["one graph"], "focal")
+    s.arrow("M964,252 V300", "accent")
+    # the join, as an example
+    s.zone(400, 296, 488, 132, "ONE GRAPH: TABLE ROWS JOIN THE PROSE")
+    s.text(420, 336, "ADR-10 —affects→ Storage layer", 13, INK, 700, "start", True)
+    s.text(420, 352, "S1, from the ADR prose", 9, MUTED, 400, "start", True)
+    s.text(420, 380, "Storage layer —ownedBy→ team/data —ledBy→ @erin", 13, INK, 700, "start", True)
+    s.text(420, 396, "S0, from the ownership and teams tables", 9, MUTED, 400, "start", True)
+    s.text(420, 418, "cq27 “Which team owns what ADR-10 changes?” -> team/data", 10, LINK, 600, "start", True)
+    s.save()
+
+
 if __name__ == "__main__":
-    for f in (architecture, lifecycle, gold_anatomy, verification, review, onboarding):
+    for f in (architecture, lifecycle, gold_anatomy, verification, review, onboarding, agent_harness, tables):
         f()
     print("ok")
 

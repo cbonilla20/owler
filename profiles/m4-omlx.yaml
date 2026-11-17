@@ -53,9 +53,10 @@ engines:
     base_url: http://localhost:8999/v1
     model: LFM3-Omni-2B
     json_mode: schema
-  haiku_agent:                    # no server: Claude Code subagents answer (`owler agent prompts/answers`, decision 74)
+  haiku_agent:                    # no server: `owler ingest` calls `claude -p` on Haiku per batch (decisions 74, 78)
     kind: agent
     model: claude-haiku-5-5
+    harness: {name: claude-code, jobs: 8, batch: 15}   # remove to answer by hand (`owler agent prompts/answers`)
   gemma_embed:
     kind: openai_embeddings
     base_url: http://localhost:8999/v1
@@ -84,7 +85,7 @@ engines:
     kind: none
 
 roles:
-  s1_extractor: haiku_agent      # default extractor (decision 75): Claude Code subagents, `owler agent prompts/answers`
+  s1_extractor: haiku_agent      # default extractor (decision 75), answered headlessly during ingest (decision 78)
   s1_discoverer: haiku_agent     # `ingest --discover`; local options: nemotron / qwen (decision 61)
   embedder: gemma_embed
   categorizer: sol_mlx_http

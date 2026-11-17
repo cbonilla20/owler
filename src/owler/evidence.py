@@ -42,6 +42,18 @@ def locate_quote(chunk_text: str, quote: str) -> tuple[int, int] | None:
     return a, b
 
 
+def code_location(uri: str, anchor: dict) -> str | None:
+    """`path:first-last @ sha12` for evidence from a file read at a commit (decision 89), else None."""
+    if not uri.startswith("git:") or "lines" not in anchor:
+        return None
+    at = uri[4:].split("@", 1)
+    if len(at) != 2 or ":" not in at[1]:
+        return None
+    sha, path = at[1].split(":", 1)
+    a, b = anchor["lines"]
+    return f"{path}:{a}" + (f"-{b}" if b != a else "") + f" @ {sha}"
+
+
 def read_verified(cfg: Config, sha: str) -> str | None:
     """The text of a content-addressed source blob, or None when it is missing or no longer hashes to `sha`."""
     try:

@@ -22,6 +22,7 @@ from contextlib import contextmanager
 
 from .align import norm_alias
 from .engine import Engine, Stats
+from .ids import new_id
 from .models import Candidate, Ref
 
 OVERRIDABLE = ("low_support", "non_factual:", "low_triage_confidence")
@@ -151,11 +152,21 @@ def _accept_merge(eng: Engine, pid: str, p: dict, actor: str, note: str | None) 
     eo = c.execute("SELECT * FROM entity WHERE id=?", (near,)).fetchone()
     if not en or not eo:
         raise ReviewError("one of the entities no longer exists (already merged?)")
-    if en["class"] != eo["class"] or new == near:
+    if new == near or (en["class"] != eo["class"] and p.get("reason") != "cross_class"):
         raise ReviewError("entities are of different classes; refusing to merge")
+    # DuckDB cannot update assertion.subject (a foreign key) while evidence references the row: an UPDATE of an
+    # indexed column is a delete plus an insert. So a fact the removed entity is the subject of moves as a copy with
+    # a new id that takes over its evidence; the original is retracted here and deleted after the commit.
+    moved = c.execute("SELECT * FROM assertion WHERE subject=?", (new,)).fetchall()
     c.execute("BEGIN TRANSACTION")
     try:
-        c.execute("UPDATE assertion SET subject=? WHERE subject=?", (near, new))
+        for a in moved:
+            cols = list(a.keys())
+            vals = [new_id("A") if k == "id" else near if k == "subject" else a[k] for k in cols]
+            c.execute(f"INSERT INTO assertion({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})", vals)
+            c.execute("UPDATE evidence SET assertion_id=? WHERE assertion_id=?", (vals[cols.index("id")], a["id"]))
+            c.execute("UPDATE assertion SET status='retracted', retracted_at=CAST(now() AS TIMESTAMP), reason=? "
+                      "WHERE id=?", (f"moved by merge {pid}", a["id"]))
         c.execute("UPDATE assertion SET object=? WHERE object=? AND object_is_entity", (near, new))
         c.execute("INSERT OR IGNORE INTO alias(entity_id, norm, raw) SELECT ?, norm, raw FROM alias WHERE entity_id=?",
                   (near, new))
@@ -171,11 +182,14 @@ def _accept_merge(eng: Engine, pid: str, p: dict, actor: str, note: str | None) 
                 c.execute("UPDATE assertion SET status='retracted', retracted_at=CAST(now() AS TIMESTAMP), "
                           "reason='merged duplicate' WHERE id=?", (a,))
         for pred, d in eng.schema.predicates.items():
-            if d.functional:
-                n = c.execute("SELECT count(DISTINCT object) n FROM assertion WHERE subject=? AND predicate=? AND status='accepted' "
-                              "AND retracted_at IS NULL", (near, pred)).fetchone()["n"]
+            for col, other, one in (("subject", "object", d.one_object()), ("object", "subject", d.one_subject())):
+                if not one:
+                    continue
+                n = c.execute(f"SELECT count(DISTINCT {other}) n FROM assertion WHERE {col}=? AND predicate=? "
+                              "AND status='accepted' AND retracted_at IS NULL", (near, pred)).fetchone()["n"]
                 if n > 1:
-                    raise ReviewError(f"merging would give {eo['label']!r} {n} values for functional predicate {pred!r}; "
+                    side = "values" if col == "subject" else "subjects"
+                    raise ReviewError(f"merging would give {eo['label']!r} {n} {side} for one-value predicate {pred!r}; "
                                       "resolve that conflict first")
         c.execute("UPDATE proposal SET status='rejected', decided_by=?, decided_at=CAST(now() AS TIMESTAMP), decision_note=? "
                   "WHERE kind='merge' AND status='pending' AND id<>? AND (payload LIKE ? OR payload LIKE ?)",
@@ -184,9 +198,14 @@ def _accept_merge(eng: Engine, pid: str, p: dict, actor: str, note: str | None) 
     except Exception:
         c.execute("ROLLBACK")
         raise
-    # DuckDB checks foreign keys against the pre-transaction state, so the delete needs its own transaction.
-    # If it fails, an unreferenced entity remains; the merge itself is already complete.
-    c.execute("DELETE FROM entity WHERE id=?", (new,))
+    # DuckDB checks foreign keys against the pre-transaction state, so the deletes need their own statements.
+    # If they fail, retracted copies and an unreferenced entity remain; the merge itself is already complete.
+    try:
+        for a in moved:
+            c.execute("DELETE FROM assertion WHERE id=?", (a["id"],))
+        c.execute("DELETE FROM entity WHERE id=?", (new,))
+    except Exception:  # noqa: BLE001, S110 - leftovers are retracted and harmless
+        pass
     _decide(eng, pid, "accepted", actor, note, near)
     return {"id": pid, "status": "accepted", "merged": {"removed": new, "kept": near}, "duplicates_retracted": len(dupes)}
 

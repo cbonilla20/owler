@@ -4,13 +4,15 @@
 An ontology engine and harness that pairs a coding agent with a deterministic engine to turn raw project artifacts into an evidence-grounded knowledge graph—without semantic drift. The agent drafts the schema and mappers; the engine ingests, validates, and stores the facts. Developers and AI agents query the graph via CLI or MCP, with every answer anchored to a verifiable, verbatim quote.
 
 ## Architecture
-Three extraction stages feed one gate and one store:
-1. **S0 mappers** (deterministic) - `<domain>/mappers.py`, one `map_<source_kind>(record) -> list[Candidate]` per source kind
-2. **S1 extraction** (LLM via oMLX) - facts from prose, each labelled with `modality`; only `factual` becomes an assertion. A **categorizer** (Decision-2.0-Sol-2B, in-process) scores candidates
-3. **Filter chain** (`pipeline.py`: modality, self-loop, quote grounding) -> alignment / entity resolution -> **S2 gate** (structural + SHACL on the 1-hop delta)
-4. **Store** - one DuckDB file plus content-addressed sources; Parquet snapshots for export/import; an `rdflib` view for SPARQL
+Two extraction stages feed one gate and one store:
+1. **Sources** - files, databases (`ingest-db`, connections profile), code at a pinned commit (`ingest-git`, `format: code`); stored by SHA-256, chunked, each run records the source's origin (for `drift`)
+2. **S0** (deterministic, no model) - `<domain>/mappers.py`, table maps (`map:` on csv/json/yaml/sql sources), and parsers switched on per source: `blocks` (Mermaid, folder trees), `changelog`, `steps` (numbered procedures), `glossary`, `ossie` (Apache Ossie model files). `authored: true` sources are curated truth and win over extraction on one-value predicates
+3. **S1 extraction** (the `s1_extractor` role: Haiku through the agent harness by default, or any chat endpoint) - facts from prose, each labelled with `modality`; only `factual` continues. `s1:` lists the predicates per source, or several passes (`[[a, b], [c]]`); `sections: true` adds the heading path as context. An optional **categorizer** (Decision-2.0-Sol-2B) scores support and triage
+4. **Write path** (`engine.commit`) - schema check -> filter chain (`pipeline.py`: modality, self loop, quote grounding, co-listed names, definition shape) -> entity resolution (key, alias, embedding) -> **S2 gate** (structural + SHACL on the 1-hop delta, including `cardinality` and `functional`) -> support check. Refusals go to the proposals queue
+5. **Store** - one DuckDB file (store format 3) plus content-addressed sources; Parquet snapshots; an `rdflib` view for SPARQL. Upkeep: `review`, `consolidate` (same-name entities across classes), `drift` (sources changed since ingest), `check-graph`, `verify`
+6. **Reads** - CLI (`--json`) and read-only MCP with the same answers: search, entity (filters, depth), `path`, lineage, SPARQL, `locate`, context `pack`; `owler mcp --visibility/--profile` serves an **audience view** (a separate in-memory DuckDB holding only visible rows)
 
-The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single source of truth; SHACL is compiled from it), `mappers.py`, optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. **`examples/software-gold50/` is the reference domain for demo, smoke, tests and evaluation** (54 issues, 20 ADRs, 63 S1 / 324 S0 gold facts, negatives, 25 CQs). Tests share one golden store built from it (`tests/conftest.py`). Domain precedence: `--domain` > domain saved by `owler init` > `OWLER_DOMAIN` > `examples/software-gold50`.
+The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single source of truth; SHACL is compiled from it), `mappers.py` when a source needs code, optional `cqs.yaml`, `questions.yaml`, `gold.yaml`, `shapes_extra.ttl`. A schema `extends:` Owler's packs in `src/owler/schemas/`: `core` (always), `operations`, `glossary`, `locations`, `semantic_layer`, `changelog`; the domain's own definitions win, a redefined pack verb keeps the pack's domain and range too, and `Thing` as a domain or range means any class. Predicates may carry `inverse`, `cardinality`, `reason`, `visibility` and `profiles`. **`examples/software-gold50/` is the reference domain for demo, smoke, tests and evaluation** (54 issues, 20 ADRs, 63 S1 / 324 S0 gold facts, negatives, 25 CQs). Tests share one golden store built from it (`tests/conftest.py`). Domain precedence: `--domain` > domain saved by `owler init` > `OWLER_DOMAIN` > `examples/software-gold50`.
 
 ## Tech Stack
 - **Python 3.12 + uv** - core, behind small typed interfaces
@@ -28,7 +30,12 @@ The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single so
 - **`src/owler/pipeline.py`** - stateless candidate filters, one rejection reason each
 - **`src/owler/s1.py` / `llm.py`** - extraction prompt and model client; answers are cached by hash of (model, prompt, schema, input)
 - **`src/owler/evaluate.py`** - precision/recall, categorizer AUC, provenance completeness, CQ coverage against `gold.yaml`
-- **`src/owler/mcp_server.py`** - read-only MCP tools (`owler_search`, `owler_entity`, `owler_evidence`, `owler_lineage`, `owler_sparql`, ..., plus `find_<class>` / `get_<class>` generated from the schema)
+- **`src/owler/schema.py`** + **`schemas/*.yaml`** - schema loading, pack merging (`extends`), verb metadata, SHACL compilation, the S1 schema card
+- **Source parsers** - `tables.py` (`map:`), `connections.py` (databases), `blocks.py`, `changelog.py`, `steps.py`, `glossary.py`, `ossie.py` (Ossie files as sources and `map draft --from`), `sources.py` (storage, chunking, `git_files` for code)
+- **`src/owler/harness.py` / `agent.py`** - the agent engine: batches of uncached prompts to a headless coding agent, every answer validated before it enters the cache
+- **Upkeep** - `review.py` (accept, correct, relabel, merge), `consolidate.py` (cross-class same-name merges), `drift.py` (sources vs their current state), `contradictions.py`
+- **Reads and views** - `query.py`, `graph.py` (`path`, neighbourhoods), `locations.py` (`locate`), `pack.py` (context pack under a token budget), `audience.py` (visibility views), `questions.py` (agent question battery), `dashboard.py`
+- **`src/owler/mcp_server.py`** - read-only MCP tools (`owler_search`, `owler_entity`, `owler_path`, `owler_evidence`, `owler_lineage`, `owler_sparql`, `owler_locate`, `owler_drift`, ..., plus `find_<class>` / `get_<class>` generated from the schema, and the `owler://<domain>/<visibility>` pack resource)
 - **`docs/decisions.md`** - every decision about Owler itself, numbered. **`docs/open-questions.md`** - what is still open. **`docs/environment/`** - the same two files for runtime: inference server, which model fills each role, benchmarks, memory on this machine
 
 ## How to Use

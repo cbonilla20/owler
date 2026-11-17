@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from owler import reference
 from owler.config import Config
 from owler.engine import Engine
 
@@ -47,11 +48,7 @@ def golden_store(tmp_path_factory) -> Path:
         for line in (DOMAIN / "s1_cache.jsonl").read_text().splitlines():
             d = json.loads(line)
             eng.conn.execute("INSERT OR REPLACE INTO llm_cache(key, response) VALUES(?,?)", (d["key"], d["response"]))
-        data = DOMAIN / "data"
-        eng.ingest_file(data / "issues.json", "github_issues")
-        eng.ingest_file(data / "git_log.txt", "git_log")
-        for f in sorted((data / "adr").glob("*.md")):
-            eng.ingest_file(f, "adr")
+        reference.ingest(eng, DOMAIN)                # files, then the team database (decisions 80, 81)
         eng.close()
     return home
 

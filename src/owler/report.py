@@ -13,6 +13,7 @@ import re
 from collections import Counter, defaultdict
 
 from . import thresholds as th
+from .evidence import code_location
 from .store import Store
 
 _IDENT = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")          # g_port, d_yf: code or diagram identifiers
@@ -97,7 +98,8 @@ def build(eng: Store, examples: int = 5, sources: list[str] | None = None, sourc
             "SELECT a.id, a.origin, a.predicate, a.s1_rank, s.class sc, coalesce(s.canonical_key, s.label) sk, "
             "a.object_is_entity, o.class oc, coalesce(o.canonical_key, o.label) ok, a.object lit, "
             "(SELECT v.quote FROM evidence v WHERE v.assertion_id=a.id LIMIT 1) quote, "
-            "(SELECT v.source_id FROM evidence v WHERE v.assertion_id=a.id LIMIT 1) sid "
+            "(SELECT v.source_id FROM evidence v WHERE v.assertion_id=a.id LIMIT 1) sid, "
+            "(SELECT v.anchor FROM evidence v WHERE v.assertion_id=a.id LIMIT 1) anchor "
             "FROM assertion a JOIN entity s ON s.id=a.subject LEFT JOIN entity o ON o.id=a.object AND a.object_is_entity "
             "WHERE a.namespace=? AND a.status='accepted' AND a.retracted_at IS NULL", (ns,)):
         if a["sid"] not in src:
@@ -107,7 +109,8 @@ def build(eng: Store, examples: int = 5, sources: list[str] | None = None, sourc
             obj = f"{a['oc']}:{a['ok']}" if a["object_is_entity"] else repr(a["lit"])
             (accepted if a["origin"] == "s1" else reviewed).append({"fact": f"{a['sc']}:{a['sk']} {a['predicate']} {obj}", "names": [a["sk"], a["ok"]], "rank": round(a["s1_rank"], 2)
                              if a["s1_rank"] is not None else None, "quote": a["quote"],
-                             "source": _src_name(src[a["sid"]]["uri"]), "assertion_id": a["id"]})
+                             "source": code_location(src[a["sid"]]["uri"], json.loads(a["anchor"] or "{}"))
+                             or _src_name(src[a["sid"]]["uri"]), "assertion_id": a["id"]})
     accepted.sort(key=lambda x: (x["source"], x["fact"]))
     reviewed.sort(key=lambda x: (x["source"], x["fact"]))
 

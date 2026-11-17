@@ -3,7 +3,10 @@
 Changes that were measured but not adopted. Each one is a patch against the default domain, so it can be re-run
 when the model, the prompt or the dataset changes.
 
-## `rejects-alternative.patch` (decision 40, 2026-11-08)
+## `rejects-alternative.patch` (decision 40, 2026-11-08) — adopted in its own S1 pass by decision 97
+
+The gold facts and the predicate are now part of the default domain; the patch is kept as the record of the
+main-prompt experiment below and no longer applies.
 
 Adds the class `Alternative` and the S1 predicate `rejectsAlternative` (Decision -> Alternative) to `schema.yaml`,
 plus 8 gold facts with quotes. The predicate description tells the model that a stated rejection is factual for

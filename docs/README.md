@@ -12,7 +12,7 @@
 | `explainer/` | current | Technical explainer: page (`owler.html`), STE text, decisions and objections, diagram sources. Rebuild: `python3 docs/explainer/diagrams/make_diagrams.py && python3 docs/explainer/build_page.py` |
 | `versioning.md` | current | SemVer policy, the public contracts it covers, release steps. The changelog is `../CHANGELOG.md` |
 | `references.md` | current | Standards, papers and systems tied to decisions, each checked on 2026-11-08 (status per row) |
-| `reviews/` | current | Code reviews; status of each finding is tracked inside the file |
-| `archive/` | **not current** | Superseded discussions and raw council output. History only |
+| `reviews/` | local only | Code reviews and retrospectives; kept on the owner's machine, not in the repository (gitignored since 0.6.0) |
+| `archive/` | local only, **not current** | Superseded discussions and raw council output; not in the repository (gitignored since 0.6.0). Links to it in older docs point at the owner's copy |
 
 Rule: when a document stops describing the system, move it to `archive/` with a banner or delete it.

@@ -231,3 +231,53 @@
   - - '#54'
   - - '#66'
   - - '#69'
+# --- team database (data/team.sql via ingest-db, decisions 80, 81): tables joined with issues and ADR prose ---
+- id: cq26
+  question: Which team owns the Storage layer?
+  sparql: SELECT ?t WHERE { ?c a o:Component ; rdfs:label ?cl ; o:ownedBy ?x . ?x o:key ?t . FILTER(LCASE(STR(?cl)) = "storage layer") }
+  expect:
+  - - team/data
+- id: cq27
+  question: Which team owns what ADR-10 changes? (an S1 fact from prose joined with a table row)
+  sparql: SELECT DISTINCT ?t WHERE { ?d o:key "ADR-10" ; o:affects ?c . ?c o:ownedBy ?x . ?x o:key ?t }
+  expect:
+  - - team/data
+- id: cq28
+  question: Who leads the team that owns the MCP server, and which decisions affect it?
+  sparql: SELECT DISTINCT ?lead ?k WHERE { ?c a o:Component ; rdfs:label ?cl ; o:ownedBy ?x . ?x o:ledBy ?p . ?p o:key ?lead . ?d o:affects ?c ; o:key ?k . FILTER(LCASE(STR(?cl)) = "mcp server") }
+  expect:
+  - - '@frank'
+    - ADR-12
+  - - '@frank'
+    - ADR-20
+  - - '@frank'
+    - ADR-8
+- id: cq29
+  question: Which issues were opened by members of the Data team?
+  sparql: SELECT ?k WHERE { ?i a o:Issue ; o:authoredBy ?p ; o:key ?k . ?p o:memberOf ?t . ?t o:key "team/data" }
+  expect:
+  - - '#11'
+  - - '#13'
+  - - '#14'
+  - - '#16'
+  - - '#30'
+  - - '#33'
+  - - '#40'
+  - - '#41'
+  - - '#47'
+  - - '#50'
+  - - '#56'
+  - - '#57'
+  - - '#62'
+  - - '#65'
+- id: cq30
+  question: Which decisions considered an alternative and did not choose it? (one rejection is in Spanish; decision 97)
+  sparql: SELECT DISTINCT ?k WHERE { ?d o:rejectsAlternative ?a ; o:key ?k }
+  expect:
+  - - ADR-10
+  - - ADR-12
+  - - ADR-17
+  - - ADR-19
+  - - ADR-21
+  - - ADR-22
+  - - ADR-23

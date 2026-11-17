@@ -47,9 +47,10 @@ fix it if that fails. Reply with only the number of items answered and the total
 """
 
 
-def collect_prompts(cfg: Config, files: list[Path], kind: str, discover: bool = False) -> list[dict]:
+def collect_prompts(cfg: Config, files: list[Path], kind: str, discover: bool = False, conn=None) -> list[dict]:
     """Prompts an ingest of `files` would send that the store has no answer for. Runs in a throwaway store
-    (hash embeddings, no categorizer, empty answers), so the real store is only read."""
+    (hash embeddings, no categorizer, empty answers), so the real store is only read: through `conn` when the caller
+    already has it open (the ingest pre-pass, decision 78), else read-only from disk."""
     from .engine import Engine  # the write path loads mappers; imported here so readers never need it
 
     tmp = Path(tempfile.mkdtemp(prefix="owler-agent-"))
@@ -69,14 +70,15 @@ def collect_prompts(cfg: Config, files: list[Path], kind: str, discover: bool = 
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     answered = set()
-    if cfg.db_path.exists() and bucket:
-        c = duckdb.connect(str(cfg.db_path), read_only=True)
+    if bucket and (conn is not None or cfg.db_path.exists()):
+        c = conn if conn is not None else duckdb.connect(str(cfg.db_path), read_only=True)
         try:
             keys = list(bucket)
-            answered = {k for (k,) in c.execute(
+            answered = {r[0] for r in c.execute(
                 f"SELECT key FROM llm_cache WHERE key IN ({','.join('?' * len(keys))})", keys).fetchall()}
         finally:
-            c.close()
+            if conn is None:
+                c.close()
     return [p for k, p in bucket.items() if k not in answered]
 
 

@@ -21,12 +21,23 @@ def _locked(fn):
     return inner
 
 
+# Tools a restricted audience view does not get (decision 86): they report on the build (refusals, review queues,
+# checks, competency questions written by the team), not on the knowledge the audience may read.
+INTERNAL_TOOLS = {"owler_report", "owler_check_graph", "owler_contradictions", "owler_competency", "owler_proposals",
+                  "owler_drift", "owler_locate"}
+
+
 def build_server(eng: Store, allow_review: bool = False) -> FastMCP:
+    audience = getattr(eng, "audience", None)       # set by audience.view(): a customer-facing (or other) view
+    if audience and allow_review:
+        raise ValueError("an audience view is read-only: review tools cannot be served with --visibility/--profile")
     mcp = FastMCP("owler")
     _tool = mcp.tool
 
     def tool(**kw):
         def deco(fn):
+            if audience and kw.get("name") in INTERNAL_TOOLS:
+                return fn                                   # not registered for an audience view
             return _tool(**kw)(_locked(fn))
         return deco
 
@@ -37,9 +48,20 @@ def build_server(eng: Store, allow_review: bool = False) -> FastMCP:
         return query.search(eng, text, cls, k)
 
     @mcp.tool(name="owler_entity", description="Entity by id, key (e.g. #12, ADR-7) or name, with cited assertions. "
-                                               "as_of is an ISO timestamp for time travel.")
-    def owler_entity(ref: str, cls: str | None = None, as_of: str | None = None) -> dict:
-        return query.entity_view(eng, ref, cls, as_of)
+                                               "as_of is an ISO timestamp for time travel. `predicates` keeps only those "
+                                               "verbs, `classes` only facts whose other end has those classes; "
+                                               "depth 2-6 adds the neighbourhood within that many facts (same filters).")
+    def owler_entity(ref: str, cls: str | None = None, as_of: str | None = None, predicates: list[str] | None = None,
+                     classes: list[str] | None = None, depth: int = 1) -> dict:
+        return query.entity_view(eng, ref, cls, as_of, predicates or None, classes or None, depth)
+
+    @mcp.tool(name="owler_path", description="Shortest chain of facts between two entities (ids, keys or names), "
+              "walking facts in both directions; a fact walked backwards shows its inverse name. Each step has its "
+              "assertion id and quote. `predicates` limits the verbs walked; max_depth 1-6 (default 4).")
+    def owler_path(source: str, target: str, max_depth: int = 4, predicates: list[str] | None = None,
+                   as_of: str | None = None) -> dict:
+        from . import graph
+        return graph.path(eng, source, target, max_depth, predicates or None, as_of=as_of)
 
     @mcp.tool(name="owler_evidence", description="Evidence for one assertion, re-verified against the stored source. "
               "Set context_chars (for example 600) to also get the surrounding source text of each verified quote, "
@@ -78,6 +100,20 @@ def build_server(eng: Store, allow_review: bool = False) -> FastMCP:
     def owler_contradictions(limit: int = 50) -> dict:
         from . import contradictions
         return contradictions.find(eng, limit)
+
+    @mcp.tool(name="owler_drift", description="Compare the store with each source's current state (the file, table "
+              "or repository it was read from): facts whose quote is gone from the source, and new sections, rows or "
+              "commits not ingested yet. Read-only; re-ingesting the source catches up.")
+    def owler_drift(limit: int = 20) -> dict:
+        from . import drift
+        return drift.check(eng, None, limit)
+
+    @mcp.tool(name="owler_locate", description="Where an entity lives: its tables (connection:table), repository "
+              "paths (repo:path), pipelines, object-store paths and semantic-layer models, each checked against the "
+              "database or git when check is true. Internal: not served to audience views.")
+    def owler_locate(ref: str, cls: str | None = None, check: bool = True) -> dict:
+        from . import locations
+        return locations.locate(eng, ref, cls, check)
 
     @mcp.tool(name="owler_sparql", description="Read-only SPARQL over the accepted graph. Prefixes o:, rdf:, rdfs:, xsd:, prov:, "
                                                "dcterms:, schema: are bound. Entities have o:key (= dcterms:identifier) "
@@ -124,7 +160,23 @@ def build_server(eng: Store, allow_review: bool = False) -> FastMCP:
 
     @mcp.tool(name="owler_stats", description="Counts of sources, entities, assertions and pending proposals.")
     def owler_stats() -> dict:
-        return query.stats(eng)
+        st = query.stats(eng)
+        if audience:
+            st.pop("graph_check", None)                     # saved next to the full store: not the view's
+            st["audience"] = audience
+        return st
+
+    level = audience["visibility"] if audience else "internal"
+    if audience and audience.get("profile"):
+        level += f"/{audience['profile']}"
+
+    @mcp.resource(f"owler://{eng.cfg.domain.name}/{level}", name="owler_pack", mime_type="text/markdown",
+                  description="Context pack (decision 87): the most central entities with key facts and one quote "
+                              "each, under a 30K-token budget, for what this server may show.")
+    def owler_pack_resource() -> str:
+        from . import pack
+        with _LOCK:
+            return pack.build(eng)["markdown"]
 
     def reflect(cname: str, desc: str) -> None:
         def find(text: str, k: int = 5) -> dict:
