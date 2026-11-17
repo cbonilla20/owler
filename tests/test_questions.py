@@ -28,6 +28,9 @@ def test_scoring_correctness_forbidden_names_and_citations(golden_store, tmp_pat
     assert (by["q06"]["citations"], by["q06"]["citations_verified"]) == (2, 1)
     assert r["answered"] == 3 and r["correct"] == 1 and r["tokens"] == 900
     assert not questions._has("ADR-30 and ADR-31", "ADR-3")                # whole names only
+    odd = questions.score([{"id": "x", "question": "?", "expect": ["#33"]}],
+                          {"x": 'see `file:adr-0010-use-duckdb.md` and #33, quoting "x". It says "fixes" #33.'}, st)
+    assert odd["results"][0]["citations"] == 0                              # code spans and mispaired quotes
     st.close()
 
 
