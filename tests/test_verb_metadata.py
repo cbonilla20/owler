@@ -89,3 +89,11 @@ def test_full_check_and_contradictions_find_two_subjects(tmp_path):
     assert c["by_kind"].get("one_subject_conflict") == 1
     assert {v["subject"] for v in c["results"][0]["values"]} == {"Box:box/red", "Box:box/blue"}
     eng.close()
+
+
+def test_an_inherited_inverse_yields_to_a_domain_predicate(tmp_path):
+    d = _domain(tmp_path / "y", "version: y\nextends: [core, operations]\nclasses: {}\npredicates:\n"
+                               "  hasStep: {domain: Process, range: Process}\n")
+    sc = load_schema(d / "schema.yaml")
+    assert sc.predicates["stepOf"].inverse is None and sc.predicates["hasStep"].ranges() == ["Process"]
+    assert sc.predicates["partOf"].inverse == "hasPart"

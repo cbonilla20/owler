@@ -401,9 +401,14 @@ def _load_raw(path: Path, seen: tuple = ()) -> dict:
         if not bp.exists():
             raise ValueError(f"{path.name}: extends {base!r}, which is not a shipped schema ({sorted(p.stem for p in CORE_DIR.glob('*.yaml'))}) or a file")
         b = _load_raw(bp, seen + (path,))
+        mine_preds = set(raw.get("predicates") or {})
         for part in ("classes", "predicates"):
             mine = raw.get(part) or {}
             raw[part] = {**mine, **{k: v for k, v in (b.get(part) or {}).items() if k not in mine}}
+        for k, v in (raw.get("predicates") or {}).items():
+            # an inherited inverse yields to a predicate the extending file defines under that name (decision 98)
+            if k not in mine_preds and isinstance(v, dict) and v.get("inverse") in mine_preds:
+                raw["predicates"][k] = {kk: vv for kk, vv in v.items() if kk != "inverse"}
     return raw
 
 
