@@ -20,7 +20,8 @@ def test_draft_is_a_valid_schema_that_ingests_the_warehouse(tmp_path):
     assert any("order_lines" in n and "composite" in n for n in notes)
     frag = yaml.safe_load(text)
     assert frag["classes"]["Customer"]["key_pattern"] == "customers/.+"
-    assert "clients, buyers" in frag["classes"]["Customer"]["description"]
+    assert frag["classes"]["Customer"]["aliases"] == ["clients", "buyers"]     # ai_context synonyms (decision 105)
+    assert "clients" not in frag["classes"]["Customer"]["description"]
     assert frag["predicates"]["ordersToCustomers"] == {
         "description": "The Order refers to this Customer (orders.customer_id = customers.id).",
         "domain": "Order", "range": "Customer", "functional": True}

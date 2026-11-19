@@ -11,6 +11,7 @@ those commits still says 0.1.0.
 ## [Unreleased]
 
 ### Added
+- Schema additions from the Neo4j Ontology Graph Specification: `aliases` on classes and predicates (shown to the extractor), literal ranges `integer`, `float`, `boolean` and `datetime`, `cardinality.subjects: one` on a literal range for unique values, a JSON Schema for `schema.yaml` (`src/owler/schemas/schema.json`, `owler schema --json-schema`), optional schema `id` and `name`, and `same_as` lists on predicates. `owler map draft` writes Ossie synonyms as `aliases` (decision 105).
 - `owler categorizer setup` on any OS: `--backend auto|mlx|torch` (auto: `mlx` on Apple Silicon, `torch` elsewhere), `--device auto|cuda|mps|cpu`, `--torch-index` for CUDA or ROCm wheels, and `--url` (+ `--api-key-env`) to bind an existing System One server. The `torch` backend serves the original `vllm-sr/Decision-2.0-Sol-2B` with `owler/categorizer_server.py` in a throwaway uv environment; `owler categorizer status` shows what this machine would use (decision 104).
 - `owler consolidate [--apply]`: entities S1 filed under two or more classes with the same name merge into the best supported one when every fact fits its class; entities with deterministic or reviewed facts never move; each merge is an accepted `merge` proposal with reason `cross_class` (decision 103).
 - `sections: true` on a markdown source: S1 and the support check see the headings each chunk sits under; the `operations` pack gains `stageOf` (a process is a stage of a larger one) (decision 102).

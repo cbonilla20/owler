@@ -239,11 +239,11 @@ class Engine(Store):
             rows += self.conn.execute(
                 f"SELECT * FROM assertion WHERE subject=? AND predicate=? AND object<>? AND origin{op}'authored' "
                 "AND status='accepted' AND retracted_at IS NULL", (p.sid, p.cand.predicate, p.oid)).fetchall()
-        if d.one_subject() and p.literal is None and p.ro and p.ro.entity_id:
+        if d.one_subject() and (p.literal is not None or (p.ro and p.ro.entity_id)):
             rows += self.conn.execute(
-                f"SELECT * FROM assertion WHERE object=? AND object_is_entity AND predicate=? AND subject<>? "
+                f"SELECT * FROM assertion WHERE object=? AND object_is_entity=? AND predicate=? AND subject<>? "
                 f"AND origin{op}'authored' AND status='accepted' AND retracted_at IS NULL",
-                (p.oid, p.cand.predicate, p.sid)).fetchall()
+                (p.oid, p.literal is None, p.cand.predicate, p.sid)).fetchall()
         return rows
 
     def _displace(self, a, run_id: str, by: str) -> None:

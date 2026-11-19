@@ -64,7 +64,7 @@ def _fact(eng: Store, a) -> dict:
 
 def _replaced_by(eng: Store) -> dict[str, set[str]]:
     """entity -> every entity that replaces it, directly or down the chain."""
-    preds = [p for p, d in eng.schema.predicates.items() if d.same_as == REPLACES]
+    preds = [p for p, d in eng.schema.predicates.items() if REPLACES in d.same_as_list()]
     direct: dict[str, set[str]] = {}
     for p in preds:
         for a in eng.conn.execute(f"SELECT subject, object FROM assertion a WHERE predicate=? AND object_is_entity "
@@ -156,7 +156,7 @@ def find(eng: Store, limit: int = 200) -> dict:
     if invs:
         ph = ",".join("?" * len(invs))
         for g in eng.conn.execute(
-                f"SELECT object, predicate FROM assertion a WHERE a.namespace=? AND a.object_is_entity AND predicate IN "
+                f"SELECT object, predicate FROM assertion a WHERE a.namespace=? AND predicate IN "
                 f"({ph}) AND {LIVE} GROUP BY object, predicate HAVING count(DISTINCT subject) > 1",
                 (eng.cfg.namespace, *invs)).fetchall():
             vals = [{**_fact(eng, a), "evidence": _clean(_evidence(eng, a["id"], docs))} for a in eng.conn.execute(

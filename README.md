@@ -190,6 +190,9 @@ Shipped schema packs add what a team's operating model needs; a domain lists the
 | `sections: true` | on a markdown source: the extractor and the support check see the headings a chunk sits under, so a stage written up in its own section can be tied to its process (`stageOf`) |
 | redefining a pack's verb | a domain's own `performs` adds its domain and range to the pack's instead of hiding them; `replace: true` keeps only the domain's |
 | `Thing` | as a domain or range: any class (the pack's `governs` uses it, so a rule can govern a domain's own business objects) |
+| `aliases` | on a class or predicate: other names (`human`, `{text: persona, lang: es}`, `{text: people_tbl, code: true}`) the extractor sees |
+| typed values | `range: integer`, `float`, `boolean` or `datetime` next to `string` and `date`, checked at the gate and in SHACL; `cardinality: {subjects: one}` on a value makes it unique |
+| JSON Schema | `src/owler/schemas/schema.json` (`owler schema --json-schema`) for editor checks of `schema.yaml`; optional `id` and `name` at the top |
 
 `examples/operations-mini` is a small reference domain for the first pack (no model needed).
 

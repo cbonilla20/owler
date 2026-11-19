@@ -38,6 +38,42 @@ def ent_iri(entity_id: str) -> URIRef:
 
 Visibility = typing.Literal["public", "customer", "internal"]   # who may see an element (decision 86)
 
+# Literal ranges (decision 105): a value is stored as text and checked against its type's pattern, at the gate and in
+# SHACL. `date` keeps its prefix check (a date-time passes); the others match the whole value.
+LITERAL_PATTERNS = {
+    "string": None,
+    "date": r"^\d{4}-\d{2}-\d{2}",
+    "integer": r"^[+-]?\d+$",
+    "float": r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$",
+    "boolean": r"^(true|false)$",
+    "datetime": r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$",
+}
+LITERALS = tuple(LITERAL_PATTERNS)
+
+
+def literal_error(rng: str, value: str) -> str | None:
+    """Why `value` is not a valid `rng` literal, or None."""
+    pat = LITERAL_PATTERNS.get(rng)
+    if pat is None or re.match(pat, value):
+        return None
+    return f"{value!r} is not an ISO date" if rng == "date" else f"{value!r} is not {_a(rng)}"
+
+
+def _a(word: str) -> str:
+    return ("an " if word[0] in "aeiou" else "a ") + word
+
+
+class AliasDef(BaseModel):
+    """Another name for a class or predicate (decision 105), with the language or a code flag, as on glossary
+    aliases (decision 90): `{text: grupo, lang: es}` or `{text: order_items, code: true}`."""
+    text: str
+    lang: str | None = None
+    code: bool = False
+
+
+def alias_texts(aliases: list) -> list[str]:
+    return [a if isinstance(a, str) else a.text for a in aliases]
+
 
 class MergeDef(BaseModel):
     """How unkeyed names of a class are joined by embedding similarity (decision 55). Exact keys and normalised
@@ -49,6 +85,7 @@ class MergeDef(BaseModel):
 
 class ClassDef(BaseModel):
     description: str = ""
+    aliases: list[str | AliasDef] = Field(default_factory=list)   # other names, shown to S1 (decision 105)
     parent: str | None = None
     key_pattern: str | None = None      # regex for S0/S1 keys, e.g. "ADR-\\d+"
     key_case: str = "upper"             # upper | lower | keep
@@ -75,13 +112,14 @@ class Cardinality(BaseModel):
 
 class PredicateDef(BaseModel):
     description: str = ""
+    aliases: list[str | AliasDef] = Field(default_factory=list)   # other names for the verb (decision 105)
     domain: list[str] | str
-    range: list[str] | str              # class names, or "string" | "date"
+    range: list[str] | str              # class names, or a literal type: string | date | integer | float | boolean | datetime
     enum: list[str] | None = None
     functional: bool = False
     s1: bool = False                    # may S1 propose this predicate from prose?
     verb: str | None = None             # sentence template for yes/no checks: "{s} supersedes {o}"
-    same_as: str | None = None          # standard property for the SPARQL view, e.g. dcterms:title
+    same_as: str | list[str] | None = None   # standard properties for the SPARQL view, e.g. dcterms:title
     support_min: float | None = None    # S1 only: this predicate's own support threshold (None: the engine's)
     shape: typing.Literal["definition"] | None = None   # S1 facts must have this shape (decision 71)
     # Verb metadata (decision 83): the name of the reverse reading ("partOf" -> "hasPart"), how many values each
@@ -98,7 +136,8 @@ class PredicateDef(BaseModel):
         return self.functional or (self.cardinality is not None and self.cardinality.objects == "one")
 
     def one_subject(self) -> bool:
-        """At most one subject per object (`cardinality.subjects: one`); only for entity ranges."""
+        """At most one subject per object (`cardinality.subjects: one`). On a literal range it makes the value
+        unique: no two subjects share it (decision 105)."""
         return self.cardinality is not None and self.cardinality.subjects == "one"
 
     def sentence(self, name: str, s: str, o: str) -> str:
@@ -107,7 +146,7 @@ class PredicateDef(BaseModel):
         if self.verb:
             return self.verb.format(s=s, o=o)
         words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name).replace("_", " ").lower()
-        if all(r in ("string", "date") for r in self.ranges()):
+        if all(r in LITERALS for r in self.ranges()):
             return f'the {words} of {s} is "{o}"'
         return f"{s} {words} {o}"
 
@@ -116,6 +155,9 @@ class PredicateDef(BaseModel):
 
     def ranges(self) -> list[str]:
         return [self.range] if isinstance(self.range, str) else list(self.range)
+
+    def same_as_list(self) -> list[str]:
+        return [self.same_as] if isinstance(self.same_as, str) else list(self.same_as or [])
 
 
 class ArrowRule(BaseModel):
@@ -218,16 +260,19 @@ class SourceDef(BaseModel):
 
 class Schema(BaseModel):
     version: str
+    # What the schema is (decision 105): a stable id (lowercase, `-` or `_`) and a readable name. Optional.
+    id: str | None = None
+    name: str | None = None
     extends: list[str] = Field(default_factory=list)   # "core" (shipped with Owler) or paths to other schema files
-    classes: dict[str, ClassDef]
-    predicates: dict[str, PredicateDef]
+    classes: dict[str, ClassDef] = Field(default_factory=dict)
+    predicates: dict[str, PredicateDef] = Field(default_factory=dict)
     sources: dict[str, SourceDef] = Field(default_factory=dict)
     # Visibility of every class, predicate and source that does not set its own (decision 86). `internal` by
     # default: an element is shown to a customer-facing view only when the schema says so.
     default_visibility: Visibility = "internal"
 
     def is_literal_range(self, pred: str) -> bool:
-        return all(r in ("string", "date") for r in self.predicates[pred].ranges())
+        return all(r in LITERALS for r in self.predicates[pred].ranges())
 
     def ancestors(self, cls: str) -> list[str]:
         """The class, its parents, and `Thing`: a domain or range of Thing accepts any class (decision 101)."""
@@ -246,14 +291,19 @@ class Schema(BaseModel):
                 errs.append(f"predicate {p}: support_min must be in (0, 1]")
             if d.functional and d.cardinality and d.cardinality.objects == "many":
                 errs.append(f"predicate {p}: functional: true contradicts cardinality.objects: many")
-            if d.one_subject() and all(r in ("string", "date") for r in d.ranges()):
-                errs.append(f"predicate {p}: cardinality.subjects: one needs an entity range")
+            lits = [r for r in d.ranges() if r in LITERALS]
+            if lits and len(lits) != len(d.ranges()):
+                errs.append(f"predicate {p}: a range mixes literal types and classes")
+            for v in d.enum or []:
+                bad = [r for r in lits if literal_error(r, v)]
+                if lits and len(bad) == len(lits):
+                    errs.append(f"predicate {p}: enum value {v!r} is not {_a(lits[0])}")
             if d.inverse is not None:
                 if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", d.inverse):
                     errs.append(f"predicate {p}: inverse {d.inverse!r} must be a name like hasPart")
                 elif d.inverse in self.predicates and d.inverse != p:
                     errs.append(f"predicate {p}: inverse {d.inverse!r} is already a predicate")
-                elif all(r in ("string", "date") for r in d.ranges()):
+                elif all(r in LITERALS for r in d.ranges()):
                     errs.append(f"predicate {p}: inverse needs an entity range")
         for c, d in self.classes.items():
             if d.parent and d.parent not in self.classes:
@@ -349,13 +399,29 @@ class Schema(BaseModel):
                 if c not in self.classes and c != ANY:
                     errs.append(f"predicate {p}: unknown domain {c}")
             for r in d.ranges():
-                if r not in self.classes and r not in ("string", "date", ANY):
+                if r not in self.classes and r not in LITERALS and r != ANY:
                     errs.append(f"predicate {p}: unknown range {r}")
-            if d.same_as:
+            for v in d.same_as_list():
                 try:
-                    vocab_iri(d.same_as)
+                    vocab_iri(v)
                 except ValueError as e:
                     errs.append(f"predicate {p}: {e}")
+        errs += self._check_names()
+        return errs
+
+    def _check_names(self) -> list[str]:
+        """The schema id, and aliases (decision 105): an alias is not empty and does not name another element."""
+        errs = []
+        if self.id is not None and not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", self.id):
+            errs.append(f"schema id {self.id!r}: use lowercase letters, digits, - or _")
+        names = {n.lower(): f"class {n}" for n in self.classes} | {n.lower(): f"predicate {n}" for n in self.predicates}
+        for kind, items in (("class", self.classes), ("predicate", self.predicates)):
+            for n, d in items.items():
+                for a in alias_texts(d.aliases):
+                    if not a.strip():
+                        errs.append(f"{kind} {n}: empty alias")
+                    elif a.strip().lower() in names and names[a.strip().lower()] != f"{kind} {n}":
+                        errs.append(f"{kind} {n}: alias {a!r} is the name of {names[a.strip().lower()]}")
         return errs
 
     def _prep(self, cls: str, text: str) -> str:
@@ -398,6 +464,18 @@ class Schema(BaseModel):
 
 
 CORE_DIR = Path(__file__).parent / "schemas"
+JSON_SCHEMA = CORE_DIR / "schema.json"
+
+
+def json_schema() -> dict:
+    """The JSON Schema of schema.yaml (decision 105), from the models above; shipped as `schemas/schema.json` so an
+    editor can check a schema file (`# yaml-language-server: $schema=<path or URL>`). Load-time rules that need the
+    whole schema (unknown classes, alias clashes) stay in `validate_self`."""
+    js = Schema.model_json_schema()
+    return {"$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$id": "https://owler.dev/schema/schema.json", **js,
+            "title": "Owler schema.yaml",
+            "description": "Classes, predicates and sources of an Owler domain."}
 
 
 def _as_list(x) -> list:
@@ -413,7 +491,7 @@ def _fold_predicate(mine: dict, base: dict) -> dict:
     mine = dict(mine)
     if mine.pop("replace", False) or not isinstance(base, dict):
         return mine
-    lit = lambda r: any(x in ("string", "date") for x in r)
+    lit = lambda r: any(x in LITERALS for x in r)
     md, mr, bd, br = (_as_list(mine.get("domain")), _as_list(mine.get("range")),
                       _as_list(base.get("domain")), _as_list(base.get("range")))
     if not (md and mr and bd and br) or lit(mr) or lit(br):
@@ -526,8 +604,9 @@ def to_shacl(schema: Schema, completeness: bool = False) -> Graph:
             g.add((ip, SH.maxCount, Literal(1)))
         if schema.is_literal_range(p):
             g.add((ps, SH.nodeKind, SH.Literal))
-            if "date" in d.ranges():
-                g.add((ps, SH.pattern, Literal(r"^\d{4}-\d{2}-\d{2}")))
+            pats = [LITERAL_PATTERNS[r] for r in d.ranges()]
+            if None not in pats:        # a `string` in the range accepts any text (decision 105)
+                g.add((ps, SH.pattern, Literal("|".join(f"(?:{x})" for x in pats) if len(pats) > 1 else pats[0])))
             if d.enum:
                 head = BNode()
                 Collection(g, head, [Literal(v) for v in d.enum])

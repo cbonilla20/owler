@@ -1,0 +1,877 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://owler.dev/schema/schema.json",
+  "$defs": {
+    "AliasDef": {
+      "description": "Another name for a class or predicate (decision 105), with the language or a code flag, as on glossary\naliases (decision 90): `{text: grupo, lang: es}` or `{text: order_items, code: true}`.",
+      "properties": {
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "lang": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lang"
+        },
+        "code": {
+          "default": false,
+          "title": "Code",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "AliasDef",
+      "type": "object"
+    },
+    "ArrowRule": {
+      "properties": {
+        "predicate": {
+          "title": "Predicate",
+          "type": "string"
+        },
+        "reverse": {
+          "default": false,
+          "title": "Reverse",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "predicate"
+      ],
+      "title": "ArrowRule",
+      "type": "object"
+    },
+    "ArrowsDef": {
+      "description": "What a Mermaid arrow states (decision 57). First match wins: the arrow's label (case-insensitive, exact), then\nits style (solid `-->`, dotted `-.->`, thick `==>`), then `default`.",
+      "properties": {
+        "default": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ArrowRule"
+            }
+          ],
+          "default": "dependsOn",
+          "title": "Default"
+        },
+        "styles": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/ArrowRule"
+              }
+            ]
+          },
+          "propertyNames": {
+            "enum": [
+              "solid",
+              "dotted",
+              "thick"
+            ]
+          },
+          "title": "Styles",
+          "type": "object"
+        },
+        "labels": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/ArrowRule"
+              }
+            ]
+          },
+          "title": "Labels",
+          "type": "object"
+        }
+      },
+      "title": "ArrowsDef",
+      "type": "object"
+    },
+    "BlocksDef": {
+      "properties": {
+        "arrows": {
+          "$ref": "#/$defs/ArrowsDef"
+        }
+      },
+      "title": "BlocksDef",
+      "type": "object"
+    },
+    "Cardinality": {
+      "description": "How many values each end of a predicate may have (decision 83). `objects: one`: a subject has at most one\nobject (the same as `functional: true`); `subjects: one`: an object has at most one subject.",
+      "properties": {
+        "objects": {
+          "default": "many",
+          "enum": [
+            "one",
+            "many"
+          ],
+          "title": "Objects",
+          "type": "string"
+        },
+        "subjects": {
+          "default": "many",
+          "enum": [
+            "one",
+            "many"
+          ],
+          "title": "Subjects",
+          "type": "string"
+        }
+      },
+      "title": "Cardinality",
+      "type": "object"
+    },
+    "ClassDef": {
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "aliases": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/AliasDef"
+              }
+            ]
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent"
+        },
+        "key_pattern": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key Pattern"
+        },
+        "key_case": {
+          "default": "upper",
+          "title": "Key Case",
+          "type": "string"
+        },
+        "key_policy": {
+          "default": "strict",
+          "enum": [
+            "strict",
+            "loose"
+          ],
+          "title": "Key Policy",
+          "type": "string"
+        },
+        "required": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Required",
+          "type": "array"
+        },
+        "triage": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Triage"
+        },
+        "same_as": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Same As",
+          "type": "array"
+        },
+        "merge": {
+          "$ref": "#/$defs/MergeDef"
+        },
+        "glossary": {
+          "default": false,
+          "title": "Glossary",
+          "type": "boolean"
+        },
+        "visibility": {
+          "anyOf": [
+            {
+              "enum": [
+                "public",
+                "customer",
+                "internal"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Visibility"
+        },
+        "profiles": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Profiles",
+          "type": "array"
+        }
+      },
+      "title": "ClassDef",
+      "type": "object"
+    },
+    "GlossaryDef": {
+      "description": "Which class a glossary's terms are (decision 90).",
+      "properties": {
+        "class": {
+          "default": "Concept",
+          "title": "Class",
+          "type": "string"
+        }
+      },
+      "title": "GlossaryDef",
+      "type": "object"
+    },
+    "MergeDef": {
+      "description": "How unkeyed names of a class are joined by embedding similarity (decision 55). Exact keys and normalised\naliases always join; this only governs the embedding step.",
+      "properties": {
+        "embedding": {
+          "default": true,
+          "title": "Embedding",
+          "type": "boolean"
+        },
+        "propose": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Propose"
+        },
+        "auto": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Auto"
+        }
+      },
+      "title": "MergeDef",
+      "type": "object"
+    },
+    "PredicateDef": {
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "aliases": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/AliasDef"
+              }
+            ]
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "domain": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Domain"
+        },
+        "range": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Range"
+        },
+        "enum": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Enum"
+        },
+        "functional": {
+          "default": false,
+          "title": "Functional",
+          "type": "boolean"
+        },
+        "s1": {
+          "default": false,
+          "title": "S1",
+          "type": "boolean"
+        },
+        "verb": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Verb"
+        },
+        "same_as": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Same As"
+        },
+        "support_min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Support Min"
+        },
+        "shape": {
+          "anyOf": [
+            {
+              "const": "definition",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shape"
+        },
+        "inverse": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inverse"
+        },
+        "cardinality": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Cardinality"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "visibility": {
+          "anyOf": [
+            {
+              "enum": [
+                "public",
+                "customer",
+                "internal"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Visibility"
+        },
+        "profiles": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Profiles",
+          "type": "array"
+        },
+        "replace": {
+          "default": false,
+          "title": "Replace",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "domain",
+        "range"
+      ],
+      "title": "PredicateDef",
+      "type": "object"
+    },
+    "RefMap": {
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "title": "Class",
+          "type": "string"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        }
+      },
+      "required": [
+        "class"
+      ],
+      "title": "RefMap",
+      "type": "object"
+    },
+    "RowMap": {
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "title": "Class",
+          "type": "string"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "facts": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/RefMap"
+              }
+            ]
+          },
+          "title": "Facts",
+          "type": "object"
+        },
+        "valid_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valid From"
+        }
+      },
+      "required": [
+        "class"
+      ],
+      "title": "RowMap",
+      "type": "object"
+    },
+    "SourceDef": {
+      "properties": {
+        "format": {
+          "title": "Format",
+          "type": "string"
+        },
+        "mapper": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mapper"
+        },
+        "map": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/RowMap"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Query"
+        },
+        "s1": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            }
+          ],
+          "default": false,
+          "title": "S1"
+        },
+        "blocks": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/BlocksDef"
+            }
+          ],
+          "default": false,
+          "title": "Blocks"
+        },
+        "changelog": {
+          "default": false,
+          "title": "Changelog",
+          "type": "boolean"
+        },
+        "steps": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/StepsDef"
+            }
+          ],
+          "default": false,
+          "title": "Steps"
+        },
+        "glossary": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/GlossaryDef"
+            }
+          ],
+          "default": false,
+          "title": "Glossary"
+        },
+        "authored": {
+          "default": false,
+          "title": "Authored",
+          "type": "boolean"
+        },
+        "ossie": {
+          "default": false,
+          "title": "Ossie",
+          "type": "boolean"
+        },
+        "sections": {
+          "default": false,
+          "title": "Sections",
+          "type": "boolean"
+        },
+        "doc_entity": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Doc Entity"
+        },
+        "visibility": {
+          "anyOf": [
+            {
+              "enum": [
+                "public",
+                "customer",
+                "internal"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Visibility"
+        },
+        "profiles": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Profiles",
+          "type": "array"
+        }
+      },
+      "required": [
+        "format"
+      ],
+      "title": "SourceDef",
+      "type": "object"
+    },
+    "StepsDef": {
+      "description": "Which headings introduce a numbered procedure (decision 84): a regex with a `name` group, matched\ncase-insensitively against the heading text. Default: \"Process:\", \"Procedure:\", \"Runbook:\", \"Workflow:\".",
+      "properties": {
+        "heading": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Heading"
+        }
+      },
+      "title": "StepsDef",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "version": {
+      "title": "Version",
+      "type": "string"
+    },
+    "id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Id"
+    },
+    "name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Name"
+    },
+    "extends": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Extends",
+      "type": "array"
+    },
+    "classes": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ClassDef"
+      },
+      "title": "Classes",
+      "type": "object"
+    },
+    "predicates": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PredicateDef"
+      },
+      "title": "Predicates",
+      "type": "object"
+    },
+    "sources": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SourceDef"
+      },
+      "title": "Sources",
+      "type": "object"
+    },
+    "default_visibility": {
+      "default": "internal",
+      "enum": [
+        "public",
+        "customer",
+        "internal"
+      ],
+      "title": "Default Visibility",
+      "type": "string"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": "Owler schema.yaml",
+  "type": "object",
+  "description": "Classes, predicates and sources of an Owler domain."
+}

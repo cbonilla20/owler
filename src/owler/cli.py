@@ -445,14 +445,16 @@ def _ingest_report(eng: Engine, results: list[dict], path: Path | None) -> None:
 
 def schema_summary(sc) -> dict:
     """Classes and verbs of a schema with what each verb means and why it is there (decision 83)."""
+    from .schema import alias_texts
     preds = {}
     for n, d in sc.predicates.items():
         card = {"objects": "one" if d.one_object() else "many", "subjects": "one" if d.one_subject() else "many"}
         preds[n] = {"domain": d.domains(), "range": d.ranges(), "reads_as": d.verb, "inverse": d.inverse,
-                    "cardinality": card, "same_as": d.same_as, "s1": d.s1, "description": d.description,
-                    "reason": d.reason}
-    return {"version": sc.version, "extends": sc.extends,
-            "classes": {n: {"parent": d.parent, "description": d.description} for n, d in sc.classes.items()},
+                    "cardinality": card, "same_as": d.same_as_list(), "s1": d.s1, "description": d.description,
+                    "reason": d.reason, "aliases": alias_texts(d.aliases)}
+    return {"id": sc.id, "name": sc.name, "version": sc.version, "extends": sc.extends,
+            "classes": {n: {"parent": d.parent, "description": d.description, "aliases": alias_texts(d.aliases)}
+                        for n, d in sc.classes.items()},
             "predicates": preds}
 
 
@@ -587,10 +589,15 @@ def pack_cmd(out: Path = typer.Option(Path("owler-pack"), "--out", help="Folder 
 
 
 @app.command("schema")
-def schema_cmd():
+def schema_cmd(json_schema: bool = typer.Option(False, "--json-schema",
+                                                help="Print the JSON Schema of schema.yaml (decision 105) and exit")):
     """The domain's classes and verbs: domain -> range, how each reads, its inverse, how many values each end may
     have, and why it is in the schema (decision 83). Reads schema.yaml only; no store needed."""
+    from .schema import json_schema as js
     from .schema import load_schema
+    if json_schema:
+        print(json.dumps(js(), indent=2, ensure_ascii=False))
+        raise typer.Exit(EXIT_OK)
     try:
         sc = load_schema(load_cfg().domain / "schema.yaml")
     except ValueError as e:
@@ -598,7 +605,8 @@ def schema_cmd():
     r = schema_summary(sc)
     if State.json:
         emit(r)
-    print(f"schema {r['version']}" + (f" (extends {', '.join(r['extends'])})" if r["extends"] else ""))
+    print(f"schema {r['id'] + ' ' if r['id'] else ''}{r['version']}" + (f": {r['name']}" if r["name"] else "")
+          + (f" (extends {', '.join(r['extends'])})" if r["extends"] else ""))
     print("\nclasses:")
     for n, c in r["classes"].items():
         print(f"  {n}" + (f" < {c['parent']}" if c["parent"] else "") + (f": {c['description']}" if c["description"] else ""))

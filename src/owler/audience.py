@@ -26,7 +26,7 @@ from __future__ import annotations
 import duckdb
 
 from .db import DB, DDL
-from .schema import ANY, Schema
+from .schema import ANY, LITERALS, Schema
 from .store import Store
 
 LEVELS = {"public": 0, "customer": 1, "internal": 2}
@@ -50,7 +50,7 @@ def cut_schema(schema: Schema, level: str, profile: str | None) -> Schema:
         if not visible(d, schema, level, profile):
             continue
         dom = [c for c in d.domains() if c in classes or c == ANY]
-        rng = [r for r in d.ranges() if r in classes or r in ("string", "date", ANY)]
+        rng = [r for r in d.ranges() if r in classes or r in LITERALS or r == ANY]
         if dom and rng:
             preds[p] = d.model_copy(update={"domain": dom, "range": rng})
     sources = {k: s for k, s in schema.sources.items() if visible(s, schema, level, profile)}

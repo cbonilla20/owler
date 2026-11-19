@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .llm import LLM, BadModelOutput
 from .models import Candidate, Ref
-from .schema import ANY, Schema
+from .schema import ANY, Schema, alias_texts
 
 SYSTEM = (
     "You extract facts from a document chunk into JSON. Use ONLY the allowed classes and predicates. "
@@ -38,20 +38,27 @@ def _scope(schema: Schema, preds: list[str] | None) -> tuple[list[str], list[str
     return classes, [p for p in schema.predicates if p in preds]
 
 
+def _aka(aliases: list) -> str:
+    """Other names in the card, only when the schema gives some (decision 105): a schema without aliases keeps its
+    prompt, and so its recorded answers, byte for byte."""
+    names = alias_texts(aliases)
+    return f" (also called {', '.join(names)})" if names else ""
+
+
 def schema_card(schema: Schema, preds: list[str] | None = None) -> str:
     classes, plist = _scope(schema, preds)
     lines = ["Classes:"]
     for c in classes:
         d = schema.classes[c]
         kp = f" (id pattern {d.key_pattern})" if d.key_pattern else ""
-        lines.append(f"- {c}{kp}: {d.description}")
+        lines.append(f"- {c}{kp}{_aka(d.aliases)}: {d.description}")
     if any(ANY in schema.predicates[p].domains() + schema.predicates[p].ranges() for p in plist if schema.predicates[p].s1):
         lines.append(f"- {ANY}: any of the classes above")
     lines.append("Predicates:")
     for p in plist:
         d = schema.predicates[p]
         if d.s1:
-            lines.append(f"- {p}: {'|'.join(d.domains())} -> {'|'.join(d.ranges())}: {d.description}")
+            lines.append(f"- {p}{_aka(d.aliases)}: {'|'.join(d.domains())} -> {'|'.join(d.ranges())}: {d.description}")
     return "\n".join(lines)
 
 
