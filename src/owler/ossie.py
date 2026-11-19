@@ -3,11 +3,11 @@
 Ossie (incubating, spec 0.3.0.dev0) describes a warehouse's datasets, their fields, keys and the joins between them.
 That is the catalog a `map:` needs, so a warehouse that already has an Ossie model need not be mapped by hand:
 
-- dataset -> class (description; `ai_context` synonyms listed in it), `primary_key` (one field) -> a key template
+- dataset -> class (description; `ai_context` synonyms as `aliases`), `primary_key` (one field) -> a key template
   `<dataset>/{field}` and a `key_pattern`;
 - relationship (`from` is the many side, single-column joins) -> a link predicate with `functional: true` and the
   `to` dataset's key template filled from the `from` column;
-- field -> a literal predicate (`date` for Date/DateTime types), its description and synonyms;
+- field -> a literal predicate (`date` for Date/DateTime types), its description and synonyms (as `aliases`);
 - dataset -> a `format: sql` source whose query selects the fields (a field's `expression.sql` becomes
   `<expr> AS <name>` unless it is the plain column) from the dataset's `source`.
 
@@ -52,11 +52,13 @@ def _synonyms(ai) -> list[str]:
 
 def _desc(obj: dict, extra: str = "") -> str:
     d = (obj.get("description") or obj.get("label") or "").strip()
+    return " ".join(p for p in (d, extra) if p)
+
+
+def _aliases(obj: dict) -> dict:
+    """`ai_context` synonyms as the element's aliases (decision 105), so S1 sees them as other names."""
     syn = _synonyms(obj.get("ai_context"))
-    parts = [p for p in (d, extra) if p]
-    if syn:
-        parts.append("Also called: " + ", ".join(syn) + ".")
-    return " ".join(parts)
+    return {"aliases": syn} if syn else {}
 
 
 def _expr(field: dict) -> str | None:
@@ -83,7 +85,7 @@ def draft(model: dict) -> tuple[dict, list[str]]:
     for name, d in datasets.items():
         cls = class_name(name)
         pk = d.get("primary_key") or []
-        cdef = {"description": _desc(d) or f"A row of the {name} dataset."}
+        cdef = {"description": _desc(d) or f"A row of the {name} dataset.", **_aliases(d)}
         if len(pk) == 1:
             keys[name] = (pk[0], f"{name}/")
             cdef |= {"key_pattern": re.escape(f"{name}/") + ".+", "key_case": "keep", "merge": {"embedding": False}}
@@ -104,7 +106,7 @@ def draft(model: dict) -> tuple[dict, list[str]]:
         p = pred_name(r.get("name") or f"{fr}_{to}")
         preds[p] = {"description": _desc(r, f"The {class_name(fr)} refers to this {class_name(to)} "
                                             f"({fr}.{fc[0]} = {to}.{tc[0]}).").strip(),
-                    "domain": class_name(fr), "range": class_name(to), "functional": True}
+                    "domain": class_name(fr), "range": class_name(to), "functional": True, **_aliases(r)}
         links.setdefault(fr, []).append((p, to, fc[0]))
     for name, d in datasets.items():
         cls = class_name(name)
@@ -126,8 +128,8 @@ def draft(model: dict) -> tuple[dict, list[str]]:
             rng = "date" if f.get("datatype") in DATE_TYPES else "string"
             if p in preds and preds[p].get("range") != rng:
                 p = pred_name(f"{name}_{fname}")
-            entry = preds.setdefault(p, {"description": _desc(f) or f"The {fname} of the row.", "domain": [],
-                                         "range": rng})
+            entry = preds.setdefault(p, {"description": _desc(f) or f"The {fname} of the row.", **_aliases(f),
+                                         "domain": [], "range": rng})
             if cls not in entry["domain"]:
                 entry["domain"].append(cls)
             facts[p] = "{" + fname + "}"

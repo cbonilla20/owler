@@ -9,7 +9,7 @@ from pyshacl import validate
 from rdflib import Graph, Literal
 from rdflib.namespace import RDF
 
-from .schema import O, Schema, ent_iri, schema_graph, to_shacl
+from .schema import O, Schema, ent_iri, literal_error, schema_graph, to_shacl
 
 
 class Gate:
@@ -37,8 +37,9 @@ class Gate:
             if literal is None:
                 errs.append(f"{pred} needs a literal value")
             else:
-                if "date" in d.ranges() and not re.match(r"^\d{4}-\d{2}-\d{2}", literal):
-                    errs.append(f"{pred}: {literal!r} is not an ISO date")
+                bad = [literal_error(r, literal) for r in d.ranges()]
+                if all(bad):                # no type in the range accepts it (decision 105)
+                    errs.append(f"{pred}: {bad[0]}")
                 if d.enum and literal not in d.enum:
                     errs.append(f"{pred}: {literal!r} not in {d.enum}")
         else:
@@ -76,6 +77,13 @@ class Gate:
                 (obj_id, pred)).fetchall():
                 g.add((ent_iri(r["subject"]), RDF.type, O[r["class"]]))
                 g.add((ent_iri(r["subject"]), O[pred], ent_iri(obj_id)))
+        elif literal is not None and self.schema.predicates[pred].one_subject():   # a unique value (decision 105)
+            for r in self.conn.execute(
+                "SELECT a.subject, e.class FROM assertion a JOIN entity e ON e.id=a.subject WHERE a.object=? "
+                "AND NOT a.object_is_entity AND a.predicate=? AND a.status='accepted' AND a.retracted_at IS NULL",
+                (literal, pred)).fetchall():
+                g.add((ent_iri(r["subject"]), RDF.type, O[r["class"]]))
+                g.add((ent_iri(r["subject"]), O[pred], Literal(literal)))
         self.shacl_calls += 1
         conforms, _, text = validate(g, shacl_graph=self.shapes, inference="none", advanced=False)
         if conforms:

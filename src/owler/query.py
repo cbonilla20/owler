@@ -374,8 +374,8 @@ def projection(eng: Store, as_of: str | None = None) -> Graph:
         o = ent_iri(a["object"]) if a["object_is_entity"] else Literal(a["object"])
         g.add((subj, O[a["predicate"]], o))
         pdef = sc.predicates.get(a["predicate"])
-        if pdef and pdef.same_as:
-            g.add((subj, vocab_iri(pdef.same_as), o))
+        for v in (pdef.same_as_list() if pdef else []):
+            g.add((subj, vocab_iri(v), o))
         node = URIRef("urn:owler:a:" + a["id"])
         live[a["id"]] = node
         g.add((node, RDF.type, PROV.Entity))
