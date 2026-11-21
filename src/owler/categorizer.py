@@ -87,6 +87,8 @@ class MLXDecisionCategorizer:
 
         os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
         os.environ.setdefault("HF_HUB_OFFLINE", "1")          # the runner only downloads for a Hub id; never let it
+        from .categorizer_server_mlx import apply_memory_policy
+        apply_memory_policy()                                    # bounded MLX cache (decision 107)
         root = Path(self.model_path)
         spec = importlib.util.spec_from_file_location("owler_mlx_decision", root / "mlx_decision.py")
         mod = importlib.util.module_from_spec(spec)
@@ -97,7 +99,11 @@ class MLXDecisionCategorizer:
     def decide(self, state: str, questions: dict) -> dict:
         if self.model is None:
             self._load()
-        answers, _tokens = self.model.system_one(state, questions)
+        from .categorizer_server_mlx import release
+        try:
+            answers, _tokens = self.model.system_one(state, questions)
+        finally:
+            release()                                            # cached Metal buffers back to the system
         return answers
 
 
