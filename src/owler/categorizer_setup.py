@@ -7,7 +7,7 @@ operating system and hardware (or takes `--backend` / `--url`):
 
 | Backend | Where | Model | Server |
 |---|---|---|---|
-| `mlx` | macOS on Apple Silicon | `moritalous/Decision-2.0-Sol-2B-MLX-4bit` (4-bit, ~1 GB) | the folder's `mlx_decision.py` |
+| `mlx` | macOS on Apple Silicon | `moritalous/Decision-2.0-Sol-2B-MLX-4bit` (4-bit, ~1 GB) | `categorizer_server_mlx.py` (this package; runs the folder's `MLXDecision`) |
 | `torch` | Linux, Windows, Intel macOS (and Apple Silicon on request) | `vllm-sr/Decision-2.0-Sol-2B` (original, ~4 GB) | `categorizer_server.py` (this package) |
 | `remote` | anywhere | whatever the server runs | an existing System One server: a GPU box, a container, a cluster |
 
@@ -19,7 +19,9 @@ For `mlx` and `torch` it then
    background, on a loopback port, logging to `<config dir>/categorizer.log`. `torch` picks CUDA (NVIDIA, or AMD
    ROCm torch builds), then Apple MPS, then CPU; `--device` forces one, `--torch-index` points uv at a PyTorch wheel
    index (for example a CUDA build on Windows or a ROCm build on Linux). The model folder's Python runs, so this
-   only happens with `--trust-remote-code`;
+   only happens with `--trust-remote-code`. The `mlx` server enforces a memory policy (bounded MLX cache, cache
+   cleared after each request, a memory budget it exits over) and exits after `--idle-timeout` seconds without a
+   request (decision 107); `setup` starts it again;
 3. binds it in the models profile (engine `categorizer_local`, kind `http_systemone`, the thresholds measured for
    that model), after saving the profile as `models.yaml.bak`. With no profile yet, it writes one from the shipped
    `claude-agent` profile.
@@ -61,7 +63,7 @@ class Backend:
 
 MLX = Backend("mlx", "moritalous/Decision-2.0-Sol-2B-MLX-4bit", "mlx_decision.py",
               ("mlx>=0.32.3", "mlx-lm>=0.32.0", "torch>=2.15.0", "transformers>=5.17", "safetensors", "numpy",
-               "huggingface_hub", "fastapi", "uvicorn"),
+               "huggingface_hub"),
               {"support_min": 0.5, "triage_min": 0.65})             # 4-bit conversion
 TORCH = Backend("torch", "vllm-sr/Decision-2.0-Sol-2B", "modeling_decision2.py",
                 ("torch", "transformers>=5.17", "safetensors"),
@@ -129,6 +131,18 @@ def health(base_url: str, timeout: float = 3.0, key: str | None = None) -> dict 
         return None
 
 
+def alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:                    # exists, owned by someone else (or Windows quirks): treat as alive
+        return True
+    return True
+
+
 def status() -> dict:
     """What the models profile binds as categorizer, whether it answers, and what this machine would use."""
     f = find_models_file()
@@ -150,7 +164,12 @@ def status() -> dict:
         out["state"] = f"in-process ({spec.kind}): loads on first use"
     pid_file, log = state_files()
     if pid_file.exists():
-        out["started_by_owler"] = {"pid": int(pid_file.read_text().strip() or 0), "log": str(log)}
+        pid = int(pid_file.read_text().strip() or 0)
+        if alive(pid):
+            out["started_by_owler"] = {"pid": pid, "log": str(log)}
+        else:                                                          # exited (idle timeout, budget, crash)
+            pid_file.unlink(missing_ok=True)
+            out["last_log"] = str(log)
     out["this_machine"] = detect()
     return out
 
@@ -173,8 +192,13 @@ def download(dest: Path, backend: Backend = MLX) -> None:
         raise RuntimeError(f"{backend.repo} downloaded to {dest} but has no {backend.marker}")
 
 
+IDLE_TIMEOUT = 1800                # seconds without a request before the mlx server exits
+MAX_MEMORY_GB = 8.0                # the mlx server's memory budget (active + cache)
+
+
 def runner_command(model_dir: Path, port: int, backend: Backend = MLX, device: str = "auto",
-                   torch_index: str | None = None) -> list[str]:
+                   torch_index: str | None = None, idle_timeout: int = IDLE_TIMEOUT,
+                   max_memory_gb: float = MAX_MEMORY_GB) -> list[str]:
     uv = shutil.which("uv")
     if not uv:
         raise RuntimeError("uv not found: install it from https://docs.astral.sh/uv/")
@@ -183,15 +207,18 @@ def runner_command(model_dir: Path, port: int, backend: Backend = MLX, device: s
         argv += ["--index", torch_index]
     for d in backend.deps:
         argv += ["--with", d]
-    if backend is MLX:
-        return argv + ["python", str(model_dir / "mlx_decision.py"), "--host", "127.0.0.1", "--port", str(port)]
+    if backend is MLX:                 # never the folder's own server: it has no memory or lifetime policy
+        server = Path(__file__).with_name("categorizer_server_mlx.py")
+        return argv + ["python", "-I", str(server), "--model-dir", str(model_dir), "--host", "127.0.0.1",
+                       "--port", str(port), "--idle-timeout", str(idle_timeout), "--max-memory-gb", str(max_memory_gb)]
     server = Path(__file__).with_name("categorizer_server.py")
     return argv + ["python", "-I", str(server), "--model-dir", str(model_dir), "--device", device,
                    "--host", "127.0.0.1", "--port", str(port), "--name", backend.repo.split("/")[-1]]
 
 
 def start(model_dir: Path, port: int, wait: float = 600.0, backend: Backend = MLX, device: str = "auto",
-          torch_index: str | None = None) -> dict:
+          torch_index: str | None = None, idle_timeout: int = IDLE_TIMEOUT,
+          max_memory_gb: float = MAX_MEMORY_GB) -> dict:
     """Start the server in the background and wait for /health. The first start also builds its environment."""
     pid_file, log = state_files()
     log.parent.mkdir(parents=True, exist_ok=True)
@@ -201,7 +228,8 @@ def start(model_dir: Path, port: int, wait: float = 600.0, backend: Backend = ML
     detach = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32"
               else {"start_new_session": True})
     with log.open("ab") as out:
-        p = subprocess.Popen(runner_command(model_dir, port, backend, device, torch_index), cwd=work, env=env,
+        p = subprocess.Popen(runner_command(model_dir, port, backend, device, torch_index, idle_timeout,
+                                            max_memory_gb), cwd=work, env=env,
                              stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **detach)
     pid_file.write_text(str(p.pid))
     url = f"http://127.0.0.1:{port}/v1"
@@ -265,7 +293,8 @@ def thresholds_for(model: str | None) -> dict:
 
 def setup(model_dir: Path | None = None, port: int = 8000, trust_remote_code: bool = False,
           download_ok: bool = True, write_profile: bool = True, backend: str = "auto", device: str = "auto",
-          url: str | None = None, torch_index: str | None = None, api_key_env: str | None = None) -> dict:
+          url: str | None = None, torch_index: str | None = None, api_key_env: str | None = None,
+          idle_timeout: int = IDLE_TIMEOUT, max_memory_gb: float = MAX_MEMORY_GB) -> dict:
     st = status()
     if st["state"] == "running" or st["state"].startswith("in-process"):
         return {"action": "none", "reason": "a categorizer is already set", **st}
@@ -304,7 +333,8 @@ def setup(model_dir: Path | None = None, port: int = 8000, trust_remote_code: bo
         py = sorted(str(p.relative_to(folder)) for p in folder.rglob("*.py") if "__pycache__" not in p.parts)
         raise PermissionError(f"the {b.name} server executes Python from {folder} ({', '.join(py[:12])}"
                               f"{', …' if len(py) > 12 else ''}). Read it, then rerun with --trust-remote-code")
-    run = start(folder, port, backend=b, device=device, torch_index=torch_index)
+    run = start(folder, port, backend=b, device=device, torch_index=torch_index, idle_timeout=idle_timeout,
+                max_memory_gb=max_memory_gb)
     out = {"action": "started", "backend": b.name, "model_dir": str(folder), "downloaded": downloaded, **run}
     already = st["state"] == "unreachable" and st["model"] == run["model"]   # the profile points here already
     if write_profile and not already:
