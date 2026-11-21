@@ -22,6 +22,8 @@ class Thresholds:
     merge_auto: float = 0.95
     merge_propose: float = 0.80
     s1_min_quote_len: int = 8
+    merge_same_min: float = 0.95
+    merge_different_max: float = 0.30
     support_min: float | None = None   # None = the categorizer engine's value (models profile), else the default
     triage_min: float | None = None
 

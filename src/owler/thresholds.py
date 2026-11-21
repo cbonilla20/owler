@@ -21,6 +21,8 @@ DEFAULTS = {
     "merge_propose": 0.80,     # embedding similarity: below it a new entity, from it a merge proposal
     "merge_auto": 0.95,        # embedding similarity for an automatic join (also needs alias token overlap)
     "s1_min_quote_len": 8,     # characters an S1 quote needs ("a" or "the" would ground anywhere)
+    "merge_same_min": 0.95,    # consolidate: categorizer P(same thing) to accept a merge the name rules leave open
+    "merge_different_max": 0.30,  # consolidate: at or below it the categorizer rejects the merge (decision 106)
 }
 PROFILE_KEYS = ("support_min", "triage_min")         # what a categorizer engine may set
 PER_PREDICATE = ("support_min",)

@@ -275,6 +275,8 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
            discover: bool = typer.Option(False, help="First run on new material: let the extractor name relations and "
                                                      "kinds the schema lacks; they go to review as schema_gap and the "
                                                      "report groups them into suggested schema additions"),
+           consolidate: bool = typer.Option(False, "--consolidate", help="Afterwards, run `owler consolidate "
+                                            "--apply` (name rules first, the categorizer only for open pairs)"),
            dashboard_to: Path = DASHBOARD_OPT):
     """Ingest a file or directory under a frozen schema. Unknowns go to proposals, never to the schema."""
     eng = engine(live, replay_only, decision=not no_decision)
@@ -297,10 +299,16 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
     except Exception as e:  # noqa: BLE001 - CLI boundary: one clean error line with the type
         fail(f"{type(e).__name__}: {e}")
     warn_limits(results, eng.cfg)
+    cons = None
+    if consolidate:                                   # decision 106
+        from . import consolidate as co
+        cons = co.run(eng, apply=True, decide=not no_decision)
+        cons = {k: v for k, v in cons.items() if not k.endswith("_list") and k not in ("merges", "refused")} | {
+            "refused": len(cons["refused"])}
     _ingest_report(eng, results, report_to)
     post_dashboard(eng, dashboard_to)
     emit({"ingested": results, "llm_calls": eng.llm.calls, "llm_cache_hits": eng.llm.hits,
-          **({"agent": agent} if agent else {})})
+          **({"agent": agent} if agent else {}), **({"consolidate": cons} if cons else {})})
 
 
 @app.command("ingest-db")
@@ -471,15 +479,19 @@ def drift(root: Path = typer.Option(None, "--root", help="Folder to look for `fi
 
 
 @app.command()
-def consolidate(apply: bool = typer.Option(False, "--apply", help="Merge (default: only list what would merge)"),
+def consolidate(apply: bool = typer.Option(False, "--apply", help="Merge and decide (default: only list the plan)"),
+                decide: bool = typer.Option(True, "--decide/--no-decide", help="Ask the categorizer about merge "
+                                            "proposals the name rules leave open (with --apply)"),
                 dashboard_to: Path = DASHBOARD_OPT):
-    """One name, one thing (decision 103): merge entities S1 filed under different classes into the best supported
-    one, when every fact still fits its class. Entities with deterministic or reviewed facts never move. Each merge
-    is an accepted `merge` proposal (reason cross_class)."""
+    """One name, one thing (decisions 103, 106). Deterministic first: names that are one spelling merge (same
+    class); the same name under two classes merges into the best supported one, or into a subclass that refines a
+    parser's generic class; pending merge proposals are accepted or rejected by name rules. The categorizer only
+    answers the pairs the rules leave open, and only when sure; the rest stay pending. Every decision is an audited
+    proposal decided by `consolidate`."""
     from . import consolidate as co
-    eng = engine(decision=False)
-    r = co.run(eng, apply)
-    if r["merged"]:
+    eng = engine(decision=apply and decide)
+    r = co.run(eng, apply, decide)
+    if r.get("merged") or r.get("decided", {}).get("accepted"):
         post_dashboard(eng, dashboard_to)
     emit(r)
 

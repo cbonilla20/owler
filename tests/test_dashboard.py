@@ -97,3 +97,36 @@ def test_if_needed_skips_an_unchanged_store_and_rebuilds_after_a_change(golden_c
     assert "Storage choice" in out.read_text()
     assert dashboard.page_checks(out) is False               # the refresh kept the page's --no-checks mode
     assert not list(copy.glob("*.html")) and not (copy / query.GRAPH_CHECK_FILE).exists()
+
+
+def _chrome() -> str | None:
+    """A headless-capable Chrome or Chromium on this machine (OWLER_CHROME wins), else None."""
+    import os
+    import shutil
+    for c in (os.environ.get("OWLER_CHROME"), "google-chrome", "chromium", "chromium-browser", "chrome",
+              "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "/Applications/Chromium.app/Contents/MacOS/Chromium"):
+        if c and (shutil.which(c) or Path(c).is_file()):
+            return shutil.which(c) or c
+    return None
+
+
+@pytest.mark.parametrize("tab", ["overview", "graph"])
+def test_dashboard_renders_without_script_errors(home, tmp_path, tab):
+    """The page must run, not only be generated: a script error leaves every tab blank (a `const` read before its
+    declaration did, after decision 105). Needs a local Chrome or Chromium; skipped without one."""
+    import subprocess
+    chrome = _chrome()
+    if not chrome:
+        pytest.skip("no Chrome/Chromium (set OWLER_CHROME)")
+    out = tmp_path / "dash.html"
+    r = CliRunner().invoke(app, ["--home", str(home), "--domain", str(DOMAIN), "dashboard", "--out", str(out)])
+    assert r.exit_code == 0, r.output
+    p = subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-sandbox", "--enable-logging=stderr",
+                        f"--user-data-dir={tmp_path / 'profile'}", "--virtual-time-budget=5000", "--dump-dom",
+                        f"{out.as_uri()}#{tab}"], check=False, capture_output=True, text=True, timeout=120)
+    errors = [ln for ln in p.stderr.splitlines() if "CONSOLE" in ln and ("Uncaught" in ln or "Error" in ln)]
+    assert not errors, errors
+    assert 'class="card kpi"' in p.stdout                                   # the overview tiles were drawn
+    if tab == "graph":
+        assert "Most connected" in p.stdout                                 # the graph side panel was drawn

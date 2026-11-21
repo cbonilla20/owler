@@ -200,7 +200,8 @@ Shipped schema packs add what a team's operating model needs; a domain lists the
 owler path "#33" "@heidi"                         # the shortest chain of facts between two entities, with quotes
 owler entity ADR-3 --predicate supersedes --depth 3   # a filtered neighbourhood
 owler drift                                       # facts whose quote is gone from the file/table/repo; new items
-owler consolidate --apply                         # one name filed under two classes by S1: merged when every fact fits
+owler consolidate --apply                         # one name, one thing: spelling variants, cross-class names, merge
+                                                  # proposals by name rules; the categorizer only for open pairs
 owler pack --max-tokens 30000 --out pack/         # a context pack (markdown + JSON-LD) for an agent to load
 owler mcp --visibility customer --profile support # serve only what that audience may see (schema `visibility`)
 owler map draft --from model.ossie.yaml           # a map: draft from an Apache Ossie model (or --from-db CONNECTION)

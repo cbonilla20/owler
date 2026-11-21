@@ -11,6 +11,7 @@ those commits still says 0.1.0.
 ## [Unreleased]
 
 ### Added
+- `owler consolidate` is an automated clean-up step (`--apply`, or `owler ingest --consolidate`): names that are one spelling merge within a class; a parser's generic class is refined by a same-named subclass entity; pending embedding merge proposals are accepted or rejected by name rules (spelling, acronym, vendor words; numbers, negation, code names, narrower names), and the categorizer decides only the pairs the rules leave open, when P(same) >= `merge_same_min` (0.95) or <= `merge_different_max` (0.30); the rest stay pending. Every decision is an audited proposal (decision 106).
 - Schema additions from the Neo4j Ontology Graph Specification: `aliases` on classes and predicates (shown to the extractor), literal ranges `integer`, `float`, `boolean` and `datetime`, `cardinality.subjects: one` on a literal range for unique values, a JSON Schema for `schema.yaml` (`src/owler/schemas/schema.json`, `owler schema --json-schema`), optional schema `id` and `name`, and `same_as` lists on predicates. `owler map draft` writes Ossie synonyms as `aliases` (decision 105).
 - `owler categorizer setup` on any OS: `--backend auto|mlx|torch` (auto: `mlx` on Apple Silicon, `torch` elsewhere), `--device auto|cuda|mps|cpu`, `--torch-index` for CUDA or ROCm wheels, and `--url` (+ `--api-key-env`) to bind an existing System One server. The `torch` backend serves the original `vllm-sr/Decision-2.0-Sol-2B` with `owler/categorizer_server.py` in a throwaway uv environment; `owler categorizer status` shows what this machine would use (decision 104).
 - `owler consolidate [--apply]`: entities S1 filed under two or more classes with the same name merge into the best supported one when every fact fits its class; entities with deterministic or reviewed facts never move; each merge is an accepted `merge` proposal with reason `cross_class` (decision 103).
@@ -41,6 +42,7 @@ those commits still says 0.1.0.
 ### Fixed
 - The MLX categorizer server started by `owler categorizer setup` (and `scripts/serve-categorizer-mlx.sh`) is now Owler's `categorizer_server_mlx.py` instead of the model folder's `mlx_decision.py` server: a bounded MLX cache cleared after every request, an 8 GB memory budget (`--max-memory-gb`; exits with code 75 when over), an idle timeout (`--idle-timeout`, 1800 s; exits 0, `setup` restarts it), at most 256 questions and 4 MB per request, and memory figures in `/health`. One server had grown to 27 GB over four days; under the new policy it stays at about 1.7 GB (decision 107).
 - Accepting a merge failed whenever the removed entity was the subject of a fact (DuckDB cannot update a foreign-key column a row with evidence uses); those facts now move as copies that take over their evidence (decision 103).
+- `owler dashboard` pages were blank since decision 105: the graph code read a constant before declaring it, so the script stopped before drawing any tab. A test now renders the page in headless Chrome (skipped where none is installed) (decision 105).
 
 ## [0.6.0] - 2026-11-16
 
