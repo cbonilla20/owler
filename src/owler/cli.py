@@ -957,14 +957,18 @@ def categorizer_setup(backend: str = typer.Option("auto", help="auto (by OS and 
                       trust_remote_code: bool = typer.Option(False, help="Allow the Python shipped in the model "
                                                                          "folder to execute"),
                       download: bool = typer.Option(True, help="Download the model when no folder is found"),
-                      write_profile: bool = typer.Option(True, help="Bind the server as categorizer in models.yaml")):
+                      write_profile: bool = typer.Option(True, help="Bind the server as categorizer in models.yaml"),
+                      idle_timeout: int = typer.Option(1800, help="mlx backend: seconds without a request before the "
+                                                                  "server exits (0 = never)"),
+                      max_memory_gb: float = typer.Option(8.0, help="mlx backend: memory budget; the server exits "
+                                                                    "when it stays over it after a request")):
     """Prepare a categorizer for this machine when none is set (any OS), or bind one that runs elsewhere.
     Optional: Owler runs without one. `owler categorizer status` shows what this machine would use."""
     from .categorizer_setup import setup
     try:
         out = setup(model_dir=model_dir, port=port, trust_remote_code=trust_remote_code, download_ok=download,
                     write_profile=write_profile, backend=backend, device=device, url=url, torch_index=torch_index,
-                    api_key_env=api_key_env)
+                    api_key_env=api_key_env, idle_timeout=idle_timeout, max_memory_gb=max_memory_gb)
     except PermissionError as e:
         fail(str(e), EXIT_DEP)
     except Exception as e:  # noqa: BLE001 - CLI boundary

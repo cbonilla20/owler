@@ -39,6 +39,7 @@ those commits still says 0.1.0.
 - **Breaking:** store format 3 (`alias.lang`, `alias.code`). A store made by 0.6.0 opens for writing as before (it is migrated on open); a read-only command on it asks for `owler migrate` once (decision 90).
 
 ### Fixed
+- The MLX categorizer server started by `owler categorizer setup` (and `scripts/serve-categorizer-mlx.sh`) is now Owler's `categorizer_server_mlx.py` instead of the model folder's `mlx_decision.py` server: a bounded MLX cache cleared after every request, an 8 GB memory budget (`--max-memory-gb`; exits with code 75 when over), an idle timeout (`--idle-timeout`, 1800 s; exits 0, `setup` restarts it), at most 256 questions and 4 MB per request, and memory figures in `/health`. One server had grown to 27 GB over four days; under the new policy it stays at about 1.7 GB (decision 107).
 - Accepting a merge failed whenever the removed entity was the subject of a fact (DuckDB cannot update a foreign-key column a row with evidence uses); those facts now move as copies that take over their evidence (decision 103).
 
 ## [0.6.0] - 2026-11-16
