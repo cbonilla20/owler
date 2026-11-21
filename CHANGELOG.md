@@ -40,6 +40,7 @@ those commits still says 0.1.0.
 
 ### Fixed
 - Accepting a merge failed whenever the removed entity was the subject of a fact (DuckDB cannot update a foreign-key column a row with evidence uses); those facts now move as copies that take over their evidence (decision 103).
+- `owler dashboard` pages were blank since decision 105: the graph code read a constant before declaring it, so the script stopped before drawing any tab. A test now renders the page in headless Chrome (skipped where none is installed) (decision 105).
 
 ## [0.6.0] - 2026-11-16
 

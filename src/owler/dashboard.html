@@ -312,9 +312,9 @@ function renderOverview() {
 // ================= GRAPH =================
 const G = (() => {
   const cv = $("#gcanvas"), wrap = $("#gcanvas-wrap"), ctx = cv.getContext("2d");
+  const LITS = ["string", "date", "integer", "float", "boolean", "datetime"];   // before `st`: isLit is hoisted, LITS is not
   const st = { cls: new Set(D.classes.filter(c => c.entities).map(c => c.name)), preds: new Set(D.predicates.filter(p => p.live && !isLit(p)).map(p => p.name)),
     origins: new Set(ORIGINS), unlinked: false, q: "", sel: null, selFact: null, hood: false, depth: 1 };
-  const LITS = ["string", "date", "integer", "float", "boolean", "datetime"];
   function isLit(p) { return p.range.every(r => LITS.includes(r)); }
   const N = new Map();       // id -> node (positions persist across filters)
   let nodes = [], edges = [], k = 1, tx = 0, ty = 0, W = 0, H = 0, alpha = 1, raf = 0, hover = null, hoverEdge = null;
