@@ -10,20 +10,23 @@ uv run owler demo --offline        # about 2 s, no model servers; 153 entities, 
 ```
 `--offline` uses recorded model answers and hashing embeddings. For real embeddings and live model calls use `uv run owler demo`
 (needs the servers of your models profile up, see `owler doctor`, and their key in `.env`; `--live` re-runs every generator call, about 5 minutes).
-The store is `.owler/demo/owler.db`. Rebuilding deletes it, so **disable the MCP server first** (DuckDB allows one writer).
+The store is `~/.owler/demo/owler.db`, the `demo` ontology of the workspace. The committed server opens it per tool call,
+so rebuilding works while it runs; a one-store server (`owler -w demo mcp`) must be stopped first (DuckDB allows one writer).
 
 ## 2. Register the server
 
 Project scope: `.mcp.json` at the repo root is already committed:
 
 ```json
-{ "mcpServers": { "owler": { "command": "uv", "args": ["run", "owler", "--home", ".owler/demo", "mcp"] } } }
+{ "mcpServers": { "owler": { "command": "uv", "args": ["run", "owler", "mcp"] } } }
 ```
-Start Claude Code **from the repo root** so the relative paths resolve, then approve the project server in `/mcp`.
+This serves every ontology in `~/.owler`: the agent calls `owler_ontologies` first, then passes `ontology` to the other
+tools. Use `["run", "owler", "-w", "demo", "mcp"]` for one ontology with its `find_<class>`/`get_<class>` tools.
+Approve the project server in `/mcp`. Remove `OWLER_HOME` from this checkout's `.env`, or it pins the server to one store.
 
 From another directory (user scope):
 ```
-claude mcp add owler -- uv --directory /path/to/owler run owler --home .owler/demo mcp
+claude mcp add owler -- uv --directory /path/to/owler run owler mcp
 ```
 For the review tools add `--allow-review` at the end (the store then opens read-write: no other process can use it).
 
@@ -68,7 +71,7 @@ refused; without `--allow-review` the review tools are absent.
 | Symptom | Cause / fix |
 |---|---|
 | Server fails to start, "database is locked" | Another owler process holds the store (a second `owler mcp`, `ingest`, or `demo`). Stop it |
-| "no database at .owler/demo/owler.db" | Run `uv run owler demo --offline` first |
+| "no database at ~/.owler/demo/owler.db" | Run `uv run owler demo --offline` first |
 | Tools list is empty, `uv: command not found` | Claude Code does not see `uv` on its PATH; use the absolute path to `uv` in `command` |
 | Search returns odd hits | An offline store uses hashing embeddings (surface similarity only). Build with `uv run owler demo` for real embeddings |
 | Answers lack quotes | They should not: report it as a bug. `owler verify` re-checks every quote against the stored source |

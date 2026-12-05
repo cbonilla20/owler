@@ -24,7 +24,7 @@ the owner sends you.
 uv tool install git+ssh://git@github.com/cbonilla20/owler.git@v0.6.0   # or: uv tool install owler-0.6.0-py3-none-any.whl
 owler --version
 owler smoke                           # offline, no model: the bundled golden domain, recorded answers, all checks
-owler demo --offline                  # builds ./.owler/demo from the bundled example and shows what it knows
+owler demo --offline                  # builds ~/.owler/demo from the bundled example and shows what it knows
 ```
 
 `smoke` and `demo --offline` need nothing else. To extract facts from **your own** documents, Owler needs a model
@@ -87,16 +87,28 @@ The CLI does not depend on this checkout or on the folder you run it in (decisio
 
 | Setting | Comes from (first match wins) |
 |---|---|
-| Store (`--home`) | `--home`, `OWLER_HOME` in the environment or in `./.env` of the folder you are in, else `./.owler` |
+| Store (`--home`, `-w`) | `--home DIR`, `-w NAME` (= `~/.owler/NAME`), `OWLER_HOME` in the environment or in `./.env` of the folder you are in, else `~/.owler/default` |
 | Domain (`--domain`) | `--domain`, the domain saved by `owler init` (absolute path), `OWLER_DOMAIN` (environment or `./.env`), else the bundled `examples/software-gold50` |
 | Model keys | the environment, `./.env`, `~/.config/owler/.env`, this checkout's `.env`; each engine names its variable (`api_key_env`, default `OWLER_LLM_KEY`) |
 | Models profile | `OWLER_MODELS`, `~/.config/owler/models.yaml`, this checkout's untracked `models.yaml` (never the current folder); none = offline mode |
 
 Only `OWLER_*` keys are read from any `.env`, so running Owler inside another project never loads that project's secrets. `OWLER_HOME` and `OWLER_DOMAIN` are taken only from the current folder's `.env`, never from the user or checkout one. `OWLER_CONFIG_DIR` (or `$XDG_CONFIG_HOME/owler`) moves the user config folder.
 
+### The workspace
+
+Every ontology is a folder under `~/.owler/` (`OWLER_WORKSPACE` moves it), outside your projects and outside this
+checkout, and is named by that folder: `owler -w NAME ...` opens it from any directory (decision 108).
+
+```bash
+owler workspace list                               # ontologies, their schema, size and state (locked while ingesting)
+owler workspace import old/.owler/store --as sales # copy an existing store and its domain into ~/.owler/sales
+owler mcp                                          # serve every ontology: owler_ontologies + an `ontology` argument
+owler -w sales mcp                                 # serve one, with find_<class>/get_<class> from its schema
+```
+
 ```bash
 cd ~/some-project
-owler init --domain ~/domains/software     # store in ./.owler, domain saved as an absolute path
+owler -w software init --domain ~/domains/software   # store in ~/.owler/software, domain saved as an absolute path
 owler ingest docs --kind doc --glob '*.md' --report report.md   # what was accepted, refused and why
 owler report --source ARCHITECTURE        # the same report later, for the whole store or some files
 ```
@@ -221,7 +233,7 @@ git config core.hooksPath scripts/hooks         # once per clone: ruff + offline
 uv run owler --json smoke          # hermetic end-to-end with thresholds (exit 2 if one fails)
 
 # then explore the store the demo built
-H=.owler/demo
+H=~/.owler/demo                                   # or: uv run owler -w demo ...
 uv run owler --home $H entity ADR-7              # cited assertions
 uv run owler --home $H entity team/data          # a team from the team database, its lead and components
 uv run owler --home $H search "which storage did we choose"
@@ -239,12 +251,12 @@ uv run owler --home /tmp/new init --domain examples/software-gold50 && uv run ow
 uv run owler --home $H migrate                  # upgrade a store from an older owler (readers refuse it until then, exit 3)
 
 # ingest your own data (stop `owler mcp` first: DuckDB allows one writer)
-uv run owler --home .owler ingest path/to/file.json --kind github_issues
-uv run owler --home .owler ingest-git .
+uv run owler -w mine ingest path/to/file.json --kind github_issues
+uv run owler -w mine ingest-git .
 ```
 
-MCP (Claude Code): `.mcp.json` is committed; build the store with `uv run owler demo --offline` and start Claude Code from this
-directory. Tools, test prompts and troubleshooting: `docs/mcp-testing.md`.
+MCP (Claude Code): `.mcp.json` is committed and serves the whole workspace (`owler mcp`); build the demo ontology with
+`uv run owler demo --offline` and start Claude Code from this directory. Tools, test prompts and troubleshooting: `docs/mcp-testing.md`.
 
 Exit codes: 0 ok, 1 error, 2 check failed (cq/verify/eval/smoke), 3 dependency missing.
 

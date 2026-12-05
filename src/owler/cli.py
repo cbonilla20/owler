@@ -42,6 +42,8 @@ map_app = typer.Typer(help="Draft `map:` blocks from a semantic-layer model (dec
 app.add_typer(map_app, name="map")
 profile_app = typer.Typer(help="Models profiles shipped with Owler: list them, install one as your models.yaml")
 app.add_typer(profile_app, name="profile")
+workspace_app = typer.Typer(help="The workspace: one ontology per folder under ~/.owler (decision 108)")
+app.add_typer(workspace_app, name="workspace")
 from .review_cli import review_app  # noqa: E402  (review commands live in review_cli.py)
 
 app.add_typer(review_app, name="review")
@@ -62,6 +64,7 @@ def close_all() -> None:
 
 class State:
     home: Path = Path(".owler")
+    home_from: str = "default"     # "home" (--home / OWLER_HOME) | "workspace" (-w NAME) | "default" (decision 108)
     domain: Path | None = None
     json: bool = False
 
@@ -75,13 +78,22 @@ def _print_version(value: bool) -> None:
 
 
 @app.callback()
-def main(home: Path = typer.Option(Path(".owler"), "--home", envvar="OWLER_HOME", help="State directory"),
+def main(home: Path = typer.Option(None, "--home", envvar="OWLER_HOME",
+                                   help="Store directory (any folder). Beats -w; default: the workspace's `default`"),
+         workspace: str = typer.Option(None, "--workspace", "-w",
+                                       help="Ontology NAME in the workspace: ~/.owler/NAME (OWLER_WORKSPACE moves it)"),
          domain: Path = typer.Option(None, "--domain", help="Domain dir (schema.yaml, mappers.py). Beats the domain "
                                      "saved by `init`; OWLER_DOMAIN is only a fallback for homes without one"),
          json_out: bool = typer.Option(False, "--json", help="Machine-readable output"),
          version: bool = typer.Option(False, "--version", is_eager=True, callback=_print_version,
                                       help="Print the Owler version and the store format it reads, then exit")):
-    State.home, State.domain, State.json = home, domain, json_out
+    from . import workspace as ws
+    try:
+        State.home = home if home is not None else ws.home_of(workspace or paths.DEFAULT_ONTOLOGY)
+    except ws.WorkspaceError as e:
+        fail(str(e))
+    State.home_from = "home" if home is not None else ("workspace" if workspace else "default")
+    State.domain, State.json = domain, json_out
 
 
 def emit(data, code: int = EXIT_OK):
@@ -806,8 +818,15 @@ def mcp(allow_review: bool = typer.Option(False, help="Also expose accept/reject
         visibility: str = typer.Option(None, help="Serve only what this audience may see: public | customer | "
                                        "internal (schema.yaml `visibility`, decision 86)"),
         profile: str = typer.Option(None, help="Audience profile: also hide elements whose `profiles` omit it")):
-    """Serve the MCP tools over stdio (for Claude Code or any MCP client). Read-only unless --allow-review."""
+    """Serve the MCP tools over stdio (for Claude Code or any MCP client). Read-only unless --allow-review.
+    Without --home, -w or OWLER_HOME it serves the whole workspace: `owler_ontologies` lists the ontologies and every
+    tool takes an `ontology` argument (decision 108)."""
     from .mcp_server import build_server
+    if State.home_from == "default":
+        if allow_review or visibility or profile:
+            fail("--allow-review, --visibility and --profile need one store: add -w NAME or --home DIR")
+        build_server(None, workspace=paths.workspace_root()).run()
+        return
     if visibility or profile:
         if allow_review:
             fail("--visibility/--profile serve a read-only view; drop --allow-review")
@@ -827,6 +846,37 @@ def mcp(allow_review: bool = typer.Option(False, help="Also expose accept/reject
     else:
         st = reader()
     build_server(st, allow_review=allow_review).run()
+
+
+@workspace_app.command("list")
+def workspace_list(text: str = typer.Argument(None, help="Keep ontologies whose name, schema or classes mention it"),
+                   counts: bool = typer.Option(True, help="Open each store read-only for its counts")):
+    """The ontologies in the workspace, with their schema and size; `locked` while a writer has the store."""
+    from . import workspace as ws
+    out = ws.listing(None, text, counts)
+    if State.json:
+        emit(out)
+    print(f"workspace: {out['workspace']}")
+    for o in out["ontologies"]:
+        size = f"{o['entities']} entities, {o['assertions']} facts" if o.get("state") == "ready" else o.get("state", "")
+        print(f"  {o['name']:<20} {o.get('title', ''):<28} {size}"
+              + (f"  ({o['error']})" if o.get("error") else ""))
+    close_all()
+
+
+@workspace_app.command("import")
+def workspace_import(src: Path = typer.Argument(..., help="An existing store folder (holds config.json)"),
+                     name: str = typer.Option(..., "--as", help="Ontology name in the workspace"),
+                     domain: Path = typer.Option(None, "--domain", help="Domain to copy (default: the one the store saved)"),
+                     copy_domain: bool = typer.Option(True, help="Copy the domain into NAME/domain (the bundled "
+                                                      "reference domain is never copied)"),
+                     move: bool = typer.Option(False, help="Move the store instead of copying it")):
+    """Bring a store from anywhere (for example an old `./.owler/...`) into the workspace as NAME."""
+    from . import workspace as ws
+    try:
+        emit(ws.import_store(src, name, domain=domain, copy_domain=copy_domain, move=move))
+    except ws.WorkspaceError as e:
+        fail(str(e))
 
 
 @app.command()
@@ -857,7 +907,8 @@ def demo(offline: bool = typer.Option(False, help="Hash embeddings + recorded mo
          dashboard_to: Path = DASHBOARD_OPT):
     """One command: build a fresh store from the example fixtures and show what it knows."""
     domain = default_domain()
-    home = State.home / "demo"
+    # an explicit --home keeps the old layout (HOME/demo); otherwise the demo is an ontology of the workspace
+    home = {"home": State.home / "demo", "workspace": State.home}.get(State.home_from, paths.workspace_root() / "demo")
     shutil.rmtree(home, ignore_errors=True)
     pinned = recorded_profile(domain) if offline else None   # replay keys match on any machine
     cfg = Config(home=home, domain=domain, models_file=str(pinned) if pinned else None)
