@@ -301,6 +301,9 @@ class Engine(Store):
         if p.rank is None:
             self.support_batch(p.chunk["text"], [c])
             p.rank = c.s1_rank
+            if p.rank is None:      # the categorizer refused this question
+                stats.c["support_check_skipped"] += 1
+                return None
         return "low_support" if p.rank < effective(self.cfg, self.schema, "support_min", predicate=c.predicate).value \
             else None
 
@@ -392,7 +395,10 @@ class Engine(Store):
         sect = f"Section: {context}\n\n" if context else ""
         ans = self.categorizer.decide(self._ctx_prefix + sect + text, qs)
         for i, c in enumerate(todo):
-            c.s1_rank = yes_prob(ans[f"q{i}"])
+            a = ans[f"q{i}"]
+            # the model can refuse one question (e.g. {"error": "max_length_exceeded"} on an over-long chunk):
+            # leave the rank unset so `_support` skips the check, as with no categorizer
+            c.s1_rank = None if "error" in a else yes_prob(a)
 
     # ---- triage observations (categorizer) -----------------------------------------------------
     def triage(self, ref: Ref, chunk_id: str, text: str, run_id: str, stats: Stats) -> None:

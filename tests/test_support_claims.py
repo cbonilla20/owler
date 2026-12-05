@@ -81,3 +81,28 @@ def test_per_predicate_threshold_refuses_what_the_engine_threshold_would_accept(
         assert eng.support_waived is False
     finally:
         eng.close()
+
+
+class Refuses(Stub):
+    """Refuses the question about one fact, as a model does on an over-long chunk."""
+
+    def decide(self, state, questions):
+        return {k: ({"error": "max_length_exceeded"} if "definition" in q["instructions"] else {"noul": 0.8})
+                for k, q in questions.items()}
+
+
+def test_a_refused_support_question_skips_the_check(tmp_path):
+    dom = tmp_path / "dom"
+    dom.mkdir()
+    (dom / "schema.yaml").write_text(SCHEMA)
+    eng = Engine(Config(home=tmp_path / "h", domain=dom, embed_provider="hash", embed_dim=256), categorizer=Refuses())
+    eng.cfg.save()
+    eng.llm.chat_json = stub_llm
+    try:
+        r = eng.ingest_bytes(TEXT.encode(), "file:notes.md", "doc")
+        live = {r["predicate"] for r in eng.conn.execute(
+            "SELECT predicate FROM assertion WHERE status='accepted'").fetchall()}
+        assert live == {"dependsOn", "definition"}          # not refused as low support, as with no categorizer
+        assert r.get("support_check_skipped") == 1
+    finally:
+        eng.close()
