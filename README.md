@@ -213,7 +213,8 @@ owler path "#33" "@heidi"                         # the shortest chain of facts 
 owler entity ADR-3 --predicate supersedes --depth 3   # a filtered neighbourhood
 owler drift                                       # facts whose quote is gone from the file/table/repo; new items
 owler consolidate --apply                         # one name, one thing: spelling variants, cross-class names, merge
-                                                  # proposals by name rules; the categorizer only for open pairs
+                                                  # proposals by name rules; the categorizer only for open pairs;
+                                                  # classes with `merge: {agent: true}`: the agent groups the rest
 owler pack --max-tokens 30000 --out pack/         # a context pack (markdown + JSON-LD) for an agent to load
 owler mcp --visibility customer --profile support # serve only what that audience may see (schema `visibility`)
 owler map draft --from model.ossie.yaml           # a map: draft from an Apache Ossie model (or --from-db CONNECTION)

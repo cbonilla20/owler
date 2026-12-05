@@ -494,15 +494,19 @@ def drift(root: Path = typer.Option(None, "--root", help="Folder to look for `fi
 def consolidate(apply: bool = typer.Option(False, "--apply", help="Merge and decide (default: only list the plan)"),
                 decide: bool = typer.Option(True, "--decide/--no-decide", help="Ask the categorizer about merge "
                                             "proposals the name rules leave open (with --apply)"),
+                agent: bool = typer.Option(True, "--agent/--no-agent", help="For classes with `merge: {agent: "
+                                           "true}`, ask the profile's agent engine which names are one thing "
+                                           "(with --apply; decision 109)"),
                 dashboard_to: Path = DASHBOARD_OPT):
-    """One name, one thing (decisions 103, 106). Deterministic first: names that are one spelling merge (same
+    """One name, one thing (decisions 103, 106, 109). Deterministic first: names that are one spelling merge (same
     class); the same name under two classes merges into the best supported one, or into a subclass that refines a
     parser's generic class; pending merge proposals are accepted or rejected by name rules. The categorizer only
     answers the pairs the rules leave open, and only when sure; the rest stay pending. Every decision is an audited
-    proposal decided by `consolidate`."""
+    proposal decided by `consolidate`. Classes marked `merge: {agent: true}` then go to the agent engine (people
+    under a full name and a handle); its sure groups merge, likely ones stay pending."""
     from . import consolidate as co
     eng = engine(decision=apply and decide)
-    r = co.run(eng, apply, decide)
+    r = co.run(eng, apply, decide, agent=agent)
     if r.get("merged") or r.get("decided", {}).get("accepted"):
         post_dashboard(eng, dashboard_to)
     emit(r)

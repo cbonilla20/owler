@@ -81,6 +81,9 @@ class MergeDef(BaseModel):
     embedding: bool = True              # false: never join or propose by embedding (only key / alias)
     propose: float | None = None        # similarity for a merge proposal; None = the config value
     auto: float | None = None           # similarity for an automatic join; None = the config value
+    # true: `consolidate --apply` asks the profile's agent engine which names of this class are one thing (people
+    # under a full name and a handle, `Lucia Vega` / `lvega-acme`), decision 109
+    agent: bool = False
 
 
 class ClassDef(BaseModel):

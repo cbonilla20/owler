@@ -1,4 +1,4 @@
-"""One name, one thing: merge entities that name the same thing (decisions 103, 106).
+"""One name, one thing: merge entities that name the same thing (decisions 103, 106, 109).
 
 Extraction resolves names chunk by chunk, so one thing can end up as several entities. `consolidate` cleans that up
 in three stages, deterministic first; the categorizer only answers what the name rules leave open:
@@ -17,6 +17,9 @@ in three stages, deterministic first; the categorizer only answers what the name
    `merge_auto`). `sameness.judge` accepts or rejects each from the two names; the rest go to the categorizer with
    each entity's quotes, which accepts at P(same) >= `merge_same_min` and rejects at <= `merge_different_max`.
    Anything between stays pending for a person.
+4. `agent` (decision 109, opt-in per class with `merge: {agent: true}`) - names no rule can join (`Lucia Vega` /
+   `lucia-vega-acme`): the profile's agent engine groups them from each name's profile in the store; `high`
+   groups merge, `medium` ones stay pending (see `identity.py`). Skipped without an agent engine.
 
 Only entities without a canonical key take part (a key already decides). Every merge or rejection is a proposal
 decided by `consolidate` with the rule (or the categorizer's P) in its note, so it is audited like a reviewed one;
@@ -175,8 +178,8 @@ def plan(eng) -> dict:
     return {"spelling": spelling, "cross_class": cross, "kept": kept, "triage": triage}
 
 
-def run(eng, apply: bool = False, decide: bool = True, actor: str = ACTOR) -> dict:
-    from . import review
+def run(eng, apply: bool = False, decide: bool = True, actor: str = ACTOR, agent: bool = True) -> dict:
+    from . import identity, review
     p = plan(eng)
     summary = {"applied": apply,
                "spelling": len(p["spelling"]),
@@ -184,6 +187,9 @@ def run(eng, apply: bool = False, decide: bool = True, actor: str = ACTOR) -> di
                "refine": sum(m["rule"] == "refine" for m in p["cross_class"]),
                "kept": len(p["kept"]),
                "triage": _tally(p["triage"])}
+    ask_agent = agent and bool(identity.agent_classes(eng.schema))
+    if ask_agent and not apply:
+        summary["agent"] = identity.run(eng, _entities(eng), False)
     if not apply:
         return {**summary, "merges": p["spelling"] + p["cross_class"], "kept_list": p["kept"],
                 "triage_list": [_brief(t) for t in p["triage"]]}
@@ -236,6 +242,12 @@ def run(eng, apply: bool = False, decide: bool = True, actor: str = ACTOR) -> di
         except review.ReviewError as ex:
             decided["left_pending"] += 1
             refused.append({"proposal": t["proposal"], "label": a["label"], "into": b["label"], "why": str(ex)})
+    if ask_agent:                                               # stage 4 (decision 109), on what is left
+        ag = identity.run(eng, _entities(eng), True)
+        merged += ag.pop("merges", [])
+        refused += ag.get("refused", [])
+        ag["refused"] = len(ag.get("refused", []))
+        summary["agent"] = ag
     if merged or decided.get("accepted") or decided.get("rejected"):
         eng.wrote()
     if asker is None and any(t["verdict"] is None for t in p["triage"]):

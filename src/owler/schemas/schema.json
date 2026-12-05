@@ -304,6 +304,11 @@
           ],
           "default": null,
           "title": "Auto"
+        },
+        "agent": {
+          "default": false,
+          "title": "Agent",
+          "type": "boolean"
         }
       },
       "title": "MergeDef",
