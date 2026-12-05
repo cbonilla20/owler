@@ -40,7 +40,7 @@ questions_app = typer.Typer(help="Agent question battery: run it and score it (d
 app.add_typer(questions_app, name="questions")
 map_app = typer.Typer(help="Draft `map:` blocks from a semantic-layer model (decision 93)")
 app.add_typer(map_app, name="map")
-profile_app = typer.Typer(help="Models profiles shipped with Owler: list them, install one as your models.yaml")
+profile_app = typer.Typer(help="Models profiles: list them, install one as your models.yaml or one ontology's (--store)")
 app.add_typer(profile_app, name="profile")
 workspace_app = typer.Typer(help="The workspace: one ontology per folder under ~/.owler (decision 108)")
 app.add_typer(workspace_app, name="workspace")
@@ -973,28 +973,67 @@ def _profile_summary(p: Path) -> str:
     return ""
 
 
+def _store_profile() -> Path | None:
+    """The store whose profile `--store` installs to: the one -w / --home / OWLER_HOME named (decision 110)."""
+    if not (State.home / "config.json").is_file():
+        fail(f"{State.home} is not an Owler store (no config.json): name one with -w NAME or --home DIR")
+    return State.home / "models.yaml"
+
+
 @profile_app.command("list")
 def profile_list():
-    """The models profiles shipped with Owler and where `install` would put one."""
+    """The models profiles shipped with Owler, where `install` would put one, and the profile this store uses."""
+    from .roles import find_models_file
     d = paths.profiles_dir()
+    try:
+        active = find_models_file(State.home)
+    except FileNotFoundError as e:
+        active = f"error: {e}"
     emit({"profiles": {p.stem: _profile_summary(p) for p in sorted(d.glob("*.yaml"))},
-          "install_to": str(paths.config_dir() / "models.yaml"), "active": os.environ.get("OWLER_MODELS") or next(
-              (str(c) for c in paths.models_candidates() if c.exists()), None)})
+          "install_to": str(paths.config_dir() / "models.yaml"),
+          "install_to_store": str(State.home / "models.yaml"),
+          "active": str(active) if active else None})
 
 
 @profile_app.command("install")
-def profile_install(name: str = typer.Argument(..., help="A name from `owler profile list`, e.g. claude-agent"),
+def profile_install(name: str = typer.Argument(..., help="A name from `owler profile list` (e.g. claude-agent) "
+                                                       "or the path of a models.yaml"),
+                    store: bool = typer.Option(False, "--store", help="Install into the store -w/--home names, for "
+                                               "that ontology only, instead of ~/.config/owler"),
                     force: bool = typer.Option(False, help="Replace an existing models.yaml")):
-    """Copy a shipped profile to ~/.config/owler/models.yaml (OWLER_CONFIG_DIR overrides the folder)."""
+    """Copy a profile to ~/.config/owler/models.yaml (OWLER_CONFIG_DIR overrides the folder), or with --store to the
+    ontology's own models.yaml, which beats the user's (OWLER_MODELS still beats both)."""
+    from .roles import load_models
     src = paths.profiles_dir() / f"{name.removesuffix('.yaml')}.yaml"
+    if not src.is_file() and Path(name).is_file():
+        src = Path(name)
     if not src.is_file():
-        fail(f"no profile {name!r}: one of {sorted(p.stem for p in paths.profiles_dir().glob('*.yaml'))}")
-    dst = paths.config_dir() / "models.yaml"
+        fail(f"no profile {name!r}: one of {sorted(p.stem for p in paths.profiles_dir().glob('*.yaml'))} "
+             "or the path of a models.yaml")
+    try:
+        load_models(src)
+    except ValueError as e:
+        fail(f"not a valid models profile: {e}")
+    dst = _store_profile() if store else paths.config_dir() / "models.yaml"
     if dst.exists() and not force:
         fail(f"{dst} exists: pass --force to replace it")
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(src.read_text())
-    emit({"installed": name, "to": str(dst), "next": "owler doctor"})
+    out = {"installed": name, "to": str(dst), "next": "owler doctor"}
+    if os.environ.get("OWLER_MODELS"):
+        out["warning"] = f"OWLER_MODELS={os.environ['OWLER_MODELS']} is set and beats this file"
+    emit(out)
+
+
+@profile_app.command("remove")
+def profile_remove():
+    """Delete the store's own models.yaml (-w/--home): the ontology goes back to the user's profile."""
+    f = _store_profile()
+    if not f.exists():
+        fail(f"{f} does not exist: this store already uses the user's profile")
+    f.unlink()
+    from .roles import find_models_file
+    emit({"removed": str(f), "now": str(find_models_file(State.home) or "none (offline mode)")})
 
 
 @categorizer_app.command("status")

@@ -27,15 +27,15 @@ def run_checks(cfg: Config, env_files: list[str]) -> list[dict]:
     chk("version", lambda: f"owler {__version__}, store format {STORE_FORMAT}", required=False)
     chk("config_files", lambda: (f"home={cfg.home.resolve()} domain={cfg.domain.resolve()}; user config dir "
                                  f"{paths.config_dir()}; .env read: {env_files or 'none'}; "
-                                 f"models profile: {cfg.models_file or find_models_file() or 'none (offline mode)'}"), required=False)
+                                 f"models profile: {cfg.models_file or find_models_file(cfg.home) or 'none (offline mode)'}"), required=False)
     chk("domain_schema", lambda: f"{len(load_schema(cfg.domain / 'schema.yaml').classes)} classes in {cfg.domain}/schema.yaml")
     chk("duckdb", lambda: __import__("duckdb").__version__)
 
     def roles():
-        src = (Path(cfg.models_file) if cfg.models_file else None) or find_models_file()
+        src = (Path(cfg.models_file) if cfg.models_file else None) or find_models_file(cfg.home)
         if src is None:
             return ("no models profile: offline mode (hash embeddings, no categorizer, S1 from recorded answers only). "
-                    "Run `owler profile install NAME` (see `owler profile list`) or set OWLER_MODELS")
+                    "Run `owler profile install NAME` (see `owler profile list`; `--store` for this ontology only) or set OWLER_MODELS")
         urls = {u for u in (cfg.llm_base_url, cfg.discover_base_url, cfg.embed_base_url, cfg.decision_url) if u}
         remote = sorted(u for u in urls if not is_loopback(u))
         if remote:

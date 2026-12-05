@@ -90,7 +90,7 @@ The CLI does not depend on this checkout or on the folder you run it in (decisio
 | Store (`--home`, `-w`) | `--home DIR`, `-w NAME` (= `~/.owler/NAME`), `OWLER_HOME` in the environment or in `./.env` of the folder you are in, else `~/.owler/default` |
 | Domain (`--domain`) | `--domain`, the domain saved by `owler init` (absolute path), `OWLER_DOMAIN` (environment or `./.env`), else the bundled `examples/software-gold50` |
 | Model keys | the environment, `./.env`, `~/.config/owler/.env`, this checkout's `.env`; each engine names its variable (`api_key_env`, default `OWLER_LLM_KEY`) |
-| Models profile | `OWLER_MODELS`, `~/.config/owler/models.yaml`, this checkout's untracked `models.yaml` (never the current folder); none = offline mode |
+| Models profile | `OWLER_MODELS`, the ontology's own `models.yaml` (`owler -w NAME profile install P --store`), `~/.config/owler/models.yaml`, this checkout's untracked `models.yaml` (never the current folder); none = offline mode |
 
 Only `OWLER_*` keys are read from any `.env`, so running Owler inside another project never loads that project's secrets. `OWLER_HOME` and `OWLER_DOMAIN` are taken only from the current folder's `.env`, never from the user or checkout one. `OWLER_CONFIG_DIR` (or `$XDG_CONFIG_HOME/owler`) moves the user config folder.
 

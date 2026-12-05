@@ -139,13 +139,16 @@ class ModelsFile(BaseModel):
         return self.engines[self.roles[role]] if role in self.roles else None
 
 
-def find_models_file() -> Path | None:
+def find_models_file(home: Path | None = None) -> Path | None:
+    """OWLER_MODELS, then the store's own `models.yaml` (decision 110), then the user's, then a source checkout."""
     env = os.environ.get("OWLER_MODELS")
     if env:
         p = Path(env)
         if not p.exists():
             raise FileNotFoundError(f"OWLER_MODELS points to {p}, which does not exist")
         return p
+    if home is not None and (Path(home) / "models.yaml").is_file():
+        return Path(home) / "models.yaml"
     from .paths import models_candidates
     for p in models_candidates():          # ~/.config/owler, then a source checkout; the current folder is not trusted
         if p.exists():
@@ -153,8 +156,8 @@ def find_models_file() -> Path | None:
     return None
 
 
-def load_models(path: Path | None = None) -> ModelsFile | None:
-    path = path or find_models_file()
+def load_models(path: Path | None = None, home: Path | None = None) -> ModelsFile | None:
+    path = path or find_models_file(home)
     if path is None:
         return None
     try:
