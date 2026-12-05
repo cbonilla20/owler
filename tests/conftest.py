@@ -10,6 +10,7 @@ golden store, not on a new store per feature.
 """
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -18,6 +19,11 @@ import pytest
 from owler import reference
 from owler.config import Config
 from owler.engine import Engine
+
+# A git hook (scripts/hooks/pre-commit runs this suite) exports GIT_DIR, GIT_INDEX_FILE and friends, and `git -C`
+# does not override them: the scratch repositories tests create would write into Owler's own index and branch.
+for _k in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX"):
+    os.environ.pop(_k, None)
 
 ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = ROOT / "examples" / "software-gold50"

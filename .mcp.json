@@ -2,7 +2,7 @@
   "mcpServers": {
     "owler": {
       "command": "uv",
-      "args": ["run", "owler", "--home", ".owler/demo", "mcp"]
+      "args": ["run", "owler", "mcp"]
     }
   }
 }

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import functools
+import inspect
 import threading
+from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer as FastMCP
+from mcp.server.mcpserver.exceptions import ToolError
 
 from . import query
 from .store import Store
@@ -27,8 +30,69 @@ INTERNAL_TOOLS = {"owler_report", "owler_check_graph", "owler_contradictions", "
                   "owler_drift", "owler_locate"}
 
 
-def build_server(eng: Store, allow_review: bool = False) -> FastMCP:
-    audience = getattr(eng, "audience", None)       # set by audience.view(): a customer-facing (or other) view
+class _Current:
+    """Stands in for the Store in workspace mode (decision 108): each tool call opens the ontology it names, read-only,
+    and closes it afterwards, so the server never holds a store a writer needs."""
+
+    def __init__(self):
+        self.__dict__["store"] = None
+
+    def __getattr__(self, k):
+        st = self.__dict__["store"]
+        if st is None:
+            raise AttributeError(k)
+        return getattr(st, k)
+
+
+ONTOLOGY_HINT = " `ontology`: a name from owler_ontologies (may be left out when the workspace holds only one)."
+
+
+def _pick(ontology: str | None, base: Path) -> str:
+    from . import workspace as ws
+    have = ws.names(base)
+    if ontology:
+        if ontology not in have:
+            raise ToolError(f"no ontology {ontology!r} in the workspace {base}; available: {', '.join(have) or 'none'}")
+        return ontology
+    if len(have) == 1:
+        return have[0]
+    raise ToolError(f"name the ontology: one of {', '.join(have) or 'none (the workspace is empty)'}")
+
+
+def _with_ontology(fn, cur: _Current, base: Path):
+    """The same tool with one more argument, `ontology`; the named store is open while it runs."""
+    sig = inspect.signature(fn, eval_str=True)
+
+    def inner(*a, ontology: str | None = None, **kw):
+        from . import workspace as ws
+        from .config import Config
+        name = _pick(ontology, base)
+        try:
+            st = Store(Config.load(ws.home_of(name, base)), read_only=True)
+        except Exception as e:
+            raise ToolError(f"cannot open ontology {name!r}: {type(e).__name__}: {e}") from e
+        cur.__dict__["store"] = st
+        try:
+            return fn(*a, **kw)
+        finally:
+            cur.__dict__["store"] = None
+            st.close()
+
+    functools.update_wrapper(inner, fn)
+    del inner.__wrapped__
+    extra = inspect.Parameter("ontology", inspect.Parameter.KEYWORD_ONLY, default=None, annotation=str | None)
+    inner.__signature__ = sig.replace(parameters=[*sig.parameters.values(), extra])
+    return inner
+
+
+def build_server(eng: Store | None, allow_review: bool = False, workspace: Path | None = None) -> FastMCP:
+    """Serve one store, or with `workspace` every ontology in it: `owler_ontologies` lists them and each generic tool
+    takes an `ontology` argument. Tools generated from a schema (`find_<class>`) need one store and are left out."""
+    if workspace is not None:
+        if allow_review:
+            raise ValueError("review tools need one store: start the server with -w NAME or --home")
+        eng = _Current()  # type: ignore[assignment]
+    audience = getattr(eng, "audience", None) if workspace is None else None   # set by audience.view()
     if audience and allow_review:
         raise ValueError("an audience view is read-only: review tools cannot be served with --visibility/--profile")
     mcp = FastMCP("owler")
@@ -38,6 +102,9 @@ def build_server(eng: Store, allow_review: bool = False) -> FastMCP:
         def deco(fn):
             if audience and kw.get("name") in INTERNAL_TOOLS:
                 return fn                                   # not registered for an audience view
+            if workspace is not None:
+                kw["description"] = kw.get("description", "") + ONTOLOGY_HINT
+                return _tool(**kw)(_locked(_with_ontology(fn, eng, workspace)))
             return _tool(**kw)(_locked(fn))
         return deco
 
@@ -165,6 +232,18 @@ def build_server(eng: Store, allow_review: bool = False) -> FastMCP:
             st.pop("graph_check", None)                     # saved next to the full store: not the view's
             st["audience"] = audience
         return st
+
+    if workspace is not None:
+        from . import workspace as ws
+
+        @_tool(name="owler_ontologies", description="Ontologies available in the Owler workspace: name, schema (id, "
+               "name, version, classes with descriptions), counts of sources, entities and facts, last ingest, and "
+               "state (ready, empty, or locked while a writer ingests). `text` keeps those mentioning it. Pass the "
+               "name as `ontology` to the other tools.")
+        def owler_ontologies(text: str | None = None) -> dict:
+            return ws.listing(workspace, text)
+
+        return mcp
 
     level = audience["visibility"] if audience else "internal"
     if audience and audience.get("profile"):

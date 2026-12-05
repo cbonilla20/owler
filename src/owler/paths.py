@@ -1,8 +1,9 @@
 """Where Owler looks for its files, so the CLI works from any folder.
 
 Two kinds of setting, from two kinds of place:
-- WHERE (the store and the domain) belongs to the project you are in: `./.owler` by default, `OWLER_HOME` and
-  `OWLER_DOMAIN` from the environment or from that project's `./.env`.
+- WHERE (the store and the domain): one folder per ontology in the workspace, `~/.owler/<name>/` (`OWLER_WORKSPACE`
+  moves the workspace; `-w NAME` picks one, `default` when none is named). `--home DIR`, or `OWLER_HOME` and
+  `OWLER_DOMAIN` from the environment or from the current project's `./.env`, still point at any folder.
 - HOW (the model key, `models.yaml`) belongs to the user: `~/.config/owler/` (`OWLER_CONFIG_DIR` or
   `$XDG_CONFIG_HOME/owler` override it). A source checkout of Owler is a last fallback, for development.
 
@@ -24,6 +25,16 @@ def config_dir() -> Path:
         return Path(os.environ["OWLER_CONFIG_DIR"]).expanduser()
     base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     return Path(base).expanduser() / "owler"
+
+
+def workspace_root() -> Path:
+    """Where ontologies live, outside any project and outside Owler's checkout: `OWLER_WORKSPACE`, else `~/.owler`."""
+    if os.environ.get("OWLER_WORKSPACE"):
+        return Path(os.environ["OWLER_WORKSPACE"]).expanduser()
+    return Path.home() / ".owler"
+
+
+DEFAULT_ONTOLOGY = "default"
 
 
 def source_root() -> Path | None:
