@@ -33,7 +33,7 @@ class Config:
     home: Path = Path(".owler")
     domain: Path = Path("domain")
     namespace: str = "default"
-    models_file: str | None = None        # pin a models profile (fixtures do); None = OWLER_MODELS / user / checkout
+    models_file: str | None = None        # pin a models profile (fixtures do); None = OWLER_MODELS / HOME/models.yaml / user / checkout
     # Derived from the models profile on every load (None = unset). Role s1_extractor:
     llm_base_url: str | None = None
     llm_model: str | None = None
@@ -101,7 +101,7 @@ class Config:
 
         for k in self._DERIVED:
             setattr(self, k, None)
-        m = load_models(Path(self.models_file) if self.models_file else None)
+        m = load_models(Path(self.models_file) if self.models_file else None, home=self.home)
         if m is not None:
             self.roles = dict(m.roles)
             e = m.engine("s1_extractor")
