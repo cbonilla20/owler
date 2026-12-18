@@ -10,6 +10,7 @@ import yaml
 from rdflib import Dataset, Graph, Literal, URIRef
 from rdflib.namespace import RDF, RDFS, XSD
 
+from . import media
 from .evidence import Verifier, code_location, read_verified
 from .schema import VOCAB, O, ent_iri, vocab_iri
 from .sources import chunk_text_from_locator
@@ -36,16 +37,18 @@ def stats(eng: Store) -> dict:
 
 def _ev_for(eng: Store, assertion_id: str, limit: int = 3) -> list[dict]:
     rows = eng.conn.execute(
-        "SELECT v.id, v.quote, v.anchor_type, v.anchor, s.uri, s.sha256 FROM evidence v JOIN source s ON s.id=v.source_id "
+        "SELECT v.id, v.quote, v.anchor_type, v.anchor, s.uri, s.sha256, c.locator FROM evidence v "
+        "JOIN source s ON s.id=v.source_id LEFT JOIN chunk c ON c.id=v.chunk_id "
         "WHERE v.assertion_id=? LIMIT ?", (assertion_id, limit)).fetchall()
     out = []
     for r in rows:
         anchor = json.loads(r["anchor"])
         d = {"evidence_id": r["id"], "source": r["uri"], "sha256": r["sha256"], "anchor_type": r["anchor_type"],
              "anchor": anchor, "quote": r["quote"]}
-        loc = code_location(r["uri"], anchor)
+        loc = code_location(r["uri"], anchor) or (media.location(json.loads(r["locator"]), anchor, r["quote"])
+                                                   if r["locator"] else None)
         if loc:
-            d["location"] = loc            # path:lines @ commit (decision 89)
+            d["location"] = loc            # path:lines @ commit (decision 89); page, sheet!row, slide, time (111)
         out.append(d)
     return out
 

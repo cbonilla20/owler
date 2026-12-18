@@ -21,9 +21,19 @@ dependencies = [
 torch = ["torch>=2.15.0", "transformers>=5.17", "safetensors>=0.8.0"]                 # transformers_classifier
 mlx = ["mlx>=0.32.3 ; sys_platform == 'darwin'", "mlx-lm>=0.32.0 ; sys_platform == 'darwin'",
        "torch>=2.15.0", "transformers>=5.17", "safetensors>=0.8.0"]                   # mlx_classifier (Apple Silicon)
+# Rendered sources (decision 111): PDF and Excel. Word, PowerPoint, HTML, email and subtitles need nothing extra.
+docs = [
+    "openpyxl>=3.1.5",
+    "pypdfium2>=5.15.2",
+]
+# Audio and video sources: Whisper in-process (plus the ffmpeg program and a `transcriber` role in the profile).
+asr = ["mlx-whisper>=0.4.2 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+       "faster-whisper>=1.1.0 ; sys_platform != 'darwin' or platform_machine != 'arm64'"]
 
 [dependency-groups]
 dev = [
+    "openpyxl>=3.1.5",
+    "pypdfium2>=5.15.2",
     "pytest>=9.2.0",
     "ruff>=0.17.4",
 ]

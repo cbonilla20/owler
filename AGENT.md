@@ -5,7 +5,7 @@ An ontology engine and harness that pairs a coding agent with a deterministic en
 
 ## Architecture
 Two extraction stages feed one gate and one store:
-1. **Sources** - files, databases (`ingest-db`, connections profile), code at a pinned commit (`ingest-git`, `format: code`); stored by SHA-256, chunked, each run records the source's origin (for `drift`)
+1. **Sources** - files (binary ones rendered to text by `media.py`), databases (`ingest-db`, connections profile), code at a pinned commit (`ingest-git`, `format: code`); stored by SHA-256, chunked, each run records the source's origin (for `drift`)
 2. **S0** (deterministic, no model) - `<domain>/mappers.py`, table maps (`map:` on csv/json/yaml/sql sources), and parsers switched on per source: `blocks` (Mermaid, folder trees), `changelog`, `steps` (numbered procedures), `glossary`, `ossie` (Apache Ossie model files). `authored: true` sources are curated truth and win over extraction on one-value predicates
 3. **S1 extraction** (the `s1_extractor` role: Haiku through the agent harness by default, or any chat endpoint) - facts from prose, each labelled with `modality`; only `factual` continues. `s1:` lists the predicates per source, or several passes (`[[a, b], [c]]`); `sections: true` adds the heading path as context. An optional **categorizer** (Decision-2.0-Sol-2B) scores support and triage
 4. **Write path** (`engine.commit`) - schema check -> filter chain (`pipeline.py`: modality, self loop, quote grounding, co-listed names, definition shape) -> entity resolution (key, alias, embedding) -> **S2 gate** (structural + SHACL on the 1-hop delta, including `cardinality` and `functional`) -> support check. Refusals go to the proposals queue
@@ -31,7 +31,7 @@ The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single so
 - **`src/owler/s1.py` / `llm.py`** - extraction prompt and model client; answers are cached by hash of (model, prompt, schema, input)
 - **`src/owler/evaluate.py`** - precision/recall, categorizer AUC, provenance completeness, CQ coverage against `gold.yaml`
 - **`src/owler/schema.py`** + **`schemas/*.yaml`** - schema loading, pack merging (`extends`), verb metadata, SHACL compilation, the S1 schema card
-- **Source parsers** - `tables.py` (`map:`), `connections.py` (databases), `blocks.py`, `changelog.py`, `steps.py`, `glossary.py`, `ossie.py` (Ossie files as sources and `map draft --from`), `sources.py` (storage, chunking, `git_files` for code)
+- **Source parsers** - `media.py` (PDF, Excel, Word, PowerPoint, HTML, email, subtitles, OCR, audio as text renditions; routing by file type; decision 111), `tables.py` (`map:`), `connections.py` (databases), `blocks.py`, `changelog.py`, `steps.py`, `glossary.py`, `ossie.py` (Ossie files as sources and `map draft --from`), `sources.py` (storage, chunking, `git_files` for code)
 - **`src/owler/harness.py` / `agent.py`** - the agent engine: batches of uncached prompts to a headless coding agent, every answer validated before it enters the cache
 - **Upkeep** - `review.py` (accept, correct, relabel, merge), `consolidate.py` + `sameness.py` (spelling, cross-class and refinement merges; merge proposals by name rules, the categorizer only for open pairs), `drift.py` (sources vs their current state), `contradictions.py`
 - **Reads and views** - `query.py`, `graph.py` (`path`, neighbourhoods), `locations.py` (`locate`), `pack.py` (context pack under a token budget), `audience.py` (visibility views), `questions.py` (agent question battery), `dashboard.py`

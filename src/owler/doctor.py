@@ -147,4 +147,19 @@ def run_checks(cfg: Config, env_files: list[str]) -> list[dict]:
             raise RuntimeError(f"{f}: " + "; ".join(f"{n}: {e}" for n, e in bad.items()))
         return f"{f}: {', '.join(prof.connections) or 'none'} answered"
     chk("connections", dbs, required=False)
+
+    def converters():                       # decision 111: which rendered formats this machine can read
+        from . import media
+        from .roles import load_models
+        m = load_models(Path(cfg.models_file) if cfg.models_file else None, home=cfg.home)
+        st = media.available(m.engine("transcriber") if m else None)
+        used = {s.format for s in load_schema(cfg.domain / "schema.yaml").sources.values()}
+        bad = {f: why for f, why in st.items() if why and f in used}
+        if bad:
+            raise RuntimeError("; ".join(f"format {f} needs {why}" for f, why in bad.items()))
+        ready = sorted(f for f, why in st.items() if not why)
+        later = {f: why for f, why in st.items() if why}
+        return f"ready: {', '.join(ready)}" + (f"; not here: {', '.join(f'{f} ({w})' for f, w in later.items())}"
+                                               if later else "")
+    chk("converters", converters, required=False)
     return checks
