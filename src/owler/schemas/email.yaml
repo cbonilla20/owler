@@ -1,0 +1,61 @@
+# Owler email schema (decision 111): messages, who sent them to whom and when, read by a parser from the header
+# block of each message (`format: email` sources: .eml files and mbox archives). A domain uses it with
+# `extends: [email]`. Message bodies go to S1 like any prose when the source sets `s1:`.
+version: "email-1"
+classes:
+  Message:
+    description: One email message, identified by its Message-ID header (without the angle brackets).
+    key_pattern: '[^\s<>@,;"]+@[^\s<>@,;"]+'
+    key_case: keep
+    merge:
+      embedding: false
+  Correspondent:
+    description: An email address that sends or receives messages, identified by the address in lower case.
+    key_pattern: '[^\s<>@,;"]+@[^\s<>@,;"]+'
+    key_case: lower
+    merge:
+      embedding: false
+predicates:
+  sentBy:
+    description: The message was sent by the address in its From header.
+    verb: '{s} was sent by {o}'
+    inverse: sent
+    domain: Message
+    range: Correspondent
+  sentTo:
+    description: The message was addressed to the address in its To header.
+    verb: '{s} was sent to {o}'
+    inverse: received
+    domain: Message
+    range: Correspondent
+  copiedTo:
+    description: The message was copied to the address in its Cc header.
+    verb: '{s} was copied to {o}'
+    inverse: copiedOn
+    domain: Message
+    range: Correspondent
+  inReplyTo:
+    description: The message answers the other message (its In-Reply-To header).
+    verb: '{s} replies to {o}'
+    inverse: repliedBy
+    domain: Message
+    range: Message
+    functional: true
+  sentOn:
+    description: When the message was sent (its Date header).
+    domain: Message
+    range: datetime
+    functional: true
+  subject:
+    description: The subject line of the message.
+    domain: Message
+    range: string
+    functional: true
+  attachment:
+    description: The file name of an attachment of the message.
+    domain: Message
+    range: string
+  displayName:
+    description: A name shown next to the address in a From, To or Cc header.
+    domain: Correspondent
+    range: string

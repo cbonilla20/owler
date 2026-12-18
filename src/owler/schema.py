@@ -206,12 +206,21 @@ class BlocksDef(BaseModel):
     arrows: ArrowsDef = Field(default_factory=ArrowsDef)
 
 
-FORMATS = ("json", "csv", "sql", "yaml", "markdown", "text", "gitlog", "code")   # code: files of a repo at a commit (decision 89)
-TABULAR = ("json", "csv", "sql", "yaml")   # one row per chunk; the row is the chunk's canonical JSON
+FORMATS = ("json", "csv", "sql", "yaml", "markdown", "text", "gitlog", "code",   # code: a repo at a commit (decision 89)
+           "pdf", "xlsx", "docx", "pptx", "html", "email", "subtitles", "image", "audio")   # rendered files (decision 111)
+TABULAR = ("json", "csv", "sql", "yaml", "xlsx")   # one row per chunk; the row is the chunk's canonical JSON
+PROSE = ("markdown", "text", "docx", "pptx", "html", "email")   # line parsers (changelog, steps, glossary) read these
+MARKDOWNISH = ("markdown", "docx", "pptx", "html", "email")     # chunked by heading; `sections` works on them
 
 
 class SourceDef(BaseModel):
-    format: str                         # json | csv | sql | markdown | text | gitlog | code
+    format: str                         # one of FORMATS; files of the rendered formats are converted first (decision 111)
+    # Rendered files (decision 111). `ocr`: read PDF pages without a text layer (and `image` sources) with Tesseract;
+    # true or {lang: eng, dpi: 300, psm: 3}. `sheets`: which sheets of an xlsx (default all); `header_row`: the row
+    # holding the column names (default 1).
+    ocr: bool | dict | None = None
+    sheets: list[str] | None = None
+    header_row: int = 1
     mapper: str | None = None           # function name in mappers.py
     # Tabular sources: rows to facts with no Python (decision 80, tables.py). Runs after `mapper` if both are set.
     map: list[RowMap] | None = None
@@ -270,6 +279,9 @@ class Schema(BaseModel):
     classes: dict[str, ClassDef] = Field(default_factory=dict)
     predicates: dict[str, PredicateDef] = Field(default_factory=dict)
     sources: dict[str, SourceDef] = Field(default_factory=dict)
+    # Which source kind a file is, by glob on its path relative to the folder ingested (decision 111): first match
+    # wins. `owler ingest DIR` without --kind uses it, then the one source kind whose format the file's bytes show.
+    route: dict[str, str] = Field(default_factory=dict)
     # Visibility of every class, predicate and source that does not set its own (decision 86). `internal` by
     # default: an element is shown to a customer-facing view only when the schema says so.
     default_visibility: Visibility = "internal"
@@ -325,6 +337,9 @@ class Schema(BaseModel):
                     vocab_iri(v)
                 except ValueError as e:
                     errs.append(f"class {c}: {e}")
+        for pat, k in self.route.items():
+            if k not in self.sources:
+                errs.append(f"route {pat!r}: source kind {k!r} undefined")
         for k, s in self.sources.items():
             if s.format not in FORMATS:
                 errs.append(f"source {k}: format {s.format!r} is not one of {list(FORMATS)}")
@@ -351,19 +366,19 @@ class Schema(BaseModel):
                                     and "Release" in self.classes):
                 errs.append(f"source {k}: changelog: true needs Release, releasedOn, follows and change "
                             "(add extends: [changelog])")
-            if s.changelog and s.format not in ("markdown", "text"):
-                errs.append(f"source {k}: changelog: true needs format markdown or text")
+            if s.changelog and s.format not in PROSE:
+                errs.append(f"source {k}: changelog: true needs a prose format ({', '.join(PROSE)})")
             if s.changelog and "mentions" in self.predicates and "Release" not in self.predicates["mentions"].domains():
                 errs.append(f"source {k}: predicate mentions must have Release in its domain")
-            if s.sections and s.format != "markdown":
-                errs.append(f"source {k}: sections: true needs format markdown")
+            if s.sections and s.format not in MARKDOWNISH:
+                errs.append(f"source {k}: sections: true needs a markdown format ({', '.join(MARKDOWNISH)})")
             if s.steps:
                 if not ({"stepOf", "position", "precedes"} <= set(self.predicates)
                         and {"Process", "Step"} <= set(self.classes)):
                     errs.append(f"source {k}: steps: true needs Process, Step, stepOf, position and precedes "
                                 "(add extends: [operations])")
-                if s.format not in ("markdown", "text"):
-                    errs.append(f"source {k}: steps: true needs format markdown or text")
+                if s.format not in PROSE:
+                    errs.append(f"source {k}: steps: true needs a prose format ({', '.join(PROSE)})")
                 if isinstance(s.steps, StepsDef) and s.steps.heading:
                     try:
                         if "name" not in re.compile(s.steps.heading).groupindex:
@@ -379,8 +394,18 @@ class Schema(BaseModel):
                         errs.append(f"source {k}: glossary: true needs {p} (add extends: [glossary])")
                     elif gc in self.classes and not any(a in self.predicates[p].domains() for a in self.ancestors(gc)):
                         errs.append(f"source {k}: predicate {p} does not apply to glossary class {gc}")
-                if s.format not in ("markdown", "text"):
-                    errs.append(f"source {k}: glossary: true needs format markdown or text")
+                if s.format not in PROSE:
+                    errs.append(f"source {k}: glossary: true needs a prose format ({', '.join(PROSE)})")
+            if s.ocr and s.format not in ("pdf", "image"):
+                errs.append(f"source {k}: ocr needs format pdf or image")
+            if (s.sheets or s.header_row != 1) and s.format != "xlsx":
+                errs.append(f"source {k}: sheets and header_row need format xlsx")
+            if s.header_row < 1:
+                errs.append(f"source {k}: header_row starts at 1")
+            if s.format == "email" and not ({"sentBy", "sentTo", "copiedTo", "sentOn", "subject", "inReplyTo",
+                                              "attachment", "displayName"} <= set(self.predicates)
+                                             and {"Message", "Correspondent"} <= set(self.classes)):
+                errs.append(f"source {k}: format email needs the email pack (add extends: [email])")
             if s.ossie:
                 need = {"readsFrom", "fieldOf", "metricOf", "usesDataset", "joinsTo", "expression", "summary"}
                 if not (need <= set(self.predicates) and {"Dataset", "DataField", "Metric"} <= set(self.classes)):

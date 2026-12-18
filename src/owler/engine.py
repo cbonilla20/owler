@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import blocks, changelog, connections, tables
+from . import blocks, changelog, connections, media, tables
 from .align import Resolver, norm_alias
 from .categorizer import CachingCategorizer, Categorizer, NullCategorizer, yes_prob
 from .config import Config
@@ -31,7 +31,7 @@ from .pipeline import (
 from .s1 import S1Extractor
 from .s2 import Gate
 from .schema import TABULAR, BlocksDef, GlossaryDef, StepsDef
-from .sources import section_path, store_source
+from .sources import cas_put, section_path, store_source
 from .store import Store
 from .thresholds import effective
 
@@ -459,6 +459,9 @@ class Engine(Store):
         if spec.glossary:
             for cid, cs in self._glossary_candidates(data, chunks, spec.glossary, stats).items():
                 log_facts.setdefault(cid, []).extend(cs)
+        if spec.format == "email":
+            for cid, cs in self._email_candidates(data, chunks, stats).items():
+                log_facts.setdefault(cid, []).extend(cs)
         text_all = data.decode("utf-8", errors="replace") if spec.sections else ""
         for ch in chunks:
             stats.c["chunks"] += 1
@@ -575,6 +578,23 @@ class Engine(Store):
             stats.c["ossie_facts"] += 1
         return out
 
+    def _email_candidates(self, data: bytes, chunks, stats: Stats) -> dict[str, list[Candidate]]:
+        """Header facts of a rendered email (decision 111), grouped by the chunk that holds each header line."""
+        from . import media
+        spans = [(json.loads(ch["locator"]), ch["id"]) for ch in chunks]
+        out: dict[str, list[Candidate]] = {}
+        for f in media.email_facts(data.decode("utf-8")):
+            cid = next((i for loc, i in spans if loc["type"] == "span" and loc["start"] <= f.pos
+                        and f.pos + len(f.quote) <= loc["end"]), None)
+            if cid is None:
+                stats.c["email_unplaced"] += 1
+                continue
+            subj = Ref("Correspondent", key=f.message) if f.predicate == "displayName" else Ref("Message", key=f.message)
+            obj = Ref(f.cls, key=f.value) if f.cls and f.predicate != "displayName" else f.value
+            out.setdefault(cid, []).append(Candidate(subj, f.predicate, obj, quote=f.quote, origin="s0"))
+            stats.c["email_facts"] += 1
+        return out
+
     def _glossary_candidates(self, data: bytes, chunks, spec, stats: Stats) -> dict[str, list[Candidate]]:
         """Definitions and other names from a glossary (decision 90), grouped by the chunk that holds each quote."""
         from . import glossary
@@ -621,8 +641,16 @@ class Engine(Store):
             (source_id, uri, kind)).fetchone() is not None
 
     def ingest_file(self, path: Path, kind: str, force: bool = False, discover: bool = False) -> dict:
-        return self.ingest_bytes(Path(path).read_bytes(), f"file:{Path(path).name}", kind, force, discover,
-                                 origin={"type": "file", "path": str(Path(path).resolve())})
+        path = Path(path)
+        origin = {"type": "file", "path": str(path.resolve())}
+        data = path.read_bytes()
+        spec = self.schema.sources.get(kind)
+        if spec and spec.format in media.MEDIA_FORMATS:      # decision 111: the store keeps the text rendition
+            r = render_file(self.cfg, spec, data, path.suffix)
+            origin |= {"original_sha256": cas_put(self.cfg, data), "converter": r.converter}
+            out = self.ingest_bytes(r.data, f"file:{path.name}", kind, force, discover, origin=origin)
+            return {**out, "format": spec.format, "rendered": r.notes}
+        return self.ingest_bytes(data, f"file:{path.name}", kind, force, discover, origin=origin)
 
     def ingest_db(self, conn: connections.Connection, kind: str, force: bool = False, discover: bool = False) -> dict:
         """Run a `format: sql` source's query on a connection, read-only, and ingest the result (decision 81). The
@@ -658,6 +686,25 @@ class Engine(Store):
         out, head = git_log_bytes(repo)
         return self.ingest_bytes(out, f"git:{repo.resolve().name}@{head[:12]}", kind, force,
                                  origin={"type": "git", "repo": str(repo.resolve()), "commit": head})
+
+
+def render_file(cfg: Config, spec, data: bytes, suffix: str = "") -> media.Rendition:
+    """The text rendition of a file of a rendered format (decision 111); audio uses the profile's transcriber."""
+    transcriber = None
+    if spec.format == "audio":
+        from .roles import load_models
+        m = load_models(Path(cfg.models_file) if cfg.models_file else None, home=cfg.home)
+        transcriber = m.engine("transcriber") if m else None
+    key = (hashlib.sha256(data).hexdigest(), spec.format, suffix.lower(), json.dumps(
+        [spec.ocr, spec.sheets, spec.header_row, transcriber.model_dump() if transcriber else None], sort_keys=True))
+    if key not in _RENDERED:              # the agent harness's prompt pass and the ingest convert a file once
+        if len(_RENDERED) >= 64:
+            _RENDERED.pop(next(iter(_RENDERED)))
+        _RENDERED[key] = media.render(spec.format, data, spec, suffix.lower(), transcriber)
+    return _RENDERED[key]
+
+
+_RENDERED: dict[tuple, media.Rendition] = {}
 
 
 def git_files(repo: Path, globs: list[str], commit: str = "HEAD") -> tuple[str, list[tuple[str, bytes]]]:

@@ -32,7 +32,7 @@ def test_schema_needs_the_pack_and_a_named_group(tmp_path):
     for body, msg in (("extends: [core]\nsources: {r: {format: markdown, steps: true}}", "add extends: \\[operations\\]"),
                       ("extends: [core, operations]\nsources: {r: {format: markdown, steps: {heading: 'x'}}}",
                        "needs a \\(\\?P<name>"),
-                      ("extends: [core, operations]\nsources: {r: {format: csv, steps: true}}", "markdown or text")):
+                      ("extends: [core, operations]\nsources: {r: {format: csv, steps: true}}", "needs a prose format")):
         (tmp_path / "schema.yaml").write_text(f"version: t\nclasses: {{}}\npredicates: {{}}\n{body}\n")
         with pytest.raises(ValueError, match=msg):
             load_schema(tmp_path / "schema.yaml")
