@@ -14,9 +14,9 @@ import yaml
 from pydantic import BaseModel, ConfigDict, model_validator
 
 KINDS = ("openai_chat", "agent", "openai_embeddings", "hash", "http_systemone", "transformers_classifier",
-         "mlx_classifier", "none")
+         "mlx_classifier", "whisper", "none")
 Kind = Literal["openai_chat", "agent", "openai_embeddings", "hash", "http_systemone", "transformers_classifier",
-               "mlx_classifier", "none"]
+               "mlx_classifier", "whisper", "none"]
 HTTP_KINDS = ("openai_chat", "openai_embeddings", "http_systemone")       # reached over the network; may need a key
 IN_PROCESS_CATEGORIZERS = ("transformers_classifier", "mlx_classifier")  # optional extras: owler[torch] / owler[mlx]
 ROLE_KINDS = {
@@ -24,6 +24,8 @@ ROLE_KINDS = {
     "s1_discoverer": ("openai_chat", "agent"),   # `ingest --discover`; falls back to s1_extractor when unbound
     "embedder": ("openai_embeddings", "hash"),
     "categorizer": ("http_systemone", "transformers_classifier", "mlx_classifier", "none"),
+    # audio and video sources (decision 111): in-process Whisper (mlx-whisper or faster-whisper, `owler[asr]`)
+    "transcriber": ("whisper",),
 }
 DEFAULT_KEY_ENV = "OWLER_LLM_KEY"
 
@@ -86,12 +88,13 @@ class EngineSpec(BaseModel):
                                               # (schema-constrained decoding suppresses it; decision 54)
     thresholds: CategorizerThresholds | None = None
     harness: AgentHarness | None = None        # agent: call the coding agent headlessly during ingest (decision 78)
+    language: str | None = None                # whisper: the spoken language (e.g. en); None = detect per file
 
     @model_validator(mode="after")
     def _needs(self):
         need = {"openai_chat": ("base_url", "model"), "agent": ("model",), "openai_embeddings": ("base_url", "model", "dim"),
                 "hash": ("dim",), "http_systemone": ("base_url", "model"), "transformers_classifier": ("path",),
-                "mlx_classifier": ("path",), "none": ()}[self.kind]
+                "mlx_classifier": ("path",), "whisper": ("model",), "none": ()}[self.kind]
         for f in need:
             if getattr(self, f) is None:
                 raise ValueError(f"engine kind {self.kind!r} needs {f!r}")
@@ -103,6 +106,8 @@ class EngineSpec(BaseModel):
             raise ValueError(f"chat_template_kwargs only applies to openai_chat engines, not {self.kind!r}")
         if self.harness is not None and self.kind != "agent":
             raise ValueError(f"harness only applies to agent engines, not {self.kind!r}")
+        if self.language is not None and self.kind != "whisper":
+            raise ValueError(f"language only applies to whisper engines, not {self.kind!r}")
         if self.api_key_env is not None and self.kind not in HTTP_KINDS:
             raise ValueError(f"api_key_env only applies to network engines, not {self.kind!r}")
         return self

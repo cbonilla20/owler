@@ -623,6 +623,42 @@
           "title": "Format",
           "type": "string"
         },
+        "ocr": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ocr"
+        },
+        "sheets": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheets"
+        },
+        "header_row": {
+          "default": 1,
+          "title": "Header Row",
+          "type": "integer"
+        },
         "mapper": {
           "anyOf": [
             {
@@ -860,6 +896,13 @@
         "$ref": "#/$defs/SourceDef"
       },
       "title": "Sources",
+      "type": "object"
+    },
+    "route": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Route",
       "type": "object"
     },
     "default_visibility": {

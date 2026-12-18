@@ -117,7 +117,26 @@ def _csv_rows(text: str) -> list[dict]:
 
 
 def chunk_blob(fmt: str, text: str) -> list[tuple[str, dict]]:
+    """Chunks of a source text. For a rendered file (decision 111) `text` is its rendition, not the original bytes."""
+    from . import media
     out: list[tuple[str, dict]] = []
+    if fmt in media.PAGED:
+        return media.paged_chunks(text, _group_paragraphs)
+    if fmt in media.TIMED:
+        return media.timed_chunks(text)
+    if fmt == "xlsx":
+        for i, item in enumerate(_json_items(text)):
+            out.append((Record.canon_json(item), {"type": "json_index", "index": i, "sheet": item.get("_sheet"),
+                                                  "row": item.get("_row")}))
+        return out
+    if fmt in media.MARKDOWN_LIKE:
+        out = chunk_blob("markdown", text)
+        if fmt == "pptx":
+            for _, loc in out:
+                n = media.slide_of(text, loc["start"])
+                if n is not None:
+                    loc["slide"] = n
+        return out
     if fmt in ("json", "sql"):          # sql: the JSONL snapshot `ingest-db` wrote (decision 81)
         for i, item in enumerate(_json_items(text)):
             out.append((Record.canon_json(item), {"type": "json_index", "index": i}))

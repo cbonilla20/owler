@@ -4,7 +4,7 @@
 # shows them unless the domain marks them otherwise.
 #   locatedInTable:         CONNECTION:table or CONNECTION:schema.table   (checked: the table answers a query)
 #   locatedInRepo:          REPO:path/in/repo                             (checked: the path exists at HEAD)
-#   locatedInObjectStore:   s3://bucket/prefix                            (checked when an s3 connection serves the bucket, decision 111)
+#   locatedInObjectStore:   s3://bucket/prefix                            (checked when an s3 connection serves the bucket, decision 112)
 #   locatedInPipeline, locatedInSemanticModel: free text, listed but not checked
 version: "locations-1"
 classes: {}

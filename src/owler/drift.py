@@ -5,7 +5,8 @@ itself still say it? For every source URI with a recorded origin (the file path,
 query, or the repository an ingest read), the current content is read again (read-only), chunked exactly as
 ingestion does, and compared with what the store holds:
 
-- `unchanged`: same bytes as the newest stored version;
+- `unchanged`: same bytes as the newest stored version (for a rendered file, decision 111: the same original
+  bytes, or a new original whose rendition is the same text);
 - `changed`: facts whose every quote from this URI is no longer in the current content (`facts_gone`) and current
   chunks that no stored version of the URI has (`new_items`: unread sections, rows or commits);
 - `gone`: the origin cannot be read any more (file deleted, connection down);
@@ -65,7 +66,7 @@ def _read(st: Store, uri: str, kind: str, origin: dict | None, root: Path | None
             import subprocess
             r = subprocess.run(["git", "-C", origin["repo"], "show", f"HEAD:{origin['path']}"], capture_output=True, check=False)
             return (r.stdout, "") if r.returncode == 0 else (None, f"not at HEAD: {origin['path']}")
-        if origin["type"] == "blob":              # an object in a bucket (decision 111)
+        if origin["type"] == "blob":              # an object in a bucket (decision 112)
             from . import blobs, connections
             conn = connections.resolve(origin["connection"])
             got = blobs.read(conn, [origin["url"]])
@@ -98,6 +99,19 @@ def check(st: Store, root: Path | None = None, limit: int = MAX_LIST) -> dict:
             totals[status] += 1
             results.append({**entry, "status": status, **({"detail": why} if why != "no_origin" else {})})
             continue
+        org = origins.get(uri) or {}
+        if org.get("converter") and spec:               # a rendered file (decision 111): compare the original first
+            if hashlib.sha256(data).hexdigest() == org.get("original_sha256"):
+                totals["unchanged"] += 1
+                results.append({**entry, "status": "unchanged"})
+                continue
+            try:
+                from .engine import render_file
+                data = render_file(st.cfg, spec, data, Path(org.get("path") or org.get("url", "")).suffix).data
+            except Exception as e:  # noqa: BLE001 - a file the converter cannot read any more is a finding
+                totals["gone"] += 1
+                results.append({**entry, "status": "gone", "detail": f"cannot render: {type(e).__name__}: {e}"[:200]})
+                continue
         if hashlib.sha256(data).hexdigest() == newest["sha256"]:
             totals["unchanged"] += 1
             results.append({**entry, "status": "unchanged"})

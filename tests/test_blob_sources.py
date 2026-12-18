@@ -1,4 +1,4 @@
-"""Files in an object store as sources (decision 111). Offline: a dict stands in for the bucket; the one test that
+"""Files in an object store as sources (decision 112). Offline: a dict stands in for the bucket; the one test that
 talks to a real S3-compatible service runs only when OWLER_TEST_S3_ENDPOINT is set (e.g. a local MinIO)."""
 
 import json
@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from owler import blobs, connections, drift
+from owler import blobs, connections, drift, media
 from owler.agent import collect_prompts
 from owler.cli import app
 from owler.config import Config
@@ -187,3 +187,37 @@ def test_an_object_store_location_is_checked_when_a_connection_serves_it(profile
     assert r["ok"] is False and "on lake" in r["detail"]
     assert check_value("locatedInObjectStore", "s3://other/x", {})["ok"] is None     # no connection: listed only
     assert check_value("locatedInObjectStore", "the shared drive", {})["ok"] is None
+
+
+def test_prefixes_for_routing():
+    assert blobs.prefix("s3://notes/in/") == "s3://notes/in/"
+    assert blobs.prefix("s3://notes/in") == "s3://notes/"
+    assert blobs.prefix("s3://notes/in/**/*.pdf") == "s3://notes/in/"
+    assert blobs.prefix("s3://notes/in/a*.md") == "s3://notes/in/"
+    assert blobs.prefix("s3://notes") == "s3://notes/"
+    assert blobs.prefix("s3://notes/in", ["s3://notes/in/a.md", "s3://notes/in/b/c.md"]) == "s3://notes/in/"
+    assert blobs.prefix("s3://notes/in/a.md", ["s3://notes/in/a.md"]) == "s3://notes/in/"
+
+
+def test_rendered_objects_route_by_key_render_and_hold_against_drift(tmp_path, monkeypatch):
+    """Decision 111 meets 112: an Office file or an email in a bucket is routed by its key under the listed prefix
+    (or by its bytes), rendered like a local file, and drift compares the original object."""
+    from test_media import _facts, _store, make_docx, make_email, make_xlsx
+    eng = _store(tmp_path)
+    root = "s3://notes/in/"
+    objs = {root + "owners/teams.xlsx": make_xlsx(), root + "glossary.docx": make_docx(),
+            root + "cutover.eml": make_email(), root + "junk.dat": b"\x00"}
+    got = [blobs.Blob(u, d, None, "lake") for u, d in objs.items()]
+    by_kind, skipped = media.route_files(eng.schema, got, root)
+    assert {k: [b.name for b in v] for k, v in by_kind.items()} == {
+        "owners": ["teams.xlsx"], "glossary_doc": ["glossary.docx"], "mail": ["cutover.eml"]}
+    assert skipped == [{"file": root + "junk.dat", "format": None, "reason": "unknown file type"}]
+    out = {k: eng.ingest_blob(fs[0], k) for k, fs in by_kind.items()}
+    assert out["owners"]["rendered"] == {"rows": {"Owners": 2}}
+    assert ("Ledger", "ownedBy", "data") in _facts(eng)
+    monkeypatch.setattr(blobs, "read", lambda conn, urls: [blobs.Blob(u, objs[u], None, "lake") for u in urls])
+    monkeypatch.setattr(connections, "resolve", lambda ref: Connection(kind="s3", name=ref))
+    r = drift.check(eng)
+    assert {x["uri"]: x["status"] for x in r["results"]} == dict.fromkeys(list(objs)[:3], "unchanged")
+    assert all(x["origin"]["converter"] for x in r["results"])
+    eng.close()

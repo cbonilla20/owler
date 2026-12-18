@@ -5,7 +5,7 @@
   plain dotted identifier, so nothing else can be run.
 - `locatedInRepo` "REPO:path": REPO is a folder, or the name of a repository this store ingested (`ingest-git`
   origins, decision 88), or given with `repos={name: folder}`; the check is `git cat-file -e HEAD:path`.
-- `locatedInObjectStore` "s3://bucket/prefix": checked when an `s3` connection serves the bucket (decision 111):
+- `locatedInObjectStore` "s3://bucket/prefix": checked when an `s3` connection serves the bucket (decision 112):
   an object there, or one right under the prefix; other values are listed unchecked.
 - other `locatedIn*` predicates are listed with `checked: false`.
 """

@@ -279,7 +279,8 @@ def inspect(path: Path):
 @app.command()
 def ingest(path: str = typer.Argument(..., help="A file, a directory, or s3://BUCKET/PREFIX/ (an object, a prefix "
                                                  "or a URL with wildcards) on an `s3` connection"),
-           kind: str = typer.Option(..., "--kind", help="Source kind from schema.yaml"),
+           kind: str = typer.Option(None, "--kind", help="Source kind from schema.yaml (default: the "
+                                    "schema's route: globs, then the file type; decision 111)"),
            glob: str = typer.Option("*", help="Pattern when PATH is a directory or a bucket prefix ('**/*.md' "
                                               "for every level)"),
            connection: str = typer.Option(None, "--connection", help="The `s3` connection for an s3:// PATH "
@@ -296,10 +297,12 @@ def ingest(path: str = typer.Argument(..., help="A file, a directory, or s3://BU
                                             "--apply` (name rules first, the categorizer only for open pairs)"),
            dashboard_to: Path = DASHBOARD_OPT):
     """Ingest a file, a directory or objects in a bucket under a frozen schema. Unknowns go to proposals, never to
-    the schema."""
+    the schema. PDFs, workbooks, Word and PowerPoint files, emails, web pages, subtitles, images and recordings are
+    converted to text first, by the converter their source's format names (decision 111)."""
     from . import blobs
+    from .media import MissingConverter, route_files
     eng = engine(live, replay_only, decision=not no_decision)
-    if blobs.is_url(path):          # decision 111: read every object first, so the agent pre-pass sees the same bytes
+    if blobs.is_url(path):          # decision 112: read every object first, so the agent pre-pass sees the same bytes
         try:
             conn = blobs.resolve(path, connection)
             files = blobs.read(conn, blobs.list_objects(conn, path, glob))
@@ -307,29 +310,49 @@ def ingest(path: str = typer.Argument(..., help="A file, a directory, or s3://BU
             fail(f"{path}: {type(e).__name__}: {str(e).splitlines()[0]}")
         if not files:
             fail(f"no objects match {blobs.target(path, glob)} on connection {conn.name}")
+        root = blobs.prefix(path, [f.url for f in files])
     else:
         if connection:
             fail("--connection is for an s3:// PATH")
         p = Path(path)
         files = sorted(f for f in p.glob(glob) if f.is_file()) if p.is_dir() else [p]
+        root = p if p.is_dir() else None
+    skipped: list[dict] = []
+    if kind:
+        by_kind = {kind: files}
+    else:
+        by_kind, skipped = route_files(eng.schema, files, root)
+        if not by_kind:
+            fail("no file could be given a source kind: pass --kind, or add route: globs to schema.yaml; "
+                 + "; ".join(f"{s['file']}: {s['reason']}" for s in skipped[:5]))
     results, agent = [], None
     if not replay_only:   # an `agent` engine with a harness answers the missing prompts first (decision 78)
         from .harness import answer_missing
-        try:
-            agent = answer_missing(eng.cfg, eng.conn, files, kind, discover)
-        except Exception as e:  # noqa: BLE001 - CLI boundary
-            fail(f"agent harness: {type(e).__name__}: {e}")
+        for k, fs in by_kind.items():
+            try:
+                a = answer_missing(eng.cfg, eng.conn, fs, k, discover)
+            except MissingConverter as e:
+                fail(str(e), EXIT_DEP)
+            except Exception as e:  # noqa: BLE001 - CLI boundary
+                fail(f"agent harness: {type(e).__name__}: {e}")
+            if a:
+                agent = a if agent is None else {"prompts": agent["prompts"] + a["prompts"],
+                                                 "runs": agent["runs"] + a["runs"]}
         failed = [b for r in (agent or {}).get("runs", []) for b in r["failed"]]
         if failed:
             fail(f"the agent harness failed {len(failed)} batch(es); answered ones are cached, so rerunning "
                  "`owler ingest` asks only for the rest. Calls logged in: "
                  + ", ".join(r["folder"] + "/run-log.jsonl" for r in agent["runs"] if r["failed"]), EXIT_CHECK)
     try:
-        for f in files:
-            if isinstance(f, blobs.Blob):
-                results.append({"file": f.url, **eng.ingest_blob(f, kind, force, discover)})
-            else:
-                results.append({"file": str(f), **eng.ingest_file(f, kind, force, discover)})
+        for k, fs in by_kind.items():
+            for f in fs:
+                if isinstance(f, blobs.Blob):
+                    r = {"file": f.url, **({} if kind else {"kind": k}), **eng.ingest_blob(f, k, force, discover)}
+                else:
+                    r = {"file": str(f), **({} if kind else {"kind": k}), **eng.ingest_file(f, k, force, discover)}
+                results.append(r)
+    except MissingConverter as e:
+        fail(str(e), EXIT_DEP)
     except Exception as e:  # noqa: BLE001 - CLI boundary: one clean error line with the type
         fail(f"{type(e).__name__}: {e}")
     warn_limits(results, eng.cfg)
@@ -341,7 +364,8 @@ def ingest(path: str = typer.Argument(..., help="A file, a directory, or s3://BU
             "refused": len(cons["refused"])}
     _ingest_report(eng, results, report_to)
     post_dashboard(eng, dashboard_to)
-    emit({"ingested": results, "llm_calls": eng.llm.calls, "llm_cache_hits": eng.llm.hits,
+    emit({"ingested": results, **({"skipped": skipped} if skipped else {}), "llm_calls": eng.llm.calls,
+          "llm_cache_hits": eng.llm.hits,
           **({"agent": agent} if agent else {}), **({"consolidate": cons} if cons else {})})
 
 

@@ -90,5 +90,5 @@ def test_sections_reach_the_extractor_only_when_asked(tmp_path, monkeypatch):
         assert seen == want
         eng.close()
     (dom / "schema.yaml").write_text(DOMAIN + "sources:\n  t: {format: csv, sections: true}\n")
-    with pytest.raises(ValueError, match="sections: true needs format markdown"):
+    with pytest.raises(ValueError, match="sections: true needs a markdown format"):
         load_schema(dom / "schema.yaml")

@@ -187,11 +187,46 @@ changed since; the same rows give `unchanged`, new rows a new source. Postgres a
 extensions (downloaded on first use); SQLite and DuckDB files need nothing. The golden domain has a team database
 (`data/team.sql`) that `demo` and `smoke` load: its rows join the ADR prose ("which team owns what ADR-10 changes?").
 
+### PDFs, spreadsheets, Office files, email, images and recordings
+
+A file that is not text is converted to text first, by a pinned converter, and that text is what the store keeps and
+quotes; the original is kept too, and the converter's name and version are recorded (decision 111). Parsers come first;
+a model only reads what has no text inside it.
+
+| `format:` | Files | Converter | Evidence location |
+|---|---|---|---|
+| `pdf` | `.pdf` | text layer (pypdfium2, `owler[docs]`); `ocr: true` reads pages without one with Tesseract | `page 3` |
+| `xlsx` | `.xlsx`, `.xlsm` | openpyxl (`owler[docs]`): one row per chunk with `_sheet` and `_row`; `map:` works as on CSV; `sheets:`, `header_row:` | `Owners!row 12, column team` |
+| `docx`, `html` | `.docx`, `.html` | standard library, to markdown: headings, lists, tables; chart data as a table | section |
+| `pptx` | `.pptx` | standard library: slides in order, speaker notes, tables, chart data | `slide 4` |
+| `email` | `.eml`, mbox | standard library; header facts with the `email` pack, the body to S1 | section |
+| `subtitles` | `.srt`, `.vtt` | standard library: one cue per line | `00:01:02.000-00:01:09.500` |
+| `image` | `.png`, `.jpg`, `.tif`, ... | Tesseract OCR (`ocr: {lang: spa}` for another language) | `page 1` |
+| `audio` | audio and video files | ffmpeg and the profile's `transcriber` role (Whisper, `owler[asr]`) | time range |
+
+```yaml
+extends: [core, email]
+route:                                # optional: which kind a file is, by glob; else by its file type
+  "finance/*.xlsx": budget
+sources:
+  budget: {format: xlsx, sheets: [Plan], map: [...]}
+  contracts: {format: pdf, ocr: {lang: spa}, s1: true}
+  mail: {format: email, s1: true}
+```
+
+```bash
+uv tool install 'owler[docs]'         # PDF and Excel; Word, PowerPoint, HTML, email, subtitles need nothing extra
+owler ingest inbox/                   # no --kind: route: globs, then the file type; unplaced files are listed as skipped
+owler doctor                          # `converters`: which formats this machine can read
+```
+
+For audio, add a `transcriber` role to the models profile (`kind: whisper`, `model: mlx-community/whisper-large-v3-turbo`,
+`language: en`), install `owler[asr]` and ffmpeg. `drift` re-renders a file only when its bytes changed.
 ### Files in a bucket: MinIO, S3
 
 The material does not have to be on the machine that builds the ontology. An `s3` connection in the same profile
 points at AWS S3, MinIO or any S3-compatible store, and `owler ingest` takes an `s3://` URL instead of a path
-(decision 111). Installing the service and creating buckets and accounts stays with you; Owler only reads.
+(decision 112). Installing the service and creating buckets and accounts stays with you; Owler only reads.
 
 ```yaml
 connections:
@@ -212,7 +247,8 @@ owler drift                                                 # compares each obje
 ```
 
 Each object becomes one source (`s3://bucket/key`) and its bytes are copied into the store, so evidence still
-re-verifies offline. Reads go through DuckDB's `httpfs` extension (downloaded on first use).
+re-verifies offline. Without `--kind`, PDFs, Office files, emails and the rest are routed and rendered exactly as
+local files are. Reads go through DuckDB's `httpfs` extension (downloaded on first use).
 
 ### Operating models, glossaries, code and curated entries
 

@@ -63,7 +63,7 @@ def collect_prompts(cfg: Config, files: list, kind: str, discover: bool = False,
             eng.llm.collect = bucket
             if discover:
                 eng.discoverer().llm.collect = bucket
-            for f in files:      # local paths, or objects already read from a bucket (decision 111)
+            for f in files:      # local paths, or objects already read from a bucket (decision 112)
                 if isinstance(f, Path | str):
                     eng.ingest_file(Path(f), kind, force=True, discover=discover)
                 else:

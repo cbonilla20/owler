@@ -19,7 +19,7 @@ Every connection is opened read-only. Credentials never live in the file: `dsn_e
 (`postgres_query` / `mysql_query`). SQLite uses Python's sqlite3, DuckDB files DuckDB itself.
 
 An `s3` connection is an object store that holds files rather than rows: AWS S3, MinIO or any S3-compatible service
-(decision 111, read through DuckDB's `httpfs`, see blobs.py). Keys come from `key_id_env` / `secret_env`
+(decision 112, read through DuckDB's `httpfs`, see blobs.py). Keys come from `key_id_env` / `secret_env`
 (`session_token_env` too), or `provider: credential_chain` uses the AWS chain (profile, SSO, instance role); neither
 means anonymous access. Installing the service, its buckets and its accounts is the user's business, not Owler's.
 """
@@ -48,7 +48,7 @@ class Connection(BaseModel):
     kind: Literal["sqlite", "duckdb", "postgres", "mysql", "s3"]
     path: str | None = None             # sqlite, duckdb
     dsn_env: str | None = None          # postgres, mysql: the environment variable holding the DSN
-    # s3 (decision 111): where the service is and which environment variables hold the keys
+    # s3 (decision 112): where the service is and which environment variables hold the keys
     endpoint: str | None = None         # host[:port] of MinIO or another S3-compatible service; none = AWS
     region: str | None = None
     url_style: Literal["vhost", "path"] | None = None   # MinIO usually wants `path`

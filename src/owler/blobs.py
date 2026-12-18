@@ -1,4 +1,4 @@
-"""Files in an object store as sources (decision 111): `owler ingest s3://BUCKET/PREFIX/ --kind K`.
+"""Files in an object store as sources (decision 112): `owler ingest s3://BUCKET/PREFIX/ --kind K`.
 
 The material can live in a bucket on AWS S3, MinIO or any S3-compatible service; the ontology stays in the local
 store. Where the bucket is and how to sign in come from an `s3` connection in the connections profile (decision 81):
@@ -34,6 +34,10 @@ class Blob(NamedTuple):
     data: bytes
     last_modified: str | None
     connection: str
+
+    @property
+    def name(self) -> str:
+        return self.url.rsplit("/", 1)[-1]
 
     @property
     def origin(self) -> dict:
@@ -124,6 +128,18 @@ def target(url: str, pattern: str = "*") -> str:
     if key == "" or key.endswith("/"):
         return url.rstrip("/") + "/" + pattern.lstrip("/")
     return url
+
+
+def prefix(url: str, listed: list[str] | None = None) -> str:
+    """The folder-like part of a URL, for routing on paths relative to it: up to the last `/` before a wildcard;
+    the URL itself when it ends in `/`, names a bare bucket, or is a prefix without `/` that every `listed` object
+    sits under; else (one object) up to its last `/`."""
+    _, key = split(url)
+    cut = min((key.index(c) for c in _WILD if c in key), default=None)
+    if cut is None and (not key or (listed and all(u.startswith(url.rstrip("/") + "/") for u in listed))):
+        return url.rstrip("/") + "/"
+    head = url[: len(url) - len(key) + cut] if cut is not None else url
+    return head if head.endswith("/") else head.rsplit("/", 1)[0] + "/"
 
 
 def _glob(db, url: str) -> list[str]:

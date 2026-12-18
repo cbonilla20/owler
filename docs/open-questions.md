@@ -6,7 +6,7 @@ Only unresolved items about Owler itself. Anything decided lives in `decisions.m
 |---|---|---|
 | Typicality estimator for S1 (centroid vs k-NN vs SVDD) | Not built. The categorizer yes/no check replaced the need so far | Build only if real data shows off-topic items passing the support check |
 | Delta neighbourhood for the gate | **Closed for the software domain (decisions 39, 59).** `owler check-graph` runs the full SHACL pass, and `--if-needed` makes it cheap to schedule (README) | SHACL-SPARQL rules for uniqueness across entities if a domain needs them |
-| Media (audio, images, PDFs) | Not built. oMLX serves `Qwen3-VL-4B`, `MarkItDown`, `OmniVoice` | Decide after the text path works on real data |
+| Media: what is left after decision 111 | PDFs, Office files, email, HTML, subtitles, OCR and audio are rendered to text (decision 111). Not built: tables inside PDFs, bounding boxes, diagrams and charts that exist only as pictures, email attachments as their own sources, video frames | Tier 2 (a vision model describing a picture) only behind review, like discovery; PDF tables with a ruling-line parser when a real corpus needs them |
 | Search at scale | Brute-force cosine and keyword match | Try DuckDB `vss` (HNSW) and `fts` (BM25) when a store passes ~50k chunks |
 | Distribution (solo -> many) | Rules adopted: ULID ids, namespaces, idempotent ingest, OpenAI-compatible endpoints. Nothing built | Parquet on object storage first; DuckDB allows one writer |
 | Mapper sandboxing | Mappers run unsandboxed | Needed before accepting mappers from anyone but the user |
