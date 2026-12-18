@@ -624,6 +624,11 @@ class Engine(Store):
         return self.ingest_bytes(Path(path).read_bytes(), f"file:{Path(path).name}", kind, force, discover,
                                  origin={"type": "file", "path": str(Path(path).resolve())})
 
+    def ingest_blob(self, blob, kind: str, force: bool = False, discover: bool = False) -> dict:
+        """One object read from a bucket (decision 111, blobs.py): URI `s3://bucket/key`; the bytes go to the
+        content-addressed store like a file's, the origin keeps the connection and URL for `owler drift`."""
+        return self.ingest_bytes(blob.data, blob.url, kind, force, discover, origin=blob.origin)
+
     def ingest_db(self, conn: connections.Connection, kind: str, force: bool = False, discover: bool = False) -> dict:
         """Run a `format: sql` source's query on a connection, read-only, and ingest the result (decision 81). The
         rows are stored as a canonical JSONL snapshot, so evidence re-verifies against what was read, not against a

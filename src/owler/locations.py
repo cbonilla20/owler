@@ -5,6 +5,8 @@
   plain dotted identifier, so nothing else can be run.
 - `locatedInRepo` "REPO:path": REPO is a folder, or the name of a repository this store ingested (`ingest-git`
   origins, decision 88), or given with `repos={name: folder}`; the check is `git cat-file -e HEAD:path`.
+- `locatedInObjectStore` "s3://bucket/prefix": checked when an `s3` connection serves the bucket (decision 111):
+  an object there, or one right under the prefix; other values are listed unchecked.
 - other `locatedIn*` predicates are listed with `checked: false`.
 """
 
@@ -56,6 +58,18 @@ def check_value(predicate: str, value: str, repos: dict[str, str]) -> dict:
         r = subprocess.run(["git", "-C", str(Path(folder).expanduser()), "cat-file", "-e",
                             f"HEAD:{rest.strip().strip('/')}"], capture_output=True, check=False)
         return {"ok": r.returncode == 0, "detail": "exists at HEAD" if r.returncode == 0 else "not at HEAD"}
+    if predicate == "locatedInObjectStore" and value.strip().startswith("s3://"):
+        from . import blobs
+        url = value.strip()
+        try:
+            conn = blobs.resolve(url)
+        except Exception as e:  # noqa: BLE001 - no connection for the bucket: listed, not failed
+            return {"ok": None, "detail": f"not checked: {str(e)[:160]}"}
+        try:
+            ok = blobs.exists(conn, url)
+        except Exception as e:  # noqa: BLE001 - a failed check is the finding
+            return {"ok": False, "detail": f"{type(e).__name__}: {str(e).splitlines()[0][:160]}"}
+        return {"ok": ok, "detail": f"{'found' if ok else 'nothing'} at {url} on {conn.name}"}
     return {"ok": None, "detail": "not checked"}
 
 

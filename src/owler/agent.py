@@ -47,7 +47,7 @@ fix it if that fails. Reply with only the number of items answered and the total
 """
 
 
-def collect_prompts(cfg: Config, files: list[Path], kind: str, discover: bool = False, conn=None) -> list[dict]:
+def collect_prompts(cfg: Config, files: list, kind: str, discover: bool = False, conn=None) -> list[dict]:
     """Prompts an ingest of `files` would send that the store has no answer for. Runs in a throwaway store
     (hash embeddings, no categorizer, empty answers), so the real store is only read: through `conn` when the caller
     already has it open (the ingest pre-pass, decision 78), else read-only from disk."""
@@ -63,8 +63,11 @@ def collect_prompts(cfg: Config, files: list[Path], kind: str, discover: bool = 
             eng.llm.collect = bucket
             if discover:
                 eng.discoverer().llm.collect = bucket
-            for f in files:
-                eng.ingest_file(f, kind, force=True, discover=discover)
+            for f in files:      # local paths, or objects already read from a bucket (decision 111)
+                if isinstance(f, Path | str):
+                    eng.ingest_file(Path(f), kind, force=True, discover=discover)
+                else:
+                    eng.ingest_blob(f, kind, force=True, discover=discover)
         finally:
             eng.close()
     finally:

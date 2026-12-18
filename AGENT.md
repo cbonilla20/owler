@@ -31,7 +31,7 @@ The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single so
 - **`src/owler/s1.py` / `llm.py`** - extraction prompt and model client; answers are cached by hash of (model, prompt, schema, input)
 - **`src/owler/evaluate.py`** - precision/recall, categorizer AUC, provenance completeness, CQ coverage against `gold.yaml`
 - **`src/owler/schema.py`** + **`schemas/*.yaml`** - schema loading, pack merging (`extends`), verb metadata, SHACL compilation, the S1 schema card
-- **Source parsers** - `tables.py` (`map:`), `connections.py` (databases), `blocks.py`, `changelog.py`, `steps.py`, `glossary.py`, `ossie.py` (Ossie files as sources and `map draft --from`), `sources.py` (storage, chunking, `git_files` for code)
+- **Source parsers** - `tables.py` (`map:`), `connections.py` (databases, object stores), `blobs.py` (files in S3/MinIO buckets), `blocks.py`, `changelog.py`, `steps.py`, `glossary.py`, `ossie.py` (Ossie files as sources and `map draft --from`), `sources.py` (storage, chunking, `git_files` for code)
 - **`src/owler/harness.py` / `agent.py`** - the agent engine: batches of uncached prompts to a headless coding agent, every answer validated before it enters the cache
 - **Upkeep** - `review.py` (accept, correct, relabel, merge), `consolidate.py` + `sameness.py` (spelling, cross-class and refinement merges; merge proposals by name rules, the categorizer only for open pairs), `drift.py` (sources vs their current state), `contradictions.py`
 - **Reads and views** - `query.py`, `graph.py` (`path`, neighbourhoods), `locations.py` (`locate`), `pack.py` (context pack under a token budget), `audience.py` (visibility views), `questions.py` (agent question battery), `dashboard.py`

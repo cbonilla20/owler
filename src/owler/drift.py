@@ -65,6 +65,11 @@ def _read(st: Store, uri: str, kind: str, origin: dict | None, root: Path | None
             import subprocess
             r = subprocess.run(["git", "-C", origin["repo"], "show", f"HEAD:{origin['path']}"], capture_output=True, check=False)
             return (r.stdout, "") if r.returncode == 0 else (None, f"not at HEAD: {origin['path']}")
+        if origin["type"] == "blob":              # an object in a bucket (decision 111)
+            from . import blobs, connections
+            conn = connections.resolve(origin["connection"])
+            got = blobs.read(conn, [origin["url"]])
+            return (got[0].data, "") if got else (None, f"no object {origin['url']}")
         if origin["type"] == "git":
             from .engine import git_log_bytes
             return git_log_bytes(Path(origin["repo"]))[0], ""

@@ -4,7 +4,8 @@
 # shows them unless the domain marks them otherwise.
 #   locatedInTable:         CONNECTION:table or CONNECTION:schema.table   (checked: the table answers a query)
 #   locatedInRepo:          REPO:path/in/repo                             (checked: the path exists at HEAD)
-#   locatedInPipeline, locatedInObjectStore, locatedInSemanticModel: free text, listed but not checked
+#   locatedInObjectStore:   s3://bucket/prefix                            (checked when an s3 connection serves the bucket, decision 111)
+#   locatedInPipeline, locatedInSemanticModel: free text, listed but not checked
 version: "locations-1"
 classes: {}
 predicates:
@@ -27,7 +28,7 @@ predicates:
     range: string
     visibility: internal
   locatedInObjectStore:
-    description: An object-store path (bucket and prefix) where the entity's files live.
+    description: An object-store path (bucket and prefix) where the entity's files live, written as s3://bucket/prefix.
     reason: Raw files are often the only copy of some data.
     domain: [Component, Concept]
     range: string

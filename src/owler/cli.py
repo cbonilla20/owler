@@ -277,8 +277,13 @@ def inspect(path: Path):
 
 
 @app.command()
-def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind from schema.yaml"),
-           glob: str = typer.Option("*", help="Pattern when PATH is a directory"),
+def ingest(path: str = typer.Argument(..., help="A file, a directory, or s3://BUCKET/PREFIX/ (an object, a prefix "
+                                                 "or a URL with wildcards) on an `s3` connection"),
+           kind: str = typer.Option(..., "--kind", help="Source kind from schema.yaml"),
+           glob: str = typer.Option("*", help="Pattern when PATH is a directory or a bucket prefix ('**/*.md' "
+                                              "for every level)"),
+           connection: str = typer.Option(None, "--connection", help="The `s3` connection for an s3:// PATH "
+                                                                     "(default: the one listing its bucket)"),
            live: bool = typer.Option(False, help="Bypass the S1 cache"),
            replay_only: bool = typer.Option(False, help="Fail on cache miss; never call a model"),
            no_decision: bool = typer.Option(False, help="Do not load the categorizer"),
@@ -290,9 +295,23 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
            consolidate: bool = typer.Option(False, "--consolidate", help="Afterwards, run `owler consolidate "
                                             "--apply` (name rules first, the categorizer only for open pairs)"),
            dashboard_to: Path = DASHBOARD_OPT):
-    """Ingest a file or directory under a frozen schema. Unknowns go to proposals, never to the schema."""
+    """Ingest a file, a directory or objects in a bucket under a frozen schema. Unknowns go to proposals, never to
+    the schema."""
+    from . import blobs
     eng = engine(live, replay_only, decision=not no_decision)
-    files = sorted(p for p in path.glob(glob) if p.is_file()) if path.is_dir() else [path]
+    if blobs.is_url(path):          # decision 111: read every object first, so the agent pre-pass sees the same bytes
+        try:
+            conn = blobs.resolve(path, connection)
+            files = blobs.read(conn, blobs.list_objects(conn, path, glob))
+        except Exception as e:  # noqa: BLE001 - CLI boundary
+            fail(f"{path}: {type(e).__name__}: {str(e).splitlines()[0]}")
+        if not files:
+            fail(f"no objects match {blobs.target(path, glob)} on connection {conn.name}")
+    else:
+        if connection:
+            fail("--connection is for an s3:// PATH")
+        p = Path(path)
+        files = sorted(f for f in p.glob(glob) if f.is_file()) if p.is_dir() else [p]
     results, agent = [], None
     if not replay_only:   # an `agent` engine with a harness answers the missing prompts first (decision 78)
         from .harness import answer_missing
@@ -307,7 +326,10 @@ def ingest(path: Path, kind: str = typer.Option(..., "--kind", help="Source kind
                  + ", ".join(r["folder"] + "/run-log.jsonl" for r in agent["runs"] if r["failed"]), EXIT_CHECK)
     try:
         for f in files:
-            results.append({"file": str(f), **eng.ingest_file(f, kind, force, discover)})
+            if isinstance(f, blobs.Blob):
+                results.append({"file": f.url, **eng.ingest_blob(f, kind, force, discover)})
+            else:
+                results.append({"file": str(f), **eng.ingest_file(f, kind, force, discover)})
     except Exception as e:  # noqa: BLE001 - CLI boundary: one clean error line with the type
         fail(f"{type(e).__name__}: {e}")
     warn_limits(results, eng.cfg)
