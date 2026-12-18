@@ -73,8 +73,11 @@ _EXT = {".pdf": "pdf", ".xlsx": "xlsx", ".xlsm": "xlsx", ".docx": "docx", ".pptx
         ".jsonl": "json", ".yaml": "yaml", ".yml": "yaml"}
 
 
-def detect(path: Path, head: bytes | None = None) -> str | None:
-    """The format of a file from its first bytes, then its extension; None when neither says."""
+def detect(path: Path, head: bytes | None = None, data: bytes | None = None) -> str | None:
+    """The format of a file from its first bytes, then its extension; None when neither says. `data` is the whole
+    file when it is already in memory (an object read from a bucket, decision 112): `path` then only gives the name."""
+    if data is not None:
+        head = data[:4096]
     if head is None:
         with open(path, "rb") as f:
             head = f.read(4096)
@@ -83,7 +86,7 @@ def detect(path: Path, head: bytes | None = None) -> str | None:
         return "pdf"
     if head.startswith(b"PK\x03\x04"):
         try:
-            names = set(zipfile.ZipFile(path).namelist())
+            names = set(zipfile.ZipFile(io.BytesIO(data) if data is not None else path).namelist())
         except (zipfile.BadZipFile, OSError):
             return None
         if "[Content_Types].xml" in names:
@@ -924,10 +927,11 @@ def location(locator: dict, anchor: dict | None = None, quote: str = "") -> str 
 
 # ---- routing ----------------------------------------------------------------------------------------------------
 
-def route_files(schema, files: list[Path], root: Path | None = None) -> tuple[dict[str, list[Path]], list[dict]]:
+def route_files(schema, files: list, root: Path | str | None = None) -> tuple[dict[str, list], list[dict]]:
     """Source kind of each file (decision 111): the schema's `route:` globs first (on the path relative to `root`,
     then the bare name), else the only source kind whose format the file's bytes or extension show. Files that
-    match nothing, or a format several kinds share, are returned with the reason, never guessed."""
+    match nothing, or a format several kinds share, are returned with the reason, never guessed. A file may also be
+    an object read from a bucket (decision 112), with `root` the prefix URL it was listed under."""
     from fnmatch import fnmatch
     by_kind: dict[str, list[Path]] = {}
     skipped: list[dict] = []
@@ -935,10 +939,15 @@ def route_files(schema, files: list[Path], root: Path | None = None) -> tuple[di
     for k, s in schema.sources.items():
         by_fmt.setdefault(s.format, []).append(k)
     for f in files:
-        rel = str(f.relative_to(root)) if root and f.is_relative_to(root) else f.name
-        kind = next((k for pat, k in schema.route.items() if fnmatch(rel, pat) or fnmatch(f.name, pat)), None)
+        if isinstance(f, Path):
+            name, label = f.name, str(f)
+            rel = str(f.relative_to(root)) if isinstance(root, Path) and f.is_relative_to(root) else name
+        else:                                            # a blobs.Blob
+            name, label = f.name, f.url
+            rel = f.url[len(root):] if isinstance(root, str) and f.url.startswith(root) else name
+        kind = next((k for pat, k in schema.route.items() if fnmatch(rel, pat) or fnmatch(name, pat)), None)
         if kind is None:
-            fmt = detect(f)
+            fmt = detect(f) if isinstance(f, Path) else detect(Path(name), data=f.data)
             kinds = by_fmt.get(fmt or "", [])
             if len(kinds) == 1:
                 kind = kinds[0]
@@ -946,7 +955,7 @@ def route_files(schema, files: list[Path], root: Path | None = None) -> tuple[di
                 why = (f"no source kind has format {fmt!r}" if fmt and not kinds
                        else f"format {fmt!r} is shared by {kinds}: add a route: entry" if fmt
                        else "unknown file type")
-                skipped.append({"file": str(f), "format": fmt, "reason": why})
+                skipped.append({"file": label, "format": fmt, "reason": why})
                 continue
         by_kind.setdefault(kind, []).append(f)
     return by_kind, skipped

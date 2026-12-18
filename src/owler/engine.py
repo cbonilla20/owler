@@ -642,15 +642,23 @@ class Engine(Store):
 
     def ingest_file(self, path: Path, kind: str, force: bool = False, discover: bool = False) -> dict:
         path = Path(path)
-        origin = {"type": "file", "path": str(path.resolve())}
-        data = path.read_bytes()
+        return self._ingest_original(path.read_bytes(), f"file:{path.name}", path.suffix, kind, force, discover,
+                                     {"type": "file", "path": str(path.resolve())})
+
+    def ingest_blob(self, blob, kind: str, force: bool = False, discover: bool = False) -> dict:
+        """One object read from a bucket (decision 112, blobs.py): URI `s3://bucket/key`; the bytes go to the
+        content-addressed store like a file's, the origin keeps the connection and URL for `owler drift`."""
+        return self._ingest_original(blob.data, blob.url, Path(blob.name).suffix, kind, force, discover, blob.origin)
+
+    def _ingest_original(self, data: bytes, uri: str, suffix: str, kind: str, force: bool, discover: bool,
+                         origin: dict) -> dict:
         spec = self.schema.sources.get(kind)
         if spec and spec.format in media.MEDIA_FORMATS:      # decision 111: the store keeps the text rendition
-            r = render_file(self.cfg, spec, data, path.suffix)
-            origin |= {"original_sha256": cas_put(self.cfg, data), "converter": r.converter}
-            out = self.ingest_bytes(r.data, f"file:{path.name}", kind, force, discover, origin=origin)
+            r = render_file(self.cfg, spec, data, suffix)
+            origin = {**origin, "original_sha256": cas_put(self.cfg, data), "converter": r.converter}
+            out = self.ingest_bytes(r.data, uri, kind, force, discover, origin=origin)
             return {**out, "format": spec.format, "rendered": r.notes}
-        return self.ingest_bytes(data, f"file:{path.name}", kind, force, discover, origin=origin)
+        return self.ingest_bytes(data, uri, kind, force, discover, origin=origin)
 
     def ingest_db(self, conn: connections.Connection, kind: str, force: bool = False, discover: bool = False) -> dict:
         """Run a `format: sql` source's query on a connection, read-only, and ingest the result (decision 81). The

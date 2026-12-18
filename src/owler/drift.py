@@ -66,6 +66,11 @@ def _read(st: Store, uri: str, kind: str, origin: dict | None, root: Path | None
             import subprocess
             r = subprocess.run(["git", "-C", origin["repo"], "show", f"HEAD:{origin['path']}"], capture_output=True, check=False)
             return (r.stdout, "") if r.returncode == 0 else (None, f"not at HEAD: {origin['path']}")
+        if origin["type"] == "blob":              # an object in a bucket (decision 112)
+            from . import blobs, connections
+            conn = connections.resolve(origin["connection"])
+            got = blobs.read(conn, [origin["url"]])
+            return (got[0].data, "") if got else (None, f"no object {origin['url']}")
         if origin["type"] == "git":
             from .engine import git_log_bytes
             return git_log_bytes(Path(origin["repo"]))[0], ""
@@ -102,7 +107,7 @@ def check(st: Store, root: Path | None = None, limit: int = MAX_LIST) -> dict:
                 continue
             try:
                 from .engine import render_file
-                data = render_file(st.cfg, spec, data, Path(org.get("path", "")).suffix).data
+                data = render_file(st.cfg, spec, data, Path(org.get("path") or org.get("url", "")).suffix).data
             except Exception as e:  # noqa: BLE001 - a file the converter cannot read any more is a finding
                 totals["gone"] += 1
                 results.append({**entry, "status": "gone", "detail": f"cannot render: {type(e).__name__}: {e}"[:200]})

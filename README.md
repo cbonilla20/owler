@@ -177,7 +177,7 @@ sources:
 ```
 
 ```bash
-owler connections init                # ~/.config/owler/connections.yaml: sqlite, duckdb, postgres, mysql
+owler connections init                # ~/.config/owler/connections.yaml: sqlite, duckdb, postgres, mysql, s3
 owler connections list --check        # probes each one (DSNs come from env vars, never from the file)
 owler ingest-db team_db               # every `format: sql` source, read-only; or a .sqlite/.duckdb path
 ```
@@ -222,6 +222,33 @@ owler doctor                          # `converters`: which formats this machine
 
 For audio, add a `transcriber` role to the models profile (`kind: whisper`, `model: mlx-community/whisper-large-v3-turbo`,
 `language: en`), install `owler[asr]` and ffmpeg. `drift` re-renders a file only when its bytes changed.
+### Files in a bucket: MinIO, S3
+
+The material does not have to be on the machine that builds the ontology. An `s3` connection in the same profile
+points at AWS S3, MinIO or any S3-compatible store, and `owler ingest` takes an `s3://` URL instead of a path
+(decision 112). Installing the service and creating buckets and accounts stays with you; Owler only reads.
+
+```yaml
+connections:
+  lake:
+    kind: s3
+    endpoint: minio.internal:9000    # leave out for AWS; add region
+    url_style: path
+    use_ssl: false
+    buckets: [notes]                 # s3://notes/... uses this connection
+    key_id_env: OWLER_LAKE_KEY_ID    # or provider: credential_chain (AWS profile, SSO, instance role)
+    secret_env: OWLER_LAKE_SECRET
+```
+
+```bash
+owler connections list --check                              # 403 = wrong keys, 404 = no such bucket
+owler ingest s3://notes/docs/ --kind notes --glob '**/*.md' --discover
+owler drift                                                 # compares each object with the bucket now
+```
+
+Each object becomes one source (`s3://bucket/key`) and its bytes are copied into the store, so evidence still
+re-verifies offline. Without `--kind`, PDFs, Office files, emails and the rest are routed and rendered exactly as
+local files are. Reads go through DuckDB's `httpfs` extension (downloaded on first use).
 
 ### Operating models, glossaries, code and curated entries
 

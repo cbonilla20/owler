@@ -300,7 +300,7 @@ def run_batches(folder: Path, harness: Harness, jobs: int = 8, retries: int = 1,
     return summary
 
 
-def answer_missing(cfg, conn, files: list[Path], kind: str, discover: bool = False) -> dict | None:
+def answer_missing(cfg, conn, files: list, kind: str, discover: bool = False) -> dict | None:
     """Before an ingest: answer, through each role's harness, the S1 prompts the store has no answer for, and load
     the valid answers into `conn`'s cache. None when no role is an `agent` engine with a harness. Prompts of a batch
     that failed stay unanswered: the ingest then stops at them (AgentAnswerMissing) and a rerun asks only for those."""

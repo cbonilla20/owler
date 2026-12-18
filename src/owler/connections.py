@@ -10,11 +10,18 @@ belongs to the user: `connections.yaml`, found at `OWLER_CONNECTIONS`, `<config 
       warehouse: {kind: duckdb, path: ~/data/warehouse.duckdb}
       crm:       {kind: postgres, dsn_env: OWLER_CRM_DSN}     # postgresql://user:pass@host/db, from the environment
       erp:       {kind: mysql, dsn_env: OWLER_ERP_DSN}        # host=... user=... database=...
+      lake:      {kind: s3, endpoint: minio.internal:9000, url_style: path, buckets: [notes],
+                  key_id_env: OWLER_LAKE_KEY_ID, secret_env: OWLER_LAKE_SECRET}   # files in a bucket (blobs.py)
 
 Every connection is opened read-only. Credentials never live in the file: `dsn_env` names an environment variable
 (`OWLER_*` keys may also come from a `.env`, see paths.py). Postgres and MySQL go through DuckDB's `postgres` /
 `mysql` extensions (DuckDB downloads them on first use) and run the query in the database's own dialect
 (`postgres_query` / `mysql_query`). SQLite uses Python's sqlite3, DuckDB files DuckDB itself.
+
+An `s3` connection is an object store that holds files rather than rows: AWS S3, MinIO or any S3-compatible service
+(decision 112, read through DuckDB's `httpfs`, see blobs.py). Keys come from `key_id_env` / `secret_env`
+(`session_token_env` too), or `provider: credential_chain` uses the AWS chain (profile, SSO, instance role); neither
+means anonymous access. Installing the service, its buckets and its accounts is the user's business, not Owler's.
 """
 
 from __future__ import annotations
@@ -32,15 +39,25 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, model_validator
 
-KINDS = ("sqlite", "duckdb", "postgres", "mysql")
+KINDS = ("sqlite", "duckdb", "postgres", "mysql", "s3")
 FILE_SUFFIXES = {".sqlite": "sqlite", ".sqlite3": "sqlite", ".db": "sqlite", ".duckdb": "duckdb"}
 
 
 class Connection(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["sqlite", "duckdb", "postgres", "mysql"]
+    kind: Literal["sqlite", "duckdb", "postgres", "mysql", "s3"]
     path: str | None = None             # sqlite, duckdb
     dsn_env: str | None = None          # postgres, mysql: the environment variable holding the DSN
+    # s3 (decision 112): where the service is and which environment variables hold the keys
+    endpoint: str | None = None         # host[:port] of MinIO or another S3-compatible service; none = AWS
+    region: str | None = None
+    url_style: Literal["vhost", "path"] | None = None   # MinIO usually wants `path`
+    use_ssl: bool = True
+    key_id_env: str | None = None
+    secret_env: str | None = None
+    session_token_env: str | None = None
+    provider: Literal["credential_chain"] | None = None
+    buckets: list[str] = []             # the buckets this connection serves: `s3://BUCKET/...` finds it by them
     name: str = ""                      # filled from the profile key
 
     @model_validator(mode="after")
@@ -49,6 +66,18 @@ class Connection(BaseModel):
             raise ValueError(f"kind {self.kind} needs path")
         if self.kind in ("postgres", "mysql") and not self.dsn_env:
             raise ValueError(f"kind {self.kind} needs dsn_env (the DSN is never written in the file)")
+        s3_only = ("endpoint", "region", "url_style", "key_id_env", "secret_env", "session_token_env", "provider",
+                   "buckets")
+        if self.kind != "s3":
+            if extra := [f for f in s3_only if getattr(self, f)]:
+                raise ValueError(f"kind {self.kind} does not take {', '.join(extra)} (only kind s3 does)")
+            return self
+        if self.path or self.dsn_env:
+            raise ValueError("kind s3 takes no path or dsn_env: keys come from key_id_env / secret_env")
+        if bool(self.key_id_env) != bool(self.secret_env):
+            raise ValueError("kind s3 needs key_id_env and secret_env together (or neither, for anonymous access)")
+        if self.provider and self.key_id_env:
+            raise ValueError("kind s3: provider credential_chain finds the keys itself; drop key_id_env/secret_env")
         return self
 
     def dsn(self) -> str:
@@ -57,7 +86,18 @@ class Connection(BaseModel):
             raise RuntimeError(f"connection {self.name}: environment variable {self.dsn_env} is not set")
         return v
 
+    def env(self, var: str | None) -> str | None:
+        if not var:
+            return None
+        v = os.environ.get(var)
+        if not v:
+            raise RuntimeError(f"connection {self.name}: environment variable {var} is not set")
+        return v
+
     def describe(self) -> str:
+        if self.kind == "s3":
+            where = self.endpoint or "aws"
+            return f"s3:{where}" + (f" [{', '.join(self.buckets)}]" if self.buckets else "")
         return f"{self.kind}:{Path(self.path).expanduser()}" if self.path else f"{self.kind}:${self.dsn_env}"
 
 
@@ -117,6 +157,9 @@ def resolve(ref: str) -> Connection:
 
 def fetch(conn: Connection, query: str) -> list[dict]:
     """Run a query read-only and return the rows as dicts."""
+    if conn.kind == "s3":
+        raise ValueError(f"connection {conn.name} is an object store (kind s3): it holds files, not tables; "
+                         "use `owler ingest s3://BUCKET/PREFIX/ --connection NAME`")
     if conn.kind == "sqlite":
         p = Path(conn.path).expanduser()
         if not p.is_file():
@@ -146,8 +189,11 @@ def fetch(conn: Connection, query: str) -> list[dict]:
 
 
 def probe(conn: Connection) -> str | None:
-    """None when the connection answers `SELECT 1`, else the error."""
+    """None when the connection answers `SELECT 1` (an object store: lists its first bucket), else the error."""
     try:
+        if conn.kind == "s3":
+            from . import blobs
+            return blobs.probe(conn)
         fetch(conn, "SELECT 1 AS ok")
         return None
     except Exception as e:  # noqa: BLE001 - reported to the user as is

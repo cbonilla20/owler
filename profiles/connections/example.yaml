@@ -1,4 +1,4 @@
-# Database connections for `format: sql` sources (decision 81). Copy with `owler connections init`, edit, then
+# Database connections for `format: sql` sources (decision 81) and object stores for files (decision 112). Copy with `owler connections init`, edit, then
 # `owler connections list --check`. Every connection opens read-only; credentials never go in this file:
 # `dsn_env` names an environment variable (an OWLER_* one may also live in ./.env or ~/.config/owler/.env).
 version: 1
@@ -15,3 +15,16 @@ connections:
   # erp:                         # MySQL, through DuckDB's mysql extension
   #   kind: mysql
   #   dsn_env: OWLER_ERP_DSN     # e.g. host=db.internal user=reader password=secret database=erp
+  # lake:                        # MinIO or another S3-compatible store: `owler ingest s3://notes/docs/ --kind K`
+  #   kind: s3                   # (decision 112; through DuckDB's httpfs extension, downloaded on first use)
+  #   endpoint: minio.internal:9000
+  #   url_style: path
+  #   use_ssl: false
+  #   buckets: [notes]           # s3://notes/... uses this connection
+  #   key_id_env: OWLER_LAKE_KEY_ID
+  #   secret_env: OWLER_LAKE_SECRET
+  # archive:                     # AWS S3 with the keys of your AWS profile, SSO or instance role
+  #   kind: s3
+  #   region: us-east-1
+  #   provider: credential_chain
+  #   buckets: [acme-archive]
