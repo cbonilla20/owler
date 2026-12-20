@@ -84,13 +84,15 @@ predicates:
     functional: true
   supersedes:
     same_as: dcterms:replaces
-    description: The first decision replaces the second one.
+    description: The first decision replaces the second one, whether it says so ('supersedes ADR-7') or by doing
+      something instead of what the earlier decision chose ('Instead of the weekly export from ADR-4, ...').
     verb: '{s} supersedes {o}'
     domain: Decision
     range: Decision
     s1: true
   affects:
-    description: The decision concerns or changes this component.
+    description: The decision concerns or changes this component. That includes a component the decision adds,
+      introduces, removes or changes how it works, and the component its title is about ('Shard the Billing service').
     verb: '{s} concerns or changes {o}'
     domain: Decision
     range: Component
@@ -121,8 +123,9 @@ predicates:
     domain: Component
     range: Team
   rejectsAlternative:
-    description: The decision considered the option and did not choose it ('We did not choose LanceDB', 'We considered X. We did not adopt it').
-      The rejection is itself the fact, so its modality is factual. Name the option as the text names it.
+    description: The decision considered the option and did not choose it ('We did not choose LanceDB', 'We considered X. We did not adopt it', 'We could have cached Y instead').
+      The rejection is itself the fact, so its modality is factual. Name the option as a noun phrase in the text's words
+      ('caching Y' for 'we could have cached Y').
     verb: '{s} considered {o} and did not choose it'
     domain: Decision
     range: Alternative
@@ -139,6 +142,7 @@ sources:
     mapper: adr
     s1: [[supersedes, affects, dependsOn], [rejectsAlternative]]   # two prompts: a rejection is factual only in its own pass (decision 97)
     doc_entity: adr_entity
+    sections: true          # each section sees the ADR title it sits under (decisions 102, 113)
   # Tables from the team database (data/team.sql): `owler ingest-db <connection>` runs each query read-only and the
   # `map:` turns every row into facts, no Python (decisions 80, 81).
   teams:

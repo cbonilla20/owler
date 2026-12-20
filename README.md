@@ -193,6 +193,8 @@ A file that is not text is converted to text first, by a pinned converter, and t
 quotes; the original is kept too, and the converter's name and version are recorded (decision 111). Parsers come first;
 a model only reads what has no text inside it.
 
+![Rendered sources: a file or bucket object is routed to a source kind, a pinned converter renders it as text whose chunks carry a page, sheet and row, slide or time range, and the unchanged pipeline reads it; the original bytes and the converter are kept on record](docs/explainer/diagrams/renditions.svg)
+
 | `format:` | Files | Converter | Evidence location |
 |---|---|---|---|
 | `pdf` | `.pdf` | text layer (pypdfium2, `owler[docs]`); `ocr: true` reads pages without one with Tesseract | `page 3` |
@@ -222,6 +224,7 @@ owler doctor                          # `converters`: which formats this machine
 
 For audio, add a `transcriber` role to the models profile (`kind: whisper`, `model: mlx-community/whisper-large-v3-turbo`,
 `language: en`), install `owler[asr]` and ffmpeg. `drift` re-renders a file only when its bytes changed.
+
 ### Files in a bucket: MinIO, S3
 
 The material does not have to be on the machine that builds the ontology. An `s3` connection in the same profile
@@ -330,7 +333,7 @@ A domain is a directory: `schema.yaml` (classes, predicates, source kinds), `map
 `def f(rec: Record) -> list[Candidate]`), optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. `owler inspect <dir>`
 profiles data for an agent drafting these. Mapper code is executed without a sandbox: review it.
 
-## Measured on software-gold50 (recorded 2026-11-16, re-recorded after decisions 96 and 97)
+## Measured on software-gold50 (recorded 2026-11-16, re-recorded after decisions 96, 97 and 113)
 
 S1 by Haiku through the headless harness (decision 78), the 4-bit Decision-2.0 categorizer, hashing embeddings.
 The offline replay (`s1_cache.jsonl`) reproduces the same numbers.
@@ -339,11 +342,11 @@ The offline replay (`s1_cache.jsonl`) reproduces the same numbers.
 |---|---|---|
 | Provenance completeness | 1.00 | every accepted assertion re-verifies against its source, table rows included |
 | S0 recall | 1.00 | 367 gold facts: 322 from files, 45 from the team database; 0/9 S0 negatives emitted |
-| S1 precision / recall | 1.00 / 0.901 | 64 of 71 gold facts (7 of 8 rejected alternatives, decision 97), no false one. Haiku leaves out some implicit facts ("Instead of the nightly job from ADR-19") |
+| S1 precision / recall | 1.00 / 0.958 | 68 of 71 gold facts (8 of 8 rejected alternatives), no false one. Still missed: three implicit `affects` facts (ADR-13 -> Gate never extracted; ADR-8 -> MCP server refused as low support, only the title states it; ADR-23 -> Mapper registry varies by run) (decision 113) |
 | S1 negatives accepted | 0 / 20 | negated, counterfactual, hypothetical and decoy statements |
-| Categorizer AUC | 0.969 | 64 true vs 2 wrong S1 candidates reached the support check; both wrong ones were refused |
+| Categorizer AUC | 0.944 | 71 true vs 1 wrong S1 candidate reached the support check; the wrong one was refused |
 | Triage accuracy / coverage | 0.946 / 0.685 | 37 of 54 issues answered; the rest go to review as low confidence |
-| Competency questions | 26 / 30 | 3 of the 4 table questions pass; failed: cq14, cq15 (the implicit ADR-25 -> ADR-19 supersession), cq25 (two issues triaged wrongly with confidence), cq28 (ADR-8 -> MCP server not extracted this run) |
+| Competency questions | 28 / 30 | 3 of the 4 table questions pass; failed: cq25 (two issues triaged wrongly with confidence), cq28 (ADR-8 -> MCP server refused as low support) |
 
 On real prose: first real-data trial precision 0.97 (Haiku) vs 0.28 (Nemotron) on the same prompts (decision 74).
 One annotator, one run per recording. Floors in `gold.yaml` are regression guards, not quality claims.
@@ -359,12 +362,15 @@ One annotator, one run per recording. Floors in `gold.yaml` are regression guard
 - Hash embedder is a test fallback only; real runs should use an embeddings engine.
 - DuckDB is single-writer: while `owler mcp` is running, ingestion is refused with a clear message (stop the server first).
 - Entity/text search is brute force (cosine over all entity embeddings, keyword match over chunks): fine for thousands of rows, not millions. DuckDB `vss` (HNSW) and `fts` (BM25) are the upgrade path; both are extensions that download once.
-- No audio/image ingestion, no distributed mode, no reasoning beyond SHACL/SPARQL.
+- Rendered files: tables inside PDFs come out as plain text, there are no bounding boxes, a picture or chart without
+  data is not read (no vision model), and email attachments are not sources of their own (decision 111).
+- Buckets are tested against MinIO, not AWS S3 itself; the store itself stays local (decision 112).
+- No distributed mode, no reasoning beyond SHACL/SPARQL.
 
 ## Choosing models (the models profile)
 
 Tasks ask for a role; the profile says which engine serves it. Roles: `s1_extractor`, `s1_discoverer`, `embedder`,
-`categorizer`. To try another generator change one line under `roles` (for example `s1_extractor: qwen`), or set
+`categorizer`, `transcriber` (Whisper, for `format: audio`). To try another generator change one line under `roles` (for example `s1_extractor: qwen`), or set
 `OWLER_LLM_MODEL=<name>` for one run. Per engine: `api_key_env` (which variable holds its key) and, on categorizers,
 `thresholds` (`support_min`, `triage_min`: they depend on the model, decision 51). Chat engines can pass
 `chat_template_kwargs` (e.g. `{enable_thinking: true}`, which with oMLX also needs `json_mode: free`; decision 54). `owler doctor` prints what each role
@@ -391,7 +397,8 @@ uv run owler ingest DOCS --kind doc --glob '**/*.md'    # every S1 answer is a c
 
 Claude Code runs the middle step with the skill `.claude/skills/owler-agent-extract`. Without answers, `ingest`
 stops with `AgentAnswerMissing`. Your documents go to the agent's provider. Measured so far (small samples): first
-real-data trial precision 0.97 (29/30) against Nemotron's 0.28; golden set precision 1.00, recall 0.81.
+real-data trial precision 0.97 (29/30) against Nemotron's 0.28; golden set precision 1.00, recall 0.958 (see
+"Measured on software-gold50").
 
 ## Reviewing proposals
 

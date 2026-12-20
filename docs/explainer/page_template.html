@@ -376,10 +376,10 @@
   <p>Recorded on 2026-11-17: Claude Haiku through the headless harness, the 4-bit Decision-2.0 categorizer, hashing embeddings. The offline replay repeats it exactly.</p>
   <div class="grid">
     <div class="card cy"><span class="big">1.00 <small>S1 precision</small></span></div>
-    <div class="card cy"><span class="big">0.901 <small>S1 recall (over 71)</small></span></div>
+    <div class="card cy"><span class="big">0.958 <small>S1 recall (over 71)</small></span></div>
     <div class="card"><span class="big">0 / 20 <small>negatives accepted</small></span></div>
     <div class="card"><span class="big">0.946 <small>triage, on 37 of 54</small></span></div>
-    <div class="card"><span class="big">26 / 30 <small>competency questions</small></span></div>
+    <div class="card"><span class="big">28 / 30 <small>competency questions</small></span></div>
     <div class="card"><span class="big">1.0 <small>provenance, table rows included</small></span></div>
   </div>
   <p>Categorizer AUC 0.969 (64 vs 2): it refused the one wrong proposal. <code>rejectsAlternative</code> runs in a pass of its own (7 of 8). Extractor history on the same gold: Nemotron-3.5-Bolt-E4B 0.949 / 0.889; Haiku via subagents 1.00 / 0.825; Haiku via the harness 1.00 / 0.937 in one live run. Close on the golden set, far apart on real prose. One run each.</p>
