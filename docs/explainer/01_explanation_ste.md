@@ -346,7 +346,7 @@ Recorded on 2026-11-17 (decisions 96 and 97): Claude Haiku through the headless 
 
 | Metric | Value |
 |---|---|
-| S1 precision / recall | 1.00 / 0.901 over 71 facts (the 63 older facts: 57 found; `rejectsAlternative` 7 of 8) |
+| S1 precision / recall | 1.00 / 0.958 over 71 facts (the 63 older facts: 60 found; `rejectsAlternative` 8 of 8; decision 113) |
 | Negatives accepted | 0 of 20 |
 | S0 recall | 1.00 on 367 facts, table rows included |
 | Categorizer AUC | 0.969 (64 vs 2): it refused the one wrong proposal, P(yes) 0.43 |
