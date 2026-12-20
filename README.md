@@ -2,33 +2,98 @@
 
 # Owler
 
-An ontology engine and harness that pairs a coding agent with a deterministic engine to turn raw project artifacts into an evidence-grounded knowledge graph—without semantic drift. The agent drafts the schema and mappers; the engine ingests, validates, and stores the facts. Developers and AI agents query the graph via CLI or MCP, with every answer anchored to a verifiable, verbatim quote.
+**Turn a project's documents, tables and code into a knowledge graph where every fact quotes its source.**
 
-It is built from four layers: the **harness** (CLI, MCP, review loop, `doctor`, models profiles), the **engine** (S0 mappers, S1 extraction, filter chain, gate, DuckDB store), a **domain** (`schema.yaml` + `mappers.py`), and **test assets** (`examples/software-gold50`, the golden dataset used to measure all of it).
+Owler pairs a coding agent with a deterministic engine. Models read your material and *propose* facts; the engine
+*decides* which ones enter the graph, by rules you can read. People and AI agents then query the graph from the CLI
+or over MCP, and every answer comes with the exact sentence (or table row) it rests on.
+
+Three rules hold for every fact in an Owler store:
+
+- **It quotes its source.** The quote is checked against the stored text when the fact is written, and can be
+  re-checked offline at any time (`owler evidence`, `owler verify`).
+- **Models propose, the engine decides.** An extractor, an embedder and an optional classifier suggest and score;
+  none of them writes. A schema and a gate accept or refuse each candidate.
+- **Nothing refused is lost.** A candidate that fails a check waits in a review queue with its reason, for a person or
+  an agent to accept, correct or reject.
+
+A fact, as Owler stores it:
+
+```
+ADR-7 —supersedes→ ADR-3
+  quote     "This decision supersedes ADR-3."
+  modality  factual            (not negated, hypothetical or counterfactual)
+  origin    S1, chunk adr-0007 (extracted by a model; passed quote, schema, gate and support checks)
+```
+
+## How it works
 
 ![Owler architecture: sources, S0 rules and table maps, the S1 extractor, pre-checks, entity matching, the S2 gate, the optional support check, the fact store and the query tools; refused candidates go to the proposals queue](docs/explainer/diagrams/architecture.svg)
 
-A fact enters only through the main row; anything refused waits in the proposals queue with its reason. The full technical explainer (an interactive page with every diagram) is `docs/explainer/owler.html`.
+Read the diagram left to right. A fact reaches the **Fact store** only along the middle row; every amber arrow up
+goes to the **Proposals queue**.
 
-Decisions: `docs/decisions.md`. Open items: `docs/open-questions.md`. Runtime and benchmarks (server, models, memory): `docs/environment/`. Next steps and scenarios: `docs/roadmap.md`. Doc index: `docs/README.md`. Council adjudication: `docs/adjudication.md`.
+| Step | Boxes in the diagram | What happens |
+|---|---|---|
+| 1. Collect | **Sources** → **Source store** | Files, PDFs, Office files, email, recordings, CSV and databases, objects in S3 or MinIO buckets. Each is stored by its SHA-256; a file that is not text is first rendered to text by a pinned converter. The text is split into chunks. |
+| 2. Read | **Rules, maps, parsers** (S0) and **Extractor** (S1) | Anything with a structure (table rows, Mermaid diagrams, changelogs, numbered procedures, glossaries, curated entries) is parsed by rules, with no model. Only prose goes to the S1 extractor: a coding agent (Claude Code on Haiku) or any chat model. Both produce *candidates*: a proposed fact plus its quote. |
+| 3. Check | **Pre-checks** → **Entity matching** → **Gate** (S2) → **Support check** | Cheap checks first: the predicate exists in the schema, the statement is factual, it is not a self loop, the quote is really in the text. Names are matched to known entities (key, alias, embedding). The gate checks types, allowed values and SHACL shapes against the fact's neighbours. Last, for model-extracted facts only, an optional classifier scores whether the quote supports the fact. |
+| 4. Commit | **Fact store** | DuckDB: entities, assertions and the evidence behind each one. |
+| 5. Use | **Query tools**, **Upkeep** | CLI, MCP server, SPARQL, paths between entities, context packs for agents, an HTML dashboard, audience-filtered views. Upkeep jobs keep the store true as sources change: `consolidate`, `drift`, `check-graph`, `verify`. |
+| Refused | **Proposals queue** → **Review** | A refused candidate keeps its reason (`low_support`, `schema_gap`, ...). Accepting it re-runs the checks. Merge and schema proposals wait here too. |
 
-## Install
+The dashed boxes are **model roles**. A models profile binds each role to an engine (a local server, an API, or a
+coding agent); roles never write to the store.
+
+## The four layers
+
+| Layer | What it is | You work with it when |
+|---|---|---|
+| **Domain** | `schema.yaml` (classes, predicates, source kinds) and optional `mappers.py`, `cqs.yaml`, `gold.yaml` | you describe a new kind of material. A coding agent can draft it (`owler inspect`); you review it |
+| **Engine** | S0 rules, S1 extraction, the check chain, the gate, the DuckDB store | never directly: it runs inside every `ingest` |
+| **Harness** | the CLI, the MCP server, the review loop, `doctor`, models and connections profiles, the workspace | every day |
+| **Test assets** | `examples/software-gold50`: a fictional software project (20 ADRs, 54 issues, 27 commits, a team database) with hand-labelled answers | you change Owler or a profile and want to know what moved (`owler smoke`) |
+
+A full technical explainer, with every diagram, is [`docs/explainer/owler.html`](docs/explainer/owler.html).
+Numbers like *(decision 78)* point to [`docs/decisions.md`](docs/decisions.md), which records why each choice was made.
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Daily use](#daily-use): workspace, new material, review, queries and upkeep
+- [Sources](#sources): markdown, tables and databases, PDFs and Office files, buckets, schema packs
+- [Models](#models): profiles, a coding agent as extractor, the optional categorizer
+- [Your own domain](#your-own-domain)
+- [Measured results](#measured-on-software-gold50)
+- [Known limitations](#known-limitations)
+- [Development](#development)
+- [Further reading](#further-reading)
+
+## Quick start
 
 **Requirements:** Python 3.12+ and [uv](https://docs.astral.sh/uv/). Tested on an Apple M4 Max (macOS); CI runs
 the offline tests on Linux.
 
-The repository is private for now: you need read access to `cbonilla20/owler` (ask the owner), or the wheel file
-the owner sends you.
+**1. Install and try it offline** (no model, no server):
 
 ```bash
-uv tool install git+ssh://git@github.com/cbonilla20/owler.git@v0.6.0   # or: uv tool install owler-0.6.0-py3-none-any.whl
+uv tool install git+https://github.com/cbonilla20/owler.git   # add @TAG to pin a release
 owler --version
-owler smoke                           # offline, no model: the bundled golden domain, recorded answers, all checks
-owler demo --offline                  # builds ~/.owler/demo from the bundled example and shows what it knows
+owler smoke                  # the bundled golden domain with recorded model answers; runs every check
+owler demo --offline         # builds ~/.owler/demo from the same example and shows what it knows
 ```
 
-`smoke` and `demo --offline` need nothing else. To extract facts from **your own** documents, Owler needs a model
-for the S1 extractor role, chosen in a **models profile** (decision 52). Pick one:
+**2. Look around the demo store:**
+
+```bash
+owler -w demo entity ADR-7                            # an entity and its facts, each with its quote
+owler -w demo search "which storage did we choose"
+owler -w demo path ADR-10 @erin                       # decision -> component -> team -> lead, a quote per step
+owler -w demo dashboard --out /tmp/owler.html --open  # one read-only page: graph, quotes, schema, checks
+```
+
+**3. Pick a model for your own documents.** Extracting from new prose needs a model for the S1 extractor role,
+chosen in a **models profile** (decision 52):
 
 | Profile (`owler profile install NAME`) | You also need | Notes |
 |---|---|---|
@@ -42,59 +107,25 @@ owler profile install claude-agent
 owler doctor                          # what each role resolves to; probes every server
 ```
 
-From a checkout (development):
-
-```bash
-uv sync                               # core only: no torch, no mlx
-uv run owler profile install m4-omlx  # or edit profiles/*.yaml and point OWLER_MODELS at it
-uv run owler doctor
-git config core.hooksPath scripts/hooks   # ruff + offline tests before each commit
-```
-
 Without a profile, Owler runs offline: hashing embeddings, no categorizer, and S1 only from recorded answers
-(`demo --offline`, `smoke` and the tests still run).
+(`smoke`, `demo --offline` and the tests still run).
 
-### The categorizer is optional
-
-A second, small model (Decision-2.0, a System One classifier) can check each extracted fact against its text and
-triage issues. Without it, facts are still checked by quote, modality and the gate; `eval` lists its metrics as not
-measurable. `owler categorizer setup` picks a deployment for the machine it runs on (decisions 82, 104):
-
-| Machine | Backend | Model | Accelerator |
-|---|---|---|---|
-| macOS, Apple Silicon | `mlx` | `moritalous/Decision-2.0-Sol-2B-MLX-4bit` (4-bit, ~1 GB) | Metal |
-| Linux | `torch` | `vllm-sr/Decision-2.0-Sol-2B` (original) | CUDA (NVIDIA); ROCm with `--torch-index`; else CPU |
-| Windows | `torch` | `vllm-sr/Decision-2.0-Sol-2B` | CUDA with `--torch-index` (PyPI torch is CPU-only there); else CPU |
-| macOS, Intel | `torch` | `vllm-sr/Decision-2.0-Sol-2B` | CPU |
-| Anywhere | `--url` | whatever the server runs | a GPU box, container or cluster already serving System One |
+**4. Ingest your own material:**
 
 ```bash
-owler categorizer status                                   # what is bound, and what this machine would use
-owler categorizer setup --trust-remote-code                # auto: downloads, serves on 127.0.0.1:8000, binds it
-owler categorizer setup --backend torch --device cuda --trust-remote-code
-owler categorizer setup --url http://gpu-box:8000/v1 --api-key-env OWLER_CAT_KEY   # bind a remote server
-owler categorizer stop
+cd ~/some-project
+owler -w mine init --domain ~/domains/mine                       # a new ontology in ~/.owler/mine; the domain is a
+                                                                 # folder with a schema.yaml (see "Your own domain")
+owler -w mine ingest docs --kind doc --glob '*.md' --report report.md   # what was accepted, refused and why
+owler -w mine review list                                         # what waits for you
 ```
 
-`setup` does nothing when a categorizer already answers; it keeps a backup of `models.yaml` when it binds one. Each
-local server runs in a throwaway uv environment, so Owler's own environment never needs torch or mlx. The model
-folder's Python is executed, so it needs `--trust-remote-code`; read it first. The in-process kinds
-(`transformers_classifier`, `mlx_classifier`) remain available by hand.
+For material the schema does not cover yet, start with a discovery run: see
+[New material](#new-material-discover-review-then-extract-strictly).
 
-### Using `owler` from any folder
+## Daily use
 
-The CLI does not depend on this checkout or on the folder you run it in (decision 42). `owler --json doctor` prints which files it used.
-
-| Setting | Comes from (first match wins) |
-|---|---|
-| Store (`--home`, `-w`) | `--home DIR`, `-w NAME` (= `~/.owler/NAME`), `OWLER_HOME` in the environment or in `./.env` of the folder you are in, else `~/.owler/default` |
-| Domain (`--domain`) | `--domain`, the domain saved by `owler init` (absolute path), `OWLER_DOMAIN` (environment or `./.env`), else the bundled `examples/software-gold50` |
-| Model keys | the environment, `./.env`, `~/.config/owler/.env`, this checkout's `.env`; each engine names its variable (`api_key_env`, default `OWLER_LLM_KEY`) |
-| Models profile | `OWLER_MODELS`, the ontology's own `models.yaml` (`owler -w NAME profile install P --store`), `~/.config/owler/models.yaml`, this checkout's untracked `models.yaml` (never the current folder); none = offline mode |
-
-Only `OWLER_*` keys are read from any `.env`, so running Owler inside another project never loads that project's secrets. `OWLER_HOME` and `OWLER_DOMAIN` are taken only from the current folder's `.env`, never from the user or checkout one. `OWLER_CONFIG_DIR` (or `$XDG_CONFIG_HOME/owler`) moves the user config folder.
-
-### The workspace
+### Where things live: the workspace
 
 Every ontology is a folder under `~/.owler/` (`OWLER_WORKSPACE` moves it), outside your projects and outside this
 checkout, and is named by that folder: `owler -w NAME ...` opens it from any directory (decision 108).
@@ -102,16 +133,36 @@ checkout, and is named by that folder: `owler -w NAME ...` opens it from any dir
 ```bash
 owler workspace list                               # ontologies, their schema, size and state (locked while ingesting)
 owler workspace import old/.owler/store --as sales # copy an existing store and its domain into ~/.owler/sales
-owler mcp                                          # serve every ontology: owler_ontologies + an `ontology` argument
-owler -w sales mcp                                 # serve one, with find_<class>/get_<class> from its schema
+owler -w software init --domain ~/domains/software # domain saved as an absolute path
+owler report --source ARCHITECTURE                 # the ingest report again, for the whole store or some files
 ```
 
+The CLI does not depend on this checkout or on the folder you run it in (decision 42). `owler --json doctor` prints
+which files it used. For each setting, the first match wins:
+
+| Setting | Comes from |
+|---|---|
+| Store (`--home`, `-w`) | `--home DIR`, `-w NAME` (= `~/.owler/NAME`), `OWLER_HOME` in the environment or in `./.env` of the folder you are in, else `~/.owler/default` |
+| Domain (`--domain`) | `--domain`, the domain saved by `owler init` (absolute path), `OWLER_DOMAIN` (environment or `./.env`), else the bundled `examples/software-gold50` |
+| Model keys | the environment, `./.env`, `~/.config/owler/.env`, this checkout's `.env`; each engine names its variable (`api_key_env`, default `OWLER_LLM_KEY`) |
+| Models profile | `OWLER_MODELS`, the ontology's own `models.yaml` (`owler -w NAME profile install P --store`), `~/.config/owler/models.yaml`, this checkout's untracked `models.yaml` (never the current folder); none = offline mode |
+
+Only `OWLER_*` keys are read from any `.env`, so running Owler inside another project never loads that project's
+secrets. `OWLER_HOME` and `OWLER_DOMAIN` are taken only from the current folder's `.env`, never from the user or
+checkout one. `OWLER_CONFIG_DIR` (or `$XDG_CONFIG_HOME/owler`) moves the user config folder.
+
+### Agents over MCP
+
 ```bash
-cd ~/some-project
-owler -w software init --domain ~/domains/software   # store in ~/.owler/software, domain saved as an absolute path
-owler ingest docs --kind doc --glob '*.md' --report report.md   # what was accepted, refused and why
-owler report --source ARCHITECTURE        # the same report later, for the whole store or some files
+owler mcp                    # serve every ontology: owler_ontologies + an `ontology` argument on each tool
+owler -w sales mcp           # serve one, with find_<class>/get_<class> tools from its schema
+owler mcp --allow-review     # also let the agent work the review queue (read-only otherwise)
+owler mcp --visibility customer --profile support   # only what that audience may see (schema `visibility`)
 ```
+
+In this repository, `.mcp.json` is committed: build the demo with `owler demo --offline` and start Claude Code here.
+Tools, test prompts and troubleshooting: [`docs/mcp-testing.md`](docs/mcp-testing.md). DuckDB allows one writer, so
+stop `owler mcp` before an ingest.
 
 ### New material: discover, review, then extract strictly
 
@@ -126,7 +177,63 @@ owler report --source ARCHITECTURE        # the same report later, for the whole
    (`sources.<kind>.s1: [partOf, dependsOn]`), so the extractor's prompt stays small.
 4. Re-ingest without `--discover`, or keep the refused candidates with `owler review correct`.
 
-### Structured parts are parsed, not guessed
+### Reviewing proposals
+
+Every candidate goes through the same checks, cheapest first. The first one it fails sends it to review with that
+reason:
+
+![Life of one candidate: schema, modality, self loop and quote checks, entity matching, the gate and the support check; a failed check sends it to review with a reason](docs/explainer/diagrams/lifecycle.svg)
+
+```bash
+owler review list                      # pending items (quarantined facts, merges, schema suggestions)
+owler review show <id>                 # with the quote and its surrounding text
+owler review accept <id> --note "why"  # facts are re-checked against the source and the shapes
+owler review reject <id> --note "why"
+owler review reject-all --kind quarantine --reason low_support --note "categorizer was right"
+owler proposals                        # everything the gate refused, and why
+```
+
+The gate checks each fact with its neighbours at write time. A merge, a retraction or a tightened shape can still
+break a rule later (two titles, a missing required field). `owler check-graph` checks the whole store (exit 2 on
+violations) and saves its result next to the store; `owler stats` shows it under `graph_check`, with `stale: true`
+once a review was accepted or the schema or `shapes_extra.ttl` changed. `--if-needed` skips when nothing changed,
+so a schedule can call it often (decision 59):
+
+```
+# cron: every hour; the log shows the last result, exit 2 means violations to review
+0 * * * *  owler -w mine --json check-graph --if-needed >> ~/.owler/mine/check-graph.log 2>&1
+```
+
+With launchd, run the same command from a `StartInterval` job; in CI, run it after the step that applies reviews.
+
+### Queries and upkeep
+
+```bash
+owler entity ADR-3 --predicate supersedes --depth 3   # a filtered neighbourhood
+owler evidence <assertion_id>                         # the fact's quote, re-verified against the stored source
+owler sparql 'SELECT ?k WHERE { ?d a o:Decision ; o:status "accepted" ; o:key ?k }'
+owler sql "select predicate, origin, count(*) from assertion group by all"
+owler cq                                              # the domain's competency questions
+owler contradictions                                  # denied facts, facts only a replaced document states, one-value conflicts
+owler pack --max-tokens 30000 --out pack/             # a context pack (markdown + JSON-LD) for an agent to load
+owler drift                                           # facts whose quote is gone from the file/table/bucket/repo; new items
+owler consolidate --apply                             # one name, one thing: spelling variants, cross-class names, merges
+                                                      # (name rules first; the categorizer only for open pairs;
+                                                      # classes with `merge: {agent: true}`: the agent groups the rest)
+owler export --format parquet --out /tmp/snap         # portable snapshot, raw sources included (import-parquet reads it)
+owler migrate                                         # upgrade a store from an older owler (readers refuse it until then)
+owler questions run --cmd 'claude -p --output-format json {prompt}' --out answers.json   # live agent: costs tokens
+owler questions score answers.json                    # correctness, forbidden names, verified citations, tokens
+```
+
+`--dashboard /tmp/owler.html` on any write (or `OWLER_DASHBOARD`) refreshes the dashboard page after it.
+
+## Sources
+
+A domain lists its **source kinds** in `schema.yaml`; each has a `format:` that says how it is read. Prose goes to
+the extractor; everything below is read without a model unless it says otherwise.
+
+### Markdown: structured parts are parsed, not guessed
 
 Some text has a grammar; a parser reads it exactly and the model never sees it. Per source in `schema.yaml`:
 
@@ -139,6 +246,7 @@ sources:
   doc:
     format: markdown
     s1: [dependsOn, partOf]
+    sections: true                   # the extractor sees the headings a chunk sits under (decision 102)
     blocks:                          # Mermaid flowcharts and folder trees (decision 49); `true` = every arrow dependsOn
       arrows:                        # what an arrow states (decision 57): label, then style, then default
         default: linksTo             # core predicate: "the diagram draws an arrow", meaning not stated
@@ -180,6 +288,7 @@ sources:
 owler connections init                # ~/.config/owler/connections.yaml: sqlite, duckdb, postgres, mysql, s3
 owler connections list --check        # probes each one (DSNs come from env vars, never from the file)
 owler ingest-db team_db               # every `format: sql` source, read-only; or a .sqlite/.duckdb path
+owler map draft --from-db team_db     # draft a map: (or --from model.ossie.yaml, an Apache Ossie model)
 ```
 
 Every ingest stores the rows it read as a snapshot, so evidence points at what was read, not at a database that
@@ -217,7 +326,7 @@ sources:
 ```
 
 ```bash
-uv tool install 'owler[docs]'         # PDF and Excel; Word, PowerPoint, HTML, email, subtitles need nothing extra
+uv tool install 'owler[docs] @ git+https://github.com/cbonilla20/owler.git'   # PDF and Excel; the rest need nothing extra
 owler ingest inbox/                   # no --kind: route: globs, then the file type; unplaced files are listed as skipped
 owler doctor                          # `converters`: which formats this machine can read
 ```
@@ -253,17 +362,19 @@ Each object becomes one source (`s3://bucket/key`) and its bytes are copied into
 re-verifies offline. Without `--kind`, PDFs, Office files, emails and the rest are routed and rendered exactly as
 local files are. Reads go through DuckDB's `httpfs` extension (downloaded on first use).
 
-### Operating models, glossaries, code and curated entries
+### Code, curated entries and schema packs
 
-Shipped schema packs add what a team's operating model needs; a domain lists them in `extends:` (decisions 84-92):
+Shipped schema packs add what a team's operating model needs; a domain lists them in `extends:` (decisions 84-92).
+The same table lists the per-source and per-class options:
 
-| Pack / flag | What it adds |
+| Pack / option | What it adds |
 |---|---|
 | `operations` | `Process`, `Step`, `Role`, `Rule`, `Capability`, `System` and verbs such as `performs`, `governs`, `runsIn`; `steps: true` on a markdown source reads numbered lists under "## Process: <name>" as ordered steps |
 | `glossary` | `definition`, `alsoKnownAs`; `glossary: true` on a markdown source reads terms, definitions and other names (language, code identifiers); `glossary: true` on a class makes `check-graph` list entities without an entry |
 | `locations` | `locatedInTable` (`connection:table`), `locatedInRepo` (`repo:path`), pipelines, object stores, semantic models; `owler locate` checks them |
+| `email`, `changelog`, `semantic_layer` | messages and correspondents; releases; semantic models |
 | `authored: true` | a source of reviewed entries (`format: yaml` works too): its facts win over extraction on one-value predicates; conflicts go to review |
-| `format: code` | `owler ingest-git REPO --files 'src/**/*.py' --kind K --commit TAG`: facts cite `path:lines @ commit` |
+| `format: code` | `owler ingest-git REPO --files 'src/**/*.py' --kind K --commit TAG`: facts cite `path:lines @ commit` (`owler ingest-git .` reads the git log) |
 | verb metadata | `inverse`, `cardinality: {objects, subjects}` and `reason` on any predicate; `owler schema` prints them |
 | `sections: true` | on a markdown source: the extractor and the support check see the headings a chunk sits under, so a stage written up in its own section can be tied to its process (`stageOf`) |
 | redefining a pack's verb | a domain's own `performs` adds its domain and range to the pack's instead of hiding them; `replace: true` keeps only the domain's |
@@ -272,71 +383,102 @@ Shipped schema packs add what a team's operating model needs; a domain lists the
 | typed values | `range: integer`, `float`, `boolean` or `datetime` next to `string` and `date`, checked at the gate and in SHACL; `cardinality: {subjects: one}` on a value makes it unique |
 | JSON Schema | `src/owler/schemas/schema.json` (`owler schema --json-schema`) for editor checks of `schema.yaml`; optional `id` and `name` at the top |
 
-`examples/operations-mini` is a small reference domain for the first pack (no model needed).
+`examples/operations-mini` is a small reference domain for the `operations` pack (no model needed).
+
+## Models
+
+### Profiles and roles
+
+Tasks ask for a **role**; the profile says which engine serves it:
+
+| Role | Used for | Without it |
+|---|---|---|
+| `s1_extractor` | reading prose into candidates | S1 only from recorded answers |
+| `s1_discoverer` | `--discover` runs (schema gaps, always to review) | `--discover` uses the extractor |
+| `embedder` | matching names to entities, search | hashing embeddings (a test fallback) |
+| `categorizer` | the support check, issue triage, open merge pairs | facts still pass the quote, modality and gate checks |
+| `transcriber` | `format: audio` (Whisper) | an audio ingest stops (exit 3) and names the missing role |
+
+To try another generator change one line under `roles` (for example `s1_extractor: qwen`), or set
+`OWLER_LLM_MODEL=<name>` for one run. Per engine: `api_key_env` (which variable holds its key) and, on categorizers,
+`thresholds` (`support_min`, `triage_min`: they depend on the model, decision 51). Chat engines can pass
+`chat_template_kwargs` (e.g. `{enable_thinking: true}`, which with oMLX also needs `json_mode: free`; decision 54).
+`owler doctor` prints what each role resolves to and warns if an endpoint is not on this machine. A replay of
+recorded answers only works for the models that were recorded (decision 25), which is why replay loads
+`recorded-with.yaml`.
+
+Decisions 61 and 75 compare the models tried; the golden set alone does not predict yield on long real documents.
+
+### A coding agent as the extractor
+
+An engine of kind `agent` (`profiles/claude-agent.yaml`: Haiku for both extraction roles, hash embeddings, no
+categorizer) needs no model server (decision 74). With `harness: {name: claude-code}` (the shipped profiles),
+`owler ingest` calls `claude -p` itself, one call per batch, and reports tokens and cost (decision 78):
+
+![Agent harness: owler ingest batches the missing prompts, calls claude -p per batch in parallel, validates every answer, caches it and replays it through the unchanged pipeline](docs/explainer/diagrams/agent-harness.svg)
+
+The agent only answers prompts; every answer is validated and replayed through the same checks and gate as any
+model's. Without a harness, the manual path:
 
 ```bash
-owler path "#33" "@heidi"                         # the shortest chain of facts between two entities, with quotes
-owler entity ADR-3 --predicate supersedes --depth 3   # a filtered neighbourhood
-owler drift                                       # facts whose quote is gone from the file/table/repo; new items
-owler consolidate --apply                         # one name, one thing: spelling variants, cross-class names, merge
-                                                  # proposals by name rules; the categorizer only for open pairs;
-                                                  # classes with `merge: {agent: true}`: the agent groups the rest
-owler pack --max-tokens 30000 --out pack/         # a context pack (markdown + JSON-LD) for an agent to load
-owler mcp --visibility customer --profile support # serve only what that audience may see (schema `visibility`)
-owler map draft --from model.ossie.yaml           # a map: draft from an Apache Ossie model (or --from-db CONNECTION)
-owler questions run --cmd 'claude -p --output-format json {prompt}' --out answers.json   # live agent: costs tokens
-owler questions score answers.json                # correctness, forbidden names, verified citations, tokens
+owler agent prompts DOCS --kind doc --glob '**/*.md' [--discover] --out batches/   # reads the store only
+# one subagent per batches/batch-NNN.json, with the text in batches/TASK.md -> answers-NNN.json
+owler agent answers batches/                     # validates against the output schema, loads the cache
+owler ingest DOCS --kind doc --glob '**/*.md'    # every S1 answer is a cache hit; same filters and gate
 ```
 
-## Test it
+Claude Code runs the middle step with the skill `.claude/skills/owler-agent-extract`. Without answers, `ingest`
+stops with `AgentAnswerMissing`. Your documents go to the agent's provider. Measured so far (small samples): first
+real-data trial precision 0.97 (29/30) against Nemotron's 0.28; golden set precision 1.00, recall 0.958 (see
+[Measured results](#measured-on-software-gold50)).
+
+### The optional categorizer
+
+A second, small model (Decision-2.0, a System One classifier) can check each extracted fact against its text and
+triage issues. Without it, facts are still checked by quote, modality and the gate; `eval` lists its metrics as not
+measurable. `owler categorizer setup` picks a deployment for the machine it runs on (decisions 82, 104):
+
+| Machine | Backend | Model | Accelerator |
+|---|---|---|---|
+| macOS, Apple Silicon | `mlx` | `moritalous/Decision-2.0-Sol-2B-MLX-4bit` (4-bit, ~1 GB) | Metal |
+| Linux | `torch` | `vllm-sr/Decision-2.0-Sol-2B` (original) | CUDA (NVIDIA); ROCm with `--torch-index`; else CPU |
+| Windows | `torch` | `vllm-sr/Decision-2.0-Sol-2B` | CUDA with `--torch-index` (PyPI torch is CPU-only there); else CPU |
+| macOS, Intel | `torch` | `vllm-sr/Decision-2.0-Sol-2B` | CPU |
+| Anywhere | `--url` | whatever the server runs | a GPU box, container or cluster already serving System One |
 
 ```bash
-uv run owler doctor                # checks schema, DuckDB, key, model server, embeddings, chat, categorizer
-uv run owler demo                  # fresh store from examples/software-gold50 (the default dataset) and what it knows
-uv run owler demo --offline        # same, no servers: hash embeddings + recorded model answers
-uv run pytest                      # offline end-to-end tests on examples/software-gold50
-uv run ruff check src tests scripts examples   # lint (rules pinned in pyproject.toml)
-git config core.hooksPath scripts/hooks         # once per clone: ruff + offline tests before each commit
-uv run owler --json smoke          # hermetic end-to-end with thresholds (exit 2 if one fails)
-
-# then explore the store the demo built
-H=~/.owler/demo                                   # or: uv run owler -w demo ...
-uv run owler --home $H entity ADR-7              # cited assertions
-uv run owler --home $H entity team/data          # a team from the team database, its lead and components
-uv run owler --home $H search "which storage did we choose"
-uv run owler --home $H sparql 'SELECT ?k WHERE { ?d a o:Decision ; o:status "accepted" ; o:key ?k }'
-uv run owler --home $H sql "select predicate, origin, count(*) from assertion group by all"
-uv run owler --home $H evidence <assertion_id>   # re-verified against the stored source
-uv run owler --home $H cq                        # competency questions
-uv run owler --home $H contradictions            # denied facts, facts only a replaced document states, one-value conflicts
-uv run owler --home $H dashboard --out /tmp/owler.html --open   # one read-only HTML page: graph, quotes, schema, checks
-uv run owler --home $H ingest docs/ --kind adr --dashboard /tmp/owler.html   # refresh the page after any write (or set OWLER_DASHBOARD)
-uv run owler --home $H eval                      # precision/recall, categorizer AUC, provenance
-uv run owler --home $H proposals                 # quarantined candidates (what the gate refused, and why)
-uv run owler --home $H export --format parquet --out /tmp/snap     # portable snapshot incl. raw sources
-uv run owler --home /tmp/new init --domain examples/software-gold50 && uv run owler --home /tmp/new import-parquet /tmp/snap
-uv run owler --home $H migrate                  # upgrade a store from an older owler (readers refuse it until then, exit 3)
-
-# ingest your own data (stop `owler mcp` first: DuckDB allows one writer)
-uv run owler -w mine ingest path/to/file.json --kind github_issues
-uv run owler -w mine ingest-git .
+owler categorizer status                                   # what is bound, and what this machine would use
+owler categorizer setup --trust-remote-code                # auto: downloads, serves on 127.0.0.1:8000, binds it
+owler categorizer setup --backend torch --device cuda --trust-remote-code
+owler categorizer setup --url http://gpu-box:8000/v1 --api-key-env OWLER_CAT_KEY   # bind a remote server
+owler categorizer stop
 ```
 
-MCP (Claude Code): `.mcp.json` is committed and serves the whole workspace (`owler mcp`); build the demo ontology with
-`uv run owler demo --offline` and start Claude Code from this directory. Tools, test prompts and troubleshooting: `docs/mcp-testing.md`.
-
-Exit codes: 0 ok, 1 error, 2 check failed (cq/verify/eval/smoke), 3 dependency missing.
+`setup` does nothing when a categorizer already answers; it keeps a backup of `models.yaml` when it binds one. Each
+local server runs in a throwaway uv environment, so Owler's own environment never needs torch or mlx. The model
+folder's Python is executed, so it needs `--trust-remote-code`; read it first. The in-process kinds
+(`transformers_classifier`, `mlx_classifier`) remain available by hand.
 
 ## Your own domain
 
-A domain is a directory: `schema.yaml` (classes, predicates, source kinds), `mappers.py` (S0 functions
-`def f(rec: Record) -> list[Candidate]`), optional `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl`. `owler inspect <dir>`
-profiles data for an agent drafting these. Mapper code is executed without a sandbox: review it.
+A domain is a directory:
 
-## Measured on software-gold50 (recorded 2026-11-16, re-recorded after decisions 96, 97 and 113)
+| File | Required | What it holds |
+|---|---|---|
+| `schema.yaml` | yes | classes, predicates, source kinds and their options; `extends:` the packs it builds on |
+| `mappers.py` | no | S0 functions `def f(rec: Record) -> list[Candidate]` for inputs a `map:` cannot express. Executed without a sandbox: review it |
+| `cqs.yaml` | no | competency questions: the queries the graph must answer (`owler cq`) |
+| `gold.yaml` | no | hand-labelled facts and floors for `owler eval` |
+| `shapes_extra.ttl` | no | extra SHACL shapes for the gate and `check-graph` |
 
-S1 by Haiku through the headless harness (decision 78), the 4-bit Decision-2.0 categorizer, hashing embeddings.
-The offline replay (`s1_cache.jsonl`) reproduces the same numbers.
+`owler inspect <dir>` profiles data for an agent drafting these. `examples/software-gold50` is the full reference;
+`examples/operations-mini` the small one.
+
+## Measured on software-gold50
+
+Recorded 2026-11-16, re-recorded after decisions 96, 97 and 113. S1 by Haiku through the headless harness
+(decision 78), the 4-bit Decision-2.0 categorizer, hashing embeddings. The offline replay (`s1_cache.jsonl`)
+reproduces the same numbers.
 
 | Metric | Value | Note |
 |---|---|---|
@@ -352,78 +494,54 @@ On real prose: first real-data trial precision 0.97 (Haiku) vs 0.28 (Nemotron) o
 One annotator, one run per recording. Floors in `gold.yaml` are regression guards, not quality claims.
 
 ## Known limitations
-- Input limits (`config.json` or `owler init` flags): `s1_max_chars` (3500) per S1 call, `s1_overflow` = `window`
-  (default: long chunks go in overlapping windows, nothing dropped) or `truncate`; `triage_max_chars` (2000, head only).
-  Every cut is counted in the ingest stats (`s1_truncated_*`, `s1_windows_extra`, `triage_truncated*`) and warned on stderr.
-- The gate protects precision, not recall: a fact the extractor leaves out is simply missing.
-- The quote chosen by S1 can be a nearby sentence that does not itself state the fact; the categorizer checks the
-  fact against the whole chunk plus document title. Evidence-sentence selection is not verified.
-- Categorizer probabilities are uncalibrated (ranking only); thresholds are set per model in the profile.
-- Hash embedder is a test fallback only; real runs should use an embeddings engine.
-- DuckDB is single-writer: while `owler mcp` is running, ingestion is refused with a clear message (stop the server first).
-- Entity/text search is brute force (cosine over all entity embeddings, keyword match over chunks): fine for thousands of rows, not millions. DuckDB `vss` (HNSW) and `fts` (BM25) are the upgrade path; both are extensions that download once.
-- Rendered files: tables inside PDFs come out as plain text, there are no bounding boxes, a picture or chart without
-  data is not read (no vision model), and email attachments are not sources of their own (decision 111).
-- Buckets are tested against MinIO, not AWS S3 itself; the store itself stays local (decision 112).
+
+- **Recall is the extractor's.** The gate protects precision, not recall: a fact the extractor leaves out is simply
+  missing.
+- **The quote may be a neighbour.** The quote chosen by S1 can be a nearby sentence that does not itself state the
+  fact; the categorizer checks the fact against the whole chunk plus document title. Evidence-sentence selection is
+  not verified.
+- **Categorizer scores are a ranking.** Its probabilities are uncalibrated; thresholds are set per model in the
+  profile.
+- **Input limits** (`config.json` or `owler init` flags): `s1_max_chars` (3500) per S1 call, `s1_overflow` = `window`
+  (default: long chunks go in overlapping windows, nothing dropped) or `truncate`; `triage_max_chars` (2000, head
+  only). Every cut is counted in the ingest stats (`s1_truncated_*`, `s1_windows_extra`, `triage_truncated*`) and
+  warned on stderr.
+- **One writer.** DuckDB is single-writer: while `owler mcp` is running, ingestion is refused with a clear message
+  (stop the server first).
+- **Search is brute force** (cosine over all entity embeddings, keyword match over chunks): fine for thousands of
+  rows, not millions. DuckDB `vss` (HNSW) and `fts` (BM25) are the upgrade path. The hash embedder is a test
+  fallback only; real runs should use an embeddings engine.
+- **Rendered files:** tables inside PDFs come out as plain text, there are no bounding boxes, a picture or chart
+  without data is not read (no vision model), and email attachments are not sources of their own (decision 111).
+- **Buckets** are tested against MinIO, not AWS S3 itself; the store itself stays local (decision 112).
 - No distributed mode, no reasoning beyond SHACL/SPARQL.
 
-## Choosing models (the models profile)
-
-Tasks ask for a role; the profile says which engine serves it. Roles: `s1_extractor`, `s1_discoverer`, `embedder`,
-`categorizer`, `transcriber` (Whisper, for `format: audio`). To try another generator change one line under `roles` (for example `s1_extractor: qwen`), or set
-`OWLER_LLM_MODEL=<name>` for one run. Per engine: `api_key_env` (which variable holds its key) and, on categorizers,
-`thresholds` (`support_min`, `triage_min`: they depend on the model, decision 51). Chat engines can pass
-`chat_template_kwargs` (e.g. `{enable_thinking: true}`, which with oMLX also needs `json_mode: free`; decision 54). `owler doctor` prints what each role
-resolves to and warns if an endpoint is not on this machine. A replay of recorded answers only works for the models
-that were recorded (decision 25), which is why replay loads `recorded-with.yaml`.
-
-Decisions 61 and 75 compare the models tried; the golden set alone does not predict yield on long real documents.
-
-### A coding agent as the extractor (no model server, decision 74)
-
-An engine of kind `agent` (`profiles/claude-agent.yaml`: Haiku for both extraction roles, hash embeddings, no
-categorizer) has no server. With `harness: {name: claude-code}` (the shipped profiles), `owler ingest` asks `claude -p`
-itself, one call per batch, and reports tokens and cost (decision 78). Without a harness, the manual path:
-
-![Agent harness: owler ingest batches the missing prompts, calls claude -p per batch in parallel, validates every answer, caches it and replays it through the unchanged pipeline](docs/explainer/diagrams/agent-harness.svg)
-
+## Development
 
 ```bash
-uv run owler agent prompts DOCS --kind doc --glob '**/*.md' [--discover] --out batches/   # reads the store only
-# one subagent per batches/batch-NNN.json, with the text in batches/TASK.md -> answers-NNN.json
-uv run owler agent answers batches/                     # validates against the output schema, loads the cache
-uv run owler ingest DOCS --kind doc --glob '**/*.md'    # every S1 answer is a cache hit; same filters and gate
+uv sync                               # core only: no torch, no mlx
+uv run owler profile install m4-omlx  # or edit profiles/*.yaml and point OWLER_MODELS at it
+uv run owler doctor                   # checks schema, DuckDB, keys, model servers, embeddings, chat, categorizer
+git config core.hooksPath scripts/hooks   # once per clone: ruff + offline tests before each commit
+
+uv run pytest                         # offline end-to-end tests on examples/software-gold50
+uv run ruff check src tests scripts examples   # lint (rules pinned in pyproject.toml)
+uv run owler --json smoke             # hermetic end-to-end with thresholds (exit 2 if one fails)
+uv run owler demo                     # fresh store from examples/software-gold50, with live models
+uv run owler -w demo eval             # precision/recall, categorizer AUC, provenance
 ```
 
-Claude Code runs the middle step with the skill `.claude/skills/owler-agent-extract`. Without answers, `ingest`
-stops with `AgentAnswerMissing`. Your documents go to the agent's provider. Measured so far (small samples): first
-real-data trial precision 0.97 (29/30) against Nemotron's 0.28; golden set precision 1.00, recall 0.958 (see
-"Measured on software-gold50").
+Exit codes: 0 ok, 1 error, 2 check failed (`cq`, `verify`, `eval`, `smoke`, `check-graph`), 3 dependency missing
+(including a store that needs `owler migrate`).
 
-## Reviewing proposals
+## Further reading
 
-![Life of one candidate: schema, modality, self loop and quote checks, entity matching, the gate and the support check; a failed check sends it to review with a reason](docs/explainer/diagrams/lifecycle.svg)
-
-```
-uv run owler review list                      # pending items (quarantined facts, merges, schema suggestions)
-uv run owler review show <id>                 # with the quote and its surrounding text
-uv run owler review accept <id> --note "why"  # facts are re-checked against the source and the shapes
-uv run owler review reject <id> --note "why"
-uv run owler review reject-all --kind quarantine --reason low_support --note "categorizer was right"
-```
-Agents get the same through MCP when started with `owler mcp --allow-review` (read-only otherwise).
-
-### Checking the whole graph after reviews
-
-The gate checks each fact with its neighbours at write time. A merge, a retraction or a tightened shape can still
-break a rule later (two titles, a missing required field). `owler check-graph` checks the whole store (exit 2 on
-violations) and saves its result next to the store; `owler stats` shows it under `graph_check`, with `stale: true`
-once a review was accepted or the schema or `shapes_extra.ttl` changed. `--if-needed` skips when nothing changed,
-so a schedule can call it often (decision 59):
-
-```
-# cron: every hour; the log shows the last result, exit 2 means violations to review
-0 * * * *  cd ~/some-project && owler --json check-graph --if-needed >> .owler/check-graph.log 2>&1
-```
-
-With launchd, run the same command from a `StartInterval` job; in CI, run it after the step that applies reviews.
+| Document | What it covers |
+|---|---|
+| [`docs/explainer/owler.html`](docs/explainer/owler.html) | the technical explainer: an interactive page with every diagram |
+| [`docs/decisions.md`](docs/decisions.md) | every design decision, numbered, with its reason |
+| [`docs/roadmap.md`](docs/roadmap.md) | next steps and scenarios |
+| [`docs/open-questions.md`](docs/open-questions.md) | open items |
+| [`docs/environment/`](docs/environment/) | runtime and benchmarks: servers, models, memory |
+| [`docs/adjudication.md`](docs/adjudication.md) | council adjudication |
+| [`docs/README.md`](docs/README.md) | index of all docs |
