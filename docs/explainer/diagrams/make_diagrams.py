@@ -248,10 +248,10 @@ def gold_anatomy():
     s = Svg("gold-anatomy", 960, 460, "Anatomy of the golden dataset",
             "The data folder feeds the gold files: gold.yaml, s1_evidence.yaml, negatives.yaml and cqs.yaml. check_gold.py and the evaluator read them, and s1_cache.jsonl replays recorded model answers.")
     s.node(24, 168, 168, 120, "data/", ["issues.json 70 records", "git_log.txt 27 commits", "adr/ 20 ADRs", "team.sql 3 tables"], "ext")
-    s.node(272, 40, 208, 80, "gold.yaml", ["s0 367  s1 63  triage 54", "thresholds (floors)"], "focal")
-    s.node(272, 148, 208, 80, "s1_evidence.yaml", ["quote + source + explicit flag", "for each of the 63 S1 facts"], "step")
+    s.node(272, 40, 208, 80, "gold.yaml", ["s0 367  s1 71  triage 54", "thresholds (floors)"], "focal")
+    s.node(272, 148, 208, 80, "s1_evidence.yaml", ["quote + source + explicit flag", "for each of the 71 S1 facts"], "step")
     s.node(272, 256, 208, 80, "negatives.yaml", ["29 look-alikes that must", "NOT become facts"], "warn")
-    s.node(272, 364, 208, 56, "cqs.yaml", ["29 competency questions (SPARQL)"], "step")
+    s.node(272, 364, 208, 56, "cqs.yaml", ["30 competency questions (SPARQL)"], "step")
     s.node(560, 40, 160, 80, "evaluate.py", ["precision, recall, AUC", "triage, CQ, provenance"], "step")
     s.node(560, 200, 160, 96, "check_gold.py", ["static + rules-only + oracle", "runs; live audit"], "step")
     s.node(784, 148, 152, 80, "s1_cache.jsonl", ["recorded model answers", "offline replay"], "store")
@@ -289,7 +289,7 @@ def verification():
              ("4 Live audit", ["real LLM, embedder and", "categorizer; --home store"], "step")]
     proves = [("Proves", ["gold matches schema.yaml", "and the sources byte for byte", "s1_evidence == gold s1"]),
               ("Proves", ["S0 recall 1.0 on files", "lists S0 negatives the", "mappers emit (known gaps)"]),
-              ("Proves", ["gold passes gate + SHACL", "P = R = 1.0, CQ 25/25", "17 negatives routed away"]),
+              ("Proves", ["gold passes gate + SHACL", "P = R = 1.0, CQ 30/30", "17 negatives routed away"]),
               ("Measures", ["precision, recall, AUC,", "triage, CQ, quarantines;", "negatives wrongly accepted"])]
     for i in range(4):
         s.node(xs[i], 56, w, 96, heads[i][0], heads[i][1], heads[i][2])

@@ -1,6 +1,6 @@
 # Owler: design decisions and objections
 
-> The full numbered log is `docs/decisions.md` (103 entries: 82 for Owler 0.6.0, then the roadmap's second pass). This file explains the choices that need the most defence.
+> The full numbered log is `docs/decisions.md` (113 entries up to Owler 0.7.0). This file explains the choices that need the most defence.
 
 ## 1. The decisions in one table
 
@@ -28,6 +28,10 @@
 | Freshness | Evidence pinned (bytes, row snapshot, commit); `drift` compares with the live source and reports | Every fact re-verifies offline, and staleness is visible | Live reads; silent re-extraction |
 | Audiences | A separate in-memory view per visibility and profile | Nothing hidden can leak through a tool that forgot a filter | A filter inside each tool |
 | Same name, two classes | `consolidate`: S1-only entities merge into the best supported class when every fact fits | One thing per name without overriding tables or reviewers | Leave the split; merge by embedding |
+| Merges in general | Name rules first; the categorizer only for open pairs and only when sure; an agent for people, opt-in per class | Automated clean-up that a reviewer can audit rule by rule | Merge by embedding similarity; review every pair by hand |
+| Files that are not text | A pinned converter makes a text rendition once; parsers first, OCR and Whisper only where there is no text | Every check, quote and drift rule works unchanged; the converter is on record | A vision model reads each page; MarkItDown (drops page numbers and cell positions) |
+| Remote material | Read S3 or MinIO buckets through an `s3` connection; copy each object into the store | Evidence still re-verifies offline | Keep the store on S3; read objects at query time |
+| Where ontologies live | One workspace, `~/.owler/<name>/`, each ontology with its own domain and optional models profile | Nothing in the user's projects; one MCP server for all ontologies | A `.owler/` folder in each project |
 
 ## 2. Reasoning per decision
 
@@ -60,6 +64,7 @@ Roles in `models.yaml` select engines, so a model swap is one line. The config u
 - **What changed it:** real prose. Nemotron's precision was 0.28 to 0.53 on two real projects. Claude Haiku reached 0.97 on the same prompts (decision 74). Haiku became the default extractor and discoverer (decision 75).
 - **Cost of the first agent path:** subagents launched from an Opus session cost about ten times the Haiku answers themselves (79 % of the bill was the orchestrating session). The headless harness makes one tool-less `claude -p` call per batch: $0.03 for the 20 golden ADRs (decision 78).
 - **Costs:** the documents go to a provider. Each project decides that. The local engines stay in the profile for material that must stay on the machine.
+- **Whose decision:** the consumer's. Owler fixes each role's contract and checks every answer the same way; which model fills a role is configuration. Haiku and Decision-2.0 are what we measured, not what Owler requires.
 
 ### 2.5b Rows are not prose
 A Python mapper per table was the only path for structured data. A `map:` block now turns rows into facts (decision 80), and a connections profile says where the databases are (decision 81).
@@ -85,25 +90,48 @@ Three decisions keep the store honest over time. Authored entries are the review
 One store could not be shown to a customer-facing agent. Filtering inside each tool leaks through the first tool that forgets. A view that does not hold the rows cannot leak them (86). The context pack and the MCP resource use the same view (87).
 - **Cost:** a view is built in memory at server start. Review, proposals, reports and drift are not served to a view.
 
+### 2.5g Render once, then the same rules
+Owler read only text-shaped sources. Most real project knowledge sits in PDFs, spreadsheets, decks, email and recordings. A converter now makes a text rendition of each such file, and the rendition goes through the unchanged pipeline (decision 111).
+- **Buys:** quotes, `verify`, the gate and `drift` need no change. Evidence names a page, a sheet and row, a slide or a time range. The original bytes and the converter's name, version and options are kept.
+- **Choice of converters:** parsers first (standard library, pypdfium2, openpyxl). A model only where there is no text: Tesseract for scanned pages, Whisper at temperature 0 for recordings. PyMuPDF was left out for its AGPL licence; MarkItDown because it drops page numbers and cell positions.
+- **Costs:** tables inside PDFs come out as plain text. A picture or a chart without data is not read. Email attachments are not sources of their own.
+- **Rejected:** a vision model on every page. Its output could never be re-verified from stored text; it would have to go to review every time.
+
+### 2.5h Buckets, copied
+The material does not have to be on the machine that builds the ontology. An `s3` connection reads AWS S3, MinIO or any S3-compatible store through DuckDB `httpfs`, with no new dependency (decision 112).
+- **Buys:** discovery and ingest on material in a data lake, with credentials only in the environment.
+- **Cost:** each object is copied into the store. That keeps the rule that every fact re-verifies offline. Tested against MinIO; AWS S3 itself is not tested.
+- **Rejected for now:** a store on S3. DuckDB cannot write a database file there.
+
+### 2.5i A workspace outside projects
+The store used to live in `./.owler` of the folder where Owler ran. Real trials put stores inside other people's repositories, and one MCP server could serve only one store. Each ontology is now a folder under `~/.owler/` (decision 108), and it may carry its own models profile (decision 110).
+- **Buys:** `-w NAME` from any folder; one MCP server for every ontology, which opens each store read-only per call and so no longer blocks an ingest.
+- **Cost:** a breaking change for old stores. `owler workspace import` copies one in.
+
+### 2.5j Merges by rule, then by model, then by person
+Embedding similarity merged names that only looked alike and missed names that were one thing written two ways. `consolidate` now runs name rules first (spelling, acronyms, vendor words; numbers, negation and code names keep names apart), asks the categorizer only about the pairs that the rules leave open, and acts only at P >= 0.95 or <= 0.30 (decision 106). People under a full name, a handle and a first name need context that no name rule has, so an agent groups them, for the classes marked `merge: {agent: true}` (decision 109).
+- **Buys:** an automated clean-up step that a reviewer can audit; every merge is a proposal with its rule or its score.
+- **Cost:** pairs between the two thresholds wait for a person.
+
 ### 2.6 Hybrid key policy
 Machine ids (`#12`, `PR#7`, `ADR-7`, SHAs) are strict: a key that does not match its pattern is quarantined as `bad_key:<Class>`. Human handles are loose: they are normalised (NFC) and match a wide Unicode pattern.
 - **Why:** a malformed machine id is almost always a mapper bug. A handle with an accent is a person.
 - **Limit:** a reviewer cannot accept a `bad_key`. Fix the data or the mapper.
 
 ### 2.7 End-to-end tests only
-Agents wait for tests. Unit tests of internals grew faster than they protected anything. The suite exercises the real paths on the gold dataset (123 tests, about 23 seconds, one golden build per run), parsers and filters are tested as functions, and the live check is a separate, opt-in test. A pre-commit hook and a minimal Linux CI run the same suite.
+Agents wait for tests. Unit tests of internals grew faster than they protected anything. The suite exercises the real paths on the gold dataset (218 tests, under a minute, one golden build per run), parsers and filters are tested as functions, and the live check is a separate, opt-in test. A pre-commit hook and a minimal Linux CI run the same suite.
 - **We give up:** fast localisation of a failure. An e2e failure says what broke, not always where.
 
 ## 3. Cross-cutting risks
 
 | Risk | State |
 |---|---|
-| Mapper code runs unsandboxed | Accepted. Only the owner writes mappers today |
+| Mapper code runs unsandboxed | Accepted. A domain's `mappers.py` is code: review it before an ingest, as any dependency |
 | `trust_remote_code` for Sol | Explicit opt-in per engine. The model folder was read: no network, subprocess, eval or pickle use |
 | SQL and SPARQL from agents | `owler sql` allows one SELECT and blocks file access. SPARQL `SERVICE` is refused |
 | Key leakage | The model key is sent only to loopback hosts unless `OWLER_ALLOW_REMOTE=1` |
 | Documents sent to a provider | The `claude-agent` and `m4-omlx` profiles send prose to Anthropic. `doctor` and the README say so; local engines remain |
-| Database credentials | Only through environment variables (`dsn_env`); a `dsn` in the file is refused; every connection opens read-only |
+| Database and bucket credentials | Only through environment variables (`dsn_env`, `key_id_env`, `secret_env`) or the AWS credential chain; a `dsn` or a literal key in the file is refused; every connection opens read-only |
 | `owler locate` runs a query | Only a plain dotted identifier in `SELECT * FROM <table> LIMIT 0`; anything else is refused. Never served to an audience view |
 | Internal facts shown to customers | Audience views hold only visible rows; a visible table whose `map:` fills a hidden element is a start-up warning |
 | Metrics on small fictional data | Reported next to every number. Real-data runs are open |
@@ -112,19 +140,19 @@ Agents wait for tests. Unit tests of internals grew faster than they protected a
 ## 4. Objections, with answers
 
 **O1. "A regex and a few rules would do. Why a model at all?"**
-For tables, they do. S0 is exactly that, now with table maps, and reaches recall 1.0 on 367 facts. Prose is different: `supersedes` appears in three styles, `dependsOn` in many words, and in Spanish. The extractor recovers 0.90 of 71 prose facts with no false one. A rule set for the same text would be longer than the schema.
+For tables, they do. S0 is exactly that, now with table maps, and reaches recall 1.0 on 367 facts. Prose is different: `supersedes` appears in three styles, `dependsOn` in many words, and in Spanish. The extractor recovers 0.958 of 71 prose facts with no false one. A rule set for the same text would be longer than the schema.
 *Valid if:* a rule set reaches the same recall on held-out ADRs.
 
 **O2. "The gold set is made by the same people who build the engine."**
 True. There is one annotator and no agreement score. The negatives and the oracle run reduce the risk: they test that the gold passes the gate and that leaks show up. They do not replace a second annotator.
 *Valid if:* a second person labels a sample and agreement is low.
 
-**O3. "0.96 precision on 54 issues and 20 ADRs says nothing."**
+**O3. "A precision of 1.00 on 20 ADRs and 54 issues says nothing."**
 Correct. The set is small and fictional. The README of each domain says so, and the floors are regression guards. The real claim is narrower: the gate keeps wrong facts out, and each fact can be audited.
 *Valid for:* any claim about performance on other repositories.
 
 **O4. "The classifier's probabilities are not calibrated, so the 0.5 floor is arbitrary."**
-Yes. The floor is a ranking cut, chosen from measured scores (true facts near 0.9, hallucinations 0.04 to 0.09 when the title is in context). AUC 0.906 on the gold measures separation, not calibration.
+Yes. The floor is a ranking cut, chosen from measured scores (true facts near 0.9, hallucinations 0.04 to 0.09 when the title is in context). AUC 0.944 on the gold measures separation, not calibration.
 *Valid if:* a score of 0.52 and 0.48 behave the same. The gold shows a few true facts below 0.6.
 
 **O5. "One writer means this cannot scale."**
@@ -138,6 +166,6 @@ Because the schema is the contract that SHACL, the competency questions and the 
 
 1. Done for two real projects: Haiku as extractor (precision 0.97 on the first; 0.86 strict on the blind re-run of the second). Next: cut the two main error kinds there, headings taken as entities and class or predicate slips.
 2. Add a second annotator for a sample of the gold, and for the real-data labels.
-3. Done: `dependsOn` synonyms in the prompt (decision 96) and a separate pass for `rejectsAlternative` (decision 97). Next: implicit supersession.
+3. Done: `dependsOn` synonyms in the prompt (decision 96), a separate pass for `rejectsAlternative` (decision 97), and implicit supersession through section context and clearer descriptions (decision 113). Next: the three implicit `affects` facts that are still missed.
 4. Add `vss` and `fts` when a store passes 50,000 chunks.
 5. Done for SQLite and DuckDB: `map draft --from-db` drafts from a catalog (decision 93). Next: Postgres and MySQL, tested against real servers.

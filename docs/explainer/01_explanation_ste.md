@@ -1,14 +1,16 @@
 # Owler: technical explanation
 
 > Style: about 80% of ASD-STE100 (short sentences, active voice, one term for one concept). Proper technical names stay as they are.
-> Scope: the engine, how to run it, and the golden dataset. Updated for Owler 0.6.0 plus the unreleased changes (decisions 1 to 103).
-> Numbers are from runs between 2026-11-08 and 2026-11-17 on one Apple M4 Max. The datasets are small. Read each metric with that in mind.
+> Scope: the engine, how to run it, and the golden dataset. Updated for Owler 0.7.0 (decisions 1 to 113).
+> Numbers are from runs between 2026-11-08 and 2026-12-20 on one Apple M4 Max. The datasets are small. Read each metric with that in mind.
 
 ## Terms used in this document
 
 | Term | Meaning |
 |---|---|
-| **Source** | A raw input: a file (issues JSON, git log, ADR markdown, CSV) or the rows of a database query. Stored by its SHA-256 hash. |
+| **Source** | A raw input: a file (issues JSON, git log, ADR markdown, CSV, PDF, spreadsheet, email, recording), an object in a bucket, or the rows of a database query. Stored by its SHA-256 hash. |
+| **Rendition** | The UTF-8 text that a converter makes from a file that is not text (PDF, Office file, email, image, recording). The store quotes the rendition and keeps the original. |
+| **Converter** | A pinned parser or fixed model that makes a rendition. Its name, version and options are recorded with the source. |
 | **Chunk** | A part of a source (one record, one commit, one markdown section). Facts point at chunks. |
 | **Candidate** | A fact that someone proposes: subject, predicate, object, quote. It is not yet true. |
 | **Assertion** | A candidate that passed every check. It has time columns and at least one evidence row. |
@@ -34,10 +36,11 @@
 | **Agent engine** | An extractor with no model server: a coding agent answers the S1 prompts. Owler checks the answers. |
 | **Harness** | The adapter that calls a coding agent headlessly, one call per batch of prompts (`claude -p`, or any CLI). |
 | **Table map** | The `map:` block of a tabular source. It turns each row into facts with no Python. |
-| **Connections profile** | `connections.yaml`: where the databases are. The user owns it, like `models.yaml`. |
+| **Connections profile** | `connections.yaml`: where the databases and buckets are. The user owns it, like `models.yaml`. |
+| **Workspace** | The folder `~/.owler/`. Each ontology is one folder in it, outside every project. `-w NAME` opens one. |
 | **Snapshot** | The rows that one database read returned, stored as canonical JSONL. Evidence points at it. |
 | **Store format** | The version of the DuckDB layout (now 3). Older stores are migrated, newer ones are refused. |
-| **Schema pack** | A schema file that Owler ships and a domain can extend: `core`, `operations`, `glossary`, `locations`, `semantic_layer`, `changelog`. |
+| **Schema pack** | A schema file that Owler ships and a domain can extend: `core`, `operations`, `glossary`, `locations`, `semantic_layer`, `changelog`, `email`. |
 | **Verb metadata** | `inverse`, `cardinality` and `reason` on a predicate. The gate enforces the cardinality. |
 | **Authored source** | A source with `authored: true`: curated entries. On a one-value predicate they win over extracted facts. |
 | **Origin** | Where an ingest run read a source: a file path, a database connection, or a repository and commit. `drift` reads it again. |
@@ -46,7 +49,7 @@
 
 ## 1. Purpose
 
-Owler is an **ontology engine and harness**. It pairs a coding agent with a deterministic engine. Together they turn raw project artifacts into an evidence-grounded knowledge graph, without semantic drift.
+Owler turns a project's documents, tables and code into a knowledge graph. Every fact in the graph quotes its source. Owler pairs a coding agent with a deterministic engine: models read the material and propose facts; the engine decides which facts enter the graph, by rules that a person can read.
 
 The work is shared. The agent drafts the schema and the mappers. The engine ingests the data, validates each fact and stores it. Developers and AI agents then query the graph through a CLI or an MCP server. Every answer is anchored to a verifiable, verbatim quote from the source.
 
@@ -69,16 +72,19 @@ The anchor domain is software projects: issues, pull requests, commits, architec
 
 ## 2. Main parts
 
-Ingest first stores each source by its SHA-256 hash and splits it into chunks. A source is a file, the rows of a database query, or a file of a git repository at a pinned commit. The S0 mappers read structured records. Table maps turn rows from CSV, JSON, YAML or a database into facts. S0 parsers read the Mermaid flowcharts, folder trees, changelogs, numbered procedures, glossaries and Apache Ossie model files. The S1 extractor reads prose only. It sees only the predicates that its source lists, in one pass or in several. Both emit candidates. Every candidate takes the same write path to the fact store. Refused candidates go to the proposals queue. When a reviewer accepts a proposal, the engine runs every check again.
+Ingest first stores each source by its SHA-256 hash and splits it into chunks. A source is a file, an object in an S3 or MinIO bucket, the rows of a database query, or a file of a git repository at a pinned commit. A file that is not text is first rendered to text by a pinned converter. The S0 mappers read structured records. Table maps turn rows from CSV, JSON, YAML or a database into facts. S0 parsers read the Mermaid flowcharts, folder trees, changelogs, numbered procedures, glossaries and Apache Ossie model files. The S1 extractor reads prose only. It sees only the predicates that its source lists, in one pass or in several. Both emit candidates. Every candidate takes the same write path to the fact store. Refused candidates go to the proposals queue. When a reviewer accepts a proposal, the engine runs every check again.
 
 ![architecture](diagrams/architecture.svg)
 
 | Part | Job | Where |
 |---|---|---|
 | Source store | Keep raw bytes by SHA-256 and split them into chunks with locators. `owler verify` reads it again. | `sources.py` |
+| Converters | Make a text rendition of a PDF, spreadsheet, Word, PowerPoint, HTML, email, subtitle, image or recording file. Chunks carry a location: page, `sheet!row`, slide or time range. | `media.py` |
+| Routing | `owler ingest DIR` without `--kind`: give each file a source kind from the schema's `route:` globs, then from its file type. List the rest as skipped. | `engine.py`, `schema.py` |
+| Buckets | Read objects from AWS S3, MinIO or any S3-compatible store through DuckDB `httpfs`. Copy their bytes into the source store. | `blobs.py` |
 | S0 mappers | Read structured records and emit candidates. No model. | `<domain>/mappers.py` |
 | Table maps | A `map:` in `schema.yaml` turns each row of a `csv`, `json` or `sql` source into facts. The quote of a fact is the row's `"column": value` pair. | `tables.py` |
-| Connections | Read a database read-only (SQLite, DuckDB; Postgres and MySQL through DuckDB). Store the rows as a sorted JSONL snapshot. | `connections.py` |
+| Connections | Read a database read-only (SQLite, DuckDB; Postgres and MySQL through DuckDB), or name a bucket. Store the rows as a sorted JSONL snapshot. | `connections.py` |
 | Changelog parser | Read Keep a Changelog headings and bullets into `Release` facts. | `changelog.py` |
 | Block parsers | With `blocks: true`: a Mermaid arrow becomes `dependsOn`; a subgraph, a list box or a folder level becomes `partOf`. The labels are the names. The extractor does not see these blocks. | `blocks.py` |
 | Step parser | With `steps: true`: a numbered list under "Process:", "Runbook:" and similar headings becomes `Step` entities with `stepOf`, `position` and `precedes`. | `steps.py` |
@@ -91,12 +97,12 @@ Ingest first stores each source by its SHA-256 hash and splits it into chunks. A
 | Pre-checks | Schema check, then the filter chain (modality, self loop, quote, co-listed names, definition shape). Each refusal has one reason. | `engine.py`, `pipeline.py` |
 | Entity matching | Find the existing entity for a name: key, alias, then embedding. A near match becomes a merge proposal. | `align.py`, `embed.py` |
 | Gate (S2) | Check classes, ranges, enums, and SHACL shapes on the delta, including `cardinality` on both ends of a predicate. An extracted second value next to an authored one is refused as `contradicts_authored`. | `s2.py`, `schema.py` |
-| Categorizer | Optional. Give P(yes) that a quote states an S1 fact. Give triage labels for S0 records. `owler categorizer setup` starts a local one. | `categorizer.py`, `categorizer_setup.py` |
+| Categorizer | Optional. Give P(yes) that a quote states an S1 fact. Give triage labels for S0 records. Decide merge pairs that the name rules leave open. `owler categorizer setup` starts a local one on macOS, Linux or Windows (MLX or PyTorch), or binds a remote server. | `categorizer.py`, `categorizer_setup.py`, `categorizer_server*.py` |
 | Thresholds | One resolver for every threshold, with its source: models profile, store config, environment, or `schema.yaml` per predicate. | `thresholds.py` |
 | Fact store | One DuckDB file: entities, assertions, evidence, aliases (with language and code flag), proposals, runs and the LLM cache. A versioned format with migrations. Parquet with a manifest is the export format. | `db.py`, `store.py` |
 | Schema | A domain's `schema.yaml` extends Owler's core (`Component`, `Concept`, `partOf`, `dependsOn`, `informs`) and optional packs. The domain's own definitions win; a redefined pack verb keeps the pack's domain and range too. | `schema.py`, `schemas/*.yaml` |
 | Review | List, accept, correct or reject proposals. Rename entities. Accept and correct run the commit path again. | `review.py`, `review_cli.py` |
-| Consolidate | Merge entities that S1 filed under two or more classes with one name into the best supported one, when every fact fits. | `consolidate.py` |
+| Consolidate | The clean-up step after ingest. Merge spelling variants of one name; merge a name that S1 filed under two classes into the best supported one; decide pending merge proposals by name rules, then by the categorizer only when it is sure; for classes with `merge: {agent: true}`, ask the agent which names are one person or thing. | `consolidate.py`, `sameness.py`, `identity.py` |
 | Drift | Read every source again from its origin and list facts whose quote is gone and new items not ingested yet. | `drift.py` |
 | Graph walks | The shortest chain of facts between two entities; an entity's neighbourhood filtered by predicate, class and depth. | `graph.py` |
 | Locations | Check that a `locatedIn*` value (a table, a repository path) still exists. | `locations.py` |
@@ -106,11 +112,12 @@ Ingest first stores each source by its SHA-256 hash and splits it into chunks. A
 | Report | After ingest: accepted facts with quotes, refusals by reason, hints, and possible schema additions from discovery. | `report.py` |
 | Surfaces | CLI, MCP server (read-only by default), SPARQL over an RDF view built on demand (with PROV-O and Dublin Core terms), competency questions, a full-graph SHACL check, contradictions. | `cli.py`, `mcp_server.py`, `query.py`, `contradictions.py` |
 | Dashboard | One self-contained, read-only HTML page: the graph, every quote verified again, the schema, refusals and checks. It refreshes after each write. | `dashboard.py` |
-| Roles | `models.yaml` binds roles (extractor, discoverer, embedder, categorizer) to engines. Readers open the store without the domain code or any model. | `roles.py`, `config.py`, `store.py` |
+| Roles | `models.yaml` binds roles (extractor, discoverer, embedder, categorizer, transcriber) to engines. An ontology may carry its own `models.yaml`. Readers open the store without the domain code or any model. | `roles.py`, `config.py`, `store.py` |
+| Workspace | Each ontology is a folder under `~/.owler/`. List, import and lock them; the MCP server serves all of them. | `workspace.py`, `paths.py` |
 
 The categorizer scores all S1 facts of a chunk in one call, before the checks. The support check compares this score with the floor at the end. Without a categorizer, the support check and triage are skipped and reported as skipped.
 
-The code is about 9,600 lines of Python 3.12 in 48 modules.
+The code is about 12,600 lines of Python 3.12 in 55 modules.
 
 ### Names in the diagrams
 
@@ -133,15 +140,18 @@ The diagrams use plain names. The text uses the technical terms. Both mean the s
 
 Each model-backed part is a **role**. `models.yaml` binds a role to an engine. A new engine needs no code change when it meets the role's contract.
 
-| Role | Contract | Default in the shipped profiles |
+**The user of Owler chooses the models.** Owler fixes what each role must return and checks every answer in the same way. Cost, privacy, hardware and where documents may go are different for each project, so the choice stays with the project. The models in the table below are the ones that we measured. They are one choice, not a requirement, and the metrics in section 7 apply only to them.
+
+| Role | Contract | What we tested (one choice, not a requirement) |
 |---|---|---|
 | `s1_extractor` | A chat endpoint that follows a JSON schema, or an `agent` engine whose answers pass the same schema | Claude Haiku through `claude -p` (decision 75). Local models (Nemotron, Qwen, Spark) stay as options |
 | `s1_discoverer` | The same contract. Only `ingest --discover` uses it, and its output goes to review only | Claude Haiku. Without it, `s1_extractor` is used |
 | `embedder` | OpenAI-compatible embeddings endpoint, or `hash` | embeddinggemma-2 (768 dimensions) on the tested machine; `hash` in `claude-agent` |
-| `categorizer` | Yes/no and choice answers with a probability for each option | Optional. Decision-2.0-Sol-2B 4-bit MLX behind an HTTP runner, or none |
+| `categorizer` | Yes/no and choice answers with a probability for each option | Optional. Decision-2.0-Sol-2B (4-bit MLX on Apple Silicon, the original with PyTorch elsewhere) behind an HTTP server, or none |
+| `transcriber` | Speech to text with timestamps, temperature 0 | Whisper (`mlx-whisper` or `faster-whisper`). Only `format: audio` needs it |
 | Store | One file with ACID writes and vector columns | DuckDB, with Parquet export |
 
-The engine knows roles, not model names. Three profiles ship with Owler: `claude-agent` (no server), `openai-compatible` (a template for any server) and `m4-omlx` (the tested machine). `owler profile install NAME` copies one to `~/.config/owler/models.yaml`. A key is sent only to loopback hosts unless a flag allows more.
+The engine knows roles, not model names. Three profiles ship with Owler: `claude-agent` (no server), `openai-compatible` (a template for any server) and `m4-omlx` (the tested machine). `owler profile install NAME` copies one to `~/.config/owler/models.yaml`; with `-w NAME ... --store` it goes into that ontology only (decision 110). A key is sent only to loopback hosts unless a flag allows more.
 
 ### A coding agent as the extractor
 
@@ -172,6 +182,23 @@ A table already has its structure. A model is not needed to read it, and a Pytho
 
 The golden domain has a team database (`data/team.sql`). Its rows give 45 facts, and four competency questions join them with the issues and the ADRs.
 
+### Rendered files and buckets
+
+Most project knowledge is not in markdown. It is in PDFs, spreadsheets, slide decks, email and recordings. Owler reads these files with one rule: a file is converted to text once, by a converter on record, and every later rule stays the same (decision 111).
+
+![renditions](diagrams/renditions.svg)
+
+- **Routing.** `owler ingest DIR` without `--kind` gives each file a source kind. It uses the schema's `route:` globs first, then the file's first bytes, then its extension. A file that matches nothing, or a format that two kinds share, is listed as skipped with the reason. Owler does not guess.
+- **Converters.** Parsers come first. Word, PowerPoint, HTML, email and subtitles need only the standard library. PDF text and Excel need the extra `owler[docs]`. Only a page without text (OCR with Tesseract) or a recording (ffmpeg and Whisper at temperature 0) needs a model. A chart in a Word or PowerPoint file becomes a table of its data; no vision model looks at a picture.
+- **The rendition is the source text.** Chunks, quotes, `verify`, `evidence` and the gate work on it as on markdown. A spreadsheet row is one chunk, so a `map:` works on it as on CSV.
+- **Location.** Evidence shows where the quote is: `page 3`, `Owners!row 12, column team`, `slide 4`, or a time range.
+- **On record.** The original bytes go to the source store. The run records `original_sha256` and the converter's name, version and options. `drift` compares the original bytes first and renders again only a changed file.
+- **Email.** The `email` pack reads header facts (sender, recipients, reply chain, date, subject) with no model. Each fact quotes its header line. The body goes to S1.
+
+A file does not have to be on the machine that builds the ontology. An `s3` connection in `connections.yaml` points at AWS S3, MinIO or any S3-compatible store, and `owler ingest s3://bucket/prefix/` reads from it (decision 112). Keys come from environment variables or the AWS credential chain. Each object is one source, and its bytes are copied into the store, so evidence still re-verifies offline and `drift` compares the object with the bucket. Owler only reads. The store itself stays local.
+
+Real files checked by hand (not committed): a 4-page meeting PDF, a calendar PDF with no blank lines, a Word essay with 2 tables, a workbook of 13 sheets and 858 rows, two HTML pages. Each one rendered twice to the same text. Buckets were tested against MinIO; AWS S3 itself is not tested.
+
 ### Operating models: packs, verbs and procedures
 
 A comparison with a hand-authored ontology (2026-11-16) showed what prose never names as kinds: processes, roles, rules, and the order of steps. Decisions 83 to 103 close that gap. The roadmap's second pass holds the steps.
@@ -183,7 +210,7 @@ A comparison with a hand-authored ontology (2026-11-16) showed what prose never 
 - **Section context.** With `sections: true`, S1 and the support check see the headings above a chunk ("Section: Workflows > Review and apply"). Quotes still come from the chunk only (102).
 - **Curated next to extracted.** A source with `authored: true` is reviewed truth. On a one-value predicate an extracted second value is refused as `contradicts_authored`; a later authored entry retracts a conflicting extracted fact and files it for review (91).
 - **Code as evidence.** `owler ingest-git` stores each file at a pinned commit. A fact cites `path:lines @ commit` and re-verifies offline (89).
-- **One name, one thing.** S1 picks a class per chunk, so one name can split across classes. `owler consolidate` merges the S1-only entities of a name into the one with most facts when every fact fits its class; deterministic, authored and reviewed entities never move (103).
+- **One name, one thing.** S1 picks a class per chunk, so one name can split across classes. `owler consolidate` merges the S1-only entities of a name into the one with most facts when every fact fits its class; deterministic, authored and reviewed entities never move (103). `consolidate` is now the clean-up step after ingest: name rules first (spelling, acronyms, vendor words; numbers, negation and code names keep two names apart), the categorizer only for pairs that the rules leave open and only when P is 0.95 or more (or 0.30 or less), and an agent for people and other classes marked `merge: {agent: true}` (106, 109).
 - **Drift.** `verify` proves that a quote matches the stored copy. `owler drift` proves more: it reads each source again from its recorded origin (file, database, repository HEAD) and lists facts whose quote is gone and items not ingested yet (88).
 
 On the second real project, a fresh blind run with these changes (roadmap step 36, one run, one labeller) found 5 of 7 processes (3 before), kinds 1.00, verbs 0.95 (0.85) and fact precision 0.86 strict on 100 blind-labelled facts. `consolidate` merged 35 entities and refused none.
@@ -266,11 +293,11 @@ The first trial on a real project (design documents, no ADRs) showed this:
 ## 6. How people and agents use it
 
 - **CLI.** Every command has `--json`. Exit codes: 0 ok, 1 error, 2 check failed, 3 missing dependency.
-- **MCP.** Generic tools over stdio (search, entity with filters and depth, path, evidence with optional source context, lineage, SPARQL, locate, drift, competency questions, proposals, schema, stats, report, contradictions, check-graph), a `find_<class>` / `get_<class>` pair for each class of `schema.yaml`, and the context pack as a resource. The server is read-only and never loads the domain code. `--allow-review` adds three review tools. `--visibility` and `--profile` serve an audience view.
+- **MCP.** Generic tools over stdio (search, entity with filters and depth, path, evidence with optional source context, lineage, SPARQL, locate, drift, competency questions, proposals, schema, stats, report, contradictions, check-graph), a `find_<class>` / `get_<class>` pair for each class of `schema.yaml`, and the context pack as a resource. The server is read-only and never loads the domain code. `owler mcp` with no store serves the whole workspace: `owler_ontologies` lists the ontologies, and each tool takes an `ontology` argument. Each call opens its store read-only and closes it, so the server does not block an ingest. `--allow-review` adds three review tools. `--visibility` and `--profile` serve an audience view.
 - **Report and checks.** `owler report` (also `ingest --report` and the MCP tool `owler_report`). `owler check-graph` runs SHACL on the whole store; `--if-needed` skips when nothing changed. It also lists glossary classes with no glossary entry and short literals that name another entity. `owler verify` reads every quote again. `owler drift` compares with the sources as they are now. `owler contradictions` lists denied facts, facts that only a replaced document states, and one-value conflicts on either end. `owler locate` checks where entities live. `owler schema` shows every predicate with its inverse, cardinality and reason.
 - **Dashboard.** `owler dashboard --out page.html` writes one read-only page: the graph, every quote verified again, the schema, refusals and checks. `--dashboard PATH` on a writing command refreshes it.
 - **Setup.** `owler profile list|install`, `owler connections init|list --check`, `owler categorizer status|setup|stop`, `owler doctor`. `doctor` shows every threshold and where its value comes from.
-- **From any folder.** The store and the domain come from the project that you are in. The model key and `models.yaml` come from `~/.config/owler/`. Owler reads only `OWLER_*` keys from a `.env` file.
+- **From any folder.** Each ontology is a folder under `~/.owler/`, outside every project (decision 108). `-w NAME` opens it from any directory; `owler workspace list` shows them all. The model key and `models.yaml` come from `~/.config/owler/` or from the ontology itself. Owler reads only `OWLER_*` keys from a `.env` file.
 - **Review.** `owler review list|show|accept|correct|relabel|reject|reject-all`. A reviewer may override a judgement (low support, non-factual, low triage confidence). A reviewer may not override a hard rule (bad quote, bad domain, conflict). A reviewer may correct a refused candidate (class, predicate, name or quote): the corrected fact passes every check again and is stored with origin `review`. A reviewer may rename an entity; the old name stays as an alias. Accepting a schema proposal does not edit `schema.yaml`. `owler consolidate` files cross-class merges as proposals and, with `--apply`, accepts them under the same rules.
 
 ![review](diagrams/review.svg)
@@ -305,7 +332,7 @@ It describes a fictional software project: its tracker, its git log, its ADRs an
 - **Spanish.** ADR-22 is fully Spanish. Several issues mix Spanish and English. One negative is Spanish ("Si la hubiéramos adoptado ...").
 - **Near-miss closing keywords.** `Refs #31`, `Towards #43`, "Relacionado con #49, pero no lo cierra", and "This does not fix #31".
 - **Case and accents.** `Dave` and `dave` are one person. `@josé-núñez` is a valid handle.
-- **Supersession in three styles.** Explicit ("supersedes ADR-7"), passive ("ADR-18 is replaced by this decision") and implicit ("Instead of the nightly job from ADR-19, ...").
+- **Supersession in three styles.** Explicit ("supersedes ADR-7"), passive ("ADR-18 is replaced by this decision") and implicit ("Instead of the nightly job from ADR-19, ..."). Since decision 113, the extractor finds all three.
 - **`dependsOn` in many words.** "depends on", "needs", "relies on", "requires", "waits for", "calls", "lives inside", and an ellipsis ("so does the Review queue").
 - **Decoys.** "does not supersede", "would depend", "Had it been accepted, it would have superseded ADR-14", and "which was already left behind in ADR-3".
 
@@ -319,7 +346,7 @@ An **explicit** fact uses the predicate's own words. An **implicit** fact needs 
 
 1. **Static.** All YAML parses. Every class and predicate exists in `schema.yaml`. Every one of the 71 gold quotes and 29 negative quotes is verbatim inside exactly one chunk. `gold.yaml` and `s1_evidence.yaml` list the same facts in the same order.
 2. **S0-only run.** The mappers run with S1 off. Result: S0 recall 1.0 on the file facts. The script also lists which negatives the mappers emit. It is a known gap that the closing-keyword mapper once emitted "does not fix #31"; the mapper now has a negation check.
-3. **Oracle run.** S1 is replaced by the gold facts, plus the non-factual negatives with their true modality. The categorizer is replaced by the gold triage. Result: precision and recall 1.0, 25 of 25 questions, triage 1.0, 17 negatives routed to proposals. This proves the gold passes the gate and every question can be answered. It does not measure any model.
+3. **Oracle run.** S1 is replaced by the gold facts, plus the non-factual negatives with their true modality. The categorizer is replaced by the gold triage. Result: precision and recall 1.0, 30 of 30 questions, triage 1.0, 17 negatives routed to proposals. This proves the gold passes the gate and every question can be answered. It does not measure any model.
 4. **Live audit.** With `--home <store>`, the script lists negatives that were wrongly accepted and gold facts that are missing, by predicate.
 
 A leak test feeds every negative in as `factual`. Precision drops to 0.787 and questions cq15 and cq21 to cq24 fail. So the questions detect leaked negatives, not only missing facts.
@@ -342,19 +369,19 @@ The floors sit a little below the measured values. They guard against regression
 
 ### 7.6 What the current recording measured
 
-Recorded on 2026-11-17 (decisions 96 and 97): Claude Haiku through the headless harness, the 4-bit Decision-2.0 categorizer, hashing embeddings. The offline replay repeats these numbers exactly.
+Recorded on 2026-12-20 (decisions 96, 97 and 113), with one choice of models: Claude Haiku through the headless harness, the 4-bit Decision-2.0 categorizer, hashing embeddings. The offline replay repeats these numbers exactly.
 
 | Metric | Value |
 |---|---|
 | S1 precision / recall | 1.00 / 0.958 over 71 facts (the 63 older facts: 60 found; `rejectsAlternative` 8 of 8; decision 113) |
 | Negatives accepted | 0 of 20 |
 | S0 recall | 1.00 on 367 facts, table rows included |
-| Categorizer AUC | 0.969 (64 vs 2): it refused the one wrong proposal, P(yes) 0.43 |
+| Categorizer AUC | 0.944 (71 vs 1): it refused the one wrong candidate |
 | Triage | 0.946 on the 37 of 54 issues it answered |
-| CQ coverage | 26 of 30 (cq14, cq15, cq25, cq28 fail, each explained in decision 96) |
+| CQ coverage | 28 of 30 (cq25: two issues triaged wrongly with confidence; cq28: `ADR-8 affects MCP server` refused as low support) |
 | Provenance | 1.0 |
 
-The extractor history on the same gold: Nemotron-3.5-Bolt-E4B (local, 4B) gave 0.949 / 0.889 and 22 of 25 questions. Haiku through subagents gave 1.00 / 0.825. Haiku through the harness gave 1.00 / 0.937 in one live run and 1.00 / 0.889 in the recording. On the golden set the models are close. On real prose they are not: precision 0.97 for Haiku against 0.28 for Nemotron (decision 74). One run each; run-to-run noise is a few facts.
+The extractor history on the same gold: Nemotron-3.5-Bolt-E4B (local, 4B) gave 0.949 / 0.889 and 22 of 25 questions. Haiku through subagents gave 1.00 / 0.825. Haiku through the harness gave 1.00 / 0.937 in one live run and 1.00 / 0.889 in the first recording. With section context and clearer predicate descriptions (decision 113) the recording reached 1.00 / 0.958. On the golden set the models are close. On real prose they are not: precision 0.97 for Haiku against 0.28 for Nemotron (decision 74). One run each; run-to-run noise is a few facts.
 
 ### 7.7 The replay cache
 
@@ -373,7 +400,7 @@ The output schema lists only the classes in scope (decision 80). So a class that
 
 ## 8. Tests
 
-The suite has 123 tests and runs in about 23 seconds offline. A second fixture, `examples/operations-mini` (runbooks, roles, rules, systems; S0 only), covers the operations pack: 50 gold facts and 6 competency questions. The golden store is built once per run; a test that writes takes a copy. Parsers and filters are tested as functions; end-to-end assertions go on the golden store.
+The suite has 218 tests and runs offline in under a minute. A second fixture, `examples/operations-mini` (runbooks, roles, rules, systems; S0 only), covers the operations pack: 50 gold facts and 6 competency questions. The golden store is built once per run; a test that writes takes a copy. Parsers and filters are tested as functions; end-to-end assertions go on the golden store.
 
 - The pipeline meets the floors in `gold.yaml`, and ten bad candidates are all refused.
 - The CLI keeps its JSON and exit codes. A Parquet snapshot restores a store that verifies. A tampered source is detected. Older stores and snapshots migrate.
@@ -384,26 +411,33 @@ The suite has 123 tests and runs in about 23 seconds offline. A second fixture, 
 - Tables: a row becomes facts with verbatim quotes; empty columns are skipped; a wrong map is refused; SQLite is read-only; snapshots are canonical; the same rows are `unchanged` and new rows are a new source.
 - Operating models and upkeep: verb cardinality on both ends, pack merging, ordered steps, glossaries with language and code aliases, authored entries against extraction, code at a pinned commit, drift, locations, consolidate, Ossie files.
 - Views: an audience view leaks no internal name, quote or source through any served tool or a full SPARQL dump; the context pack keeps its budget; paths and filtered neighbourhoods.
-- Profiles: every shipped profile loads; `profile install` refuses to overwrite; `categorizer setup` never runs model code without `--trust-remote-code`.
+- Profiles: every shipped profile loads; `profile install` refuses to overwrite; `categorizer setup` never runs model code without `--trust-remote-code`; an ontology's own profile wins over the user's.
+- Rendered files and buckets: a hand-written PDF, minimal Office packages, an email and an mbox, SRT and WebVTT are built in the test and rendered twice to the same text; OCR runs when `tesseract` is installed; a fake bucket covers listing, ingest, re-ingest and drift. A live MinIO test runs when `OWLER_TEST_S3_ENDPOINT` is set.
+- Workspace: names, import, locks, and one MCP server over many ontologies.
 - One live test (`OWLER_E2E_LIVE=1 uv run pytest -m live`) runs `doctor` and a full live demo.
 
-A pre-commit hook runs ruff and the offline tests. CI runs the same on Linux for each push to `main`.
+A pre-commit hook runs ruff and the offline tests. CI runs the same on Linux for each push to `main` and each pull request.
 
 ## 9. How to run it
 
 ```
-uv tool install git+ssh://git@github.com/cbonilla20/owler.git@v0.6.0   # or the wheel file
+uv tool install git+https://github.com/cbonilla20/owler.git@v0.7.0
 owler smoke                              # offline: the bundled golden domain, all checks
-owler demo --offline                     # builds ./.owler/demo: files and the team database
+owler demo --offline                     # builds ~/.owler/demo: files and the team database
 owler profile install claude-agent       # Haiku through claude -p; your documents go to Anthropic
 owler doctor
 
-# new material, in a scratch store
-owler init --domain ~/domains/mine       # schema.yaml with extends: [core]
-owler ingest docs --kind doc --discover --report discover.md
-owler ingest docs --kind doc --glob '*.md' --report report.md
-owler review correct <id> --predicate partOf --note "containment"
-owler check-graph --if-needed
+# new material, in its own ontology (~/.owler/mine)
+owler -w mine init --domain ~/domains/mine        # schema.yaml with extends: [core]
+owler -w mine ingest docs --kind doc --discover --report discover.md
+owler -w mine ingest docs --kind doc --glob '*.md' --report report.md
+owler -w mine review correct <id> --predicate partOf --note "containment"
+owler -w mine check-graph --if-needed
+owler workspace list
+
+# PDFs, Office files, email, recordings, buckets
+owler ingest inbox/                      # no --kind: route: globs, then the file type
+owler ingest s3://notes/docs/ --kind notes --glob '**/*.md'
 
 # tables and databases
 owler connections init                   # then edit ~/.config/owler/connections.yaml
@@ -413,18 +447,18 @@ owler ingest-db team_db
 # code, curation and upkeep
 owler ingest-git ~/src/app --files 'src/**/*.py' --kind code --commit main
 owler map draft --from model.ossie.yaml --out draft.yaml
-owler consolidate                        # list cross-class merges; --apply to accept them
+owler consolidate --apply                # spelling variants, cross-class names, merge proposals
 owler drift                              # what changed in the sources since ingest
 
 # look at it
 owler entity ADR-7
-owler path "Gate" "team/data"
+owler path ADR-10 @erin
 owler search "which storage did we choose"
 owler cq
 owler pack --max-tokens 8000             # pack.md + pack.jsonld for an agent
 owler mcp --visibility customer          # an audience view over MCP
 owler dashboard --out /tmp/owler.html --open
-owler categorizer setup --trust-remote-code    # optional, Apple Silicon
+owler categorizer setup --trust-remote-code    # optional: MLX on Apple Silicon, PyTorch elsewhere
 ```
 
 To use the MCP server in Claude Code, read `docs/mcp-testing.md`.
@@ -432,7 +466,8 @@ To use the MCP server in Claude Code, read `docs/mcp-testing.md`.
 ## 10. Open items
 
 - Precision on real prose: 0.97 with Haiku on the first trial; 0.86 strict and 0.915 lenient on the blind re-run of the second trial (one run, one labeller). Headings taken as entities and class or predicate slips are the main errors. 79 names still sit under two classes, mostly glossary terms.
-- An implicit supersession ("instead of the nightly job from ADR-19") is still missed (cq14, cq15).
+- Three implicit `affects` facts of the golden set are still missed: ADR-13 -> Gate is never extracted, ADR-8 -> MCP server is refused as low support (only the title states it), and ADR-23 -> Mapper registry varies from run to run (decision 113).
+- Rendered files: tables inside PDFs come out as plain text, there are no bounding boxes, a picture or a chart without data is not read, and email attachments are not sources of their own. Buckets are tested against MinIO, not against AWS S3.
 - Postgres and MySQL connections are built but not tested against a server. `map draft --from-db` reads SQLite and DuckDB catalogs only. Free-text columns do not go to S1 yet.
 - A re-ingested source keeps the facts of its older version until a reviewer retracts them. `drift` lists them; it does not retract them.
 - The context pack estimates tokens as characters / 4; it loads no tokenizer.
@@ -475,6 +510,10 @@ Each row is a technique the code uses, the decision that chose it, and the file 
 | **Curated beats extracted** | Authored entries win on one-value predicates; the replaced fact goes to review, not away. | 91 | `engine.py` |
 | **Pinned evidence, live drift** | Evidence is pinned (stored bytes, row snapshot, commit). Drift compares with the source as it is now and reports; it does not rewrite. | 88, 89 | `drift.py`, `sources.py` |
 | **A view cannot leak what it does not hold** | An audience view is a separate copy with only visible rows, not a filter in each tool. | 86 | `audience.py` |
+| **Render once, on record** | A file that is not text becomes a text rendition by a pinned converter. Every later rule runs on that text; the original and the converter are kept. | 111 | `media.py`, `engine.py` |
+| **Copy, then verify offline** | An object read from a bucket is copied into the store, so its evidence re-verifies without the bucket. | 112 | `blobs.py` |
+| **Ontologies outside projects** | Each ontology is a folder in one workspace, named by the folder, with its own domain and optional models profile. | 108, 110 | `workspace.py` |
+| **Rules before the classifier, the classifier only when sure** | Merges are decided by name rules first; the categorizer decides only open pairs, and only at P >= 0.95 or <= 0.30. The rest waits for review. | 106 | `sameness.py`, `consolidate.py` |
 | **Gold with negatives** | The gold set lists facts that must exist and look-alikes that must not. An oracle run proves the gold itself passes the gate. | gold | `examples/software-gold50` |
 
 ## 12. References
@@ -497,7 +536,7 @@ Each item below is tied to a decision. All were checked on 2026-11-08: the page 
 | Burr: A Benchmark for Ontology Learning from Relational Databases (Laskowski et al., ACM PACMMOD 3(6), 2025) | D2, 7 | LLM methods score below rule-based ones on structured data. So rules come first and the model reads only prose. |
 | Ontology-Guided Knowledge Graph Construction from Structured Metadata and Climate Science Publications (Acharya et al., AACL-IJCNLP 2026) | 6, 18 | The closest published analogue: triples with textual evidence, then ontology checks. They use an LLM as verifier. Owler uses SHACL, and a model only for the support check. |
 | CQ4OE benchmark (Ontology Engineering Group, UPM) | D4, CQ metric | Scores competency-question coverage. It scores a generated ontology. Owler checks that the store answers each question. |
-| Bench4KE (Ciancarini et al., ESWC 2026) | CQ metric | Benchmark for automatic question generation. It matters only if Owler generates questions. Today the 25 questions are hand-written. |
+| Bench4KE (Ciancarini et al., ESWC 2026) | CQ metric | Benchmark for automatic question generation. It matters only if Owler generates questions. Today the 30 questions are hand-written. |
 | WiseOWL (Dalal et al., arXiv 2604.12025) | D6 | Scores one ontology to help choose it for reuse. It does not measure reuse. The link to D6 is weak. |
 | Analysis of Ontology Quality Dimensions, Criteria and Metrics (Wilson et al., ICCSA 2021) | none | Survey of structural metrics. Not adopted. |
 

@@ -76,14 +76,14 @@
 <header class="top"><div class="bar">
   <span class="brand"><span class="logo"><!--LOGO--></span>Owler</span>
   <nav id="nav">
-    <a href="#overview">Overview</a><a href="#architecture">Architecture</a><a href="#agent">Agent</a><a href="#tables">Tables</a><a href="#operating">Operating models</a><a href="#lifecycle">Lifecycle</a><a href="#onboarding">New domain</a><a href="#surfaces">Surfaces</a>
+    <a href="#overview">Overview</a><a href="#architecture">Architecture</a><a href="#agent">Agent</a><a href="#tables">Tables</a><a href="#files">Files</a><a href="#operating">Operating models</a><a href="#lifecycle">Lifecycle</a><a href="#onboarding">New domain</a><a href="#surfaces">Surfaces</a>
     <a href="#gold">Golden dataset</a><a href="#tests">Tests</a><a href="#run">Run it</a><a href="#decisions">Decisions</a><a href="#concepts">Concepts</a><a href="#references">References</a><a href="#glossary">Glossary</a>
   </nav>
 </div></header>
 
 <main>
 <div class="hero"><span class="logo"><!--LOGO--></span><h1>Owler</h1></div>
-<p class="lead">An <strong>ontology engine and harness</strong> that pairs a coding agent with a deterministic engine to turn raw project artifacts into an evidence-grounded knowledge graph—without semantic drift. The agent drafts the schema and mappers; the engine ingests, validates, and stores the facts. Developers and AI agents query the graph via CLI or MCP, with every answer anchored to a verifiable, verbatim quote.</p>
+<p class="lead"><strong>Turn a project's documents, tables and code into a knowledge graph where every fact quotes its source.</strong> Owler pairs a coding agent with a deterministic engine. Models read the material and <em>propose</em> facts; the engine <em>decides</em> which ones enter the graph, by rules you can read. People and AI agents query the graph from a CLI or over MCP, and every answer comes with the exact sentence or table row it rests on.</p>
 
 <section id="overview">
   <p class="eyebrow">Overview</p>
@@ -94,14 +94,14 @@
     <div class="card cy"><p class="big">3</p><strong>One surface for people and agents.</strong><p>CLI with <code>--json</code>, and a read-only MCP server. Same answers.</p></div>
   </div>
   <div class="grid">
-    <div class="card"><span class="big">9.6k <small>lines of Python 3.12, 48 modules</small></span></div>
+    <div class="card"><span class="big">12.6k <small>lines of Python 3.12, 55 modules</small></span></div>
     <div class="card"><span class="big">113 <small>logged design decisions (v0.7.0)</small></span></div>
-    <div class="card"><span class="big">23 s <small>offline suite, 123 tests</small></span></div>
+    <div class="card"><span class="big">218 <small>offline tests, under a minute</small></span></div>
     <div class="card"><span class="big">1 <small>DuckDB file + Parquet export</small></span></div>
   </div>
   <div class="grid">
-    <div class="card"><strong>Harness</strong><p>CLI (<code>--json</code>), MCP server, review loop, dashboard, <code>doctor</code>, models and connections profiles, the headless agent harness.</p></div>
-    <div class="card"><strong>Engine</strong><p>S0 mappers, table maps and parsers, S1 extraction, filter chain, alignment, gate, versioned DuckDB store, report.</p></div>
+    <div class="card"><strong>Harness</strong><p>CLI (<code>--json</code>), MCP server, review loop, dashboard, <code>doctor</code>, models and connections profiles, the workspace, the headless agent harness.</p></div>
+    <div class="card"><strong>Engine</strong><p>Converters, S0 mappers, table maps and parsers, S1 extraction, filter chain, alignment, gate, versioned DuckDB store, report.</p></div>
     <div class="card"><strong>Domain</strong><p><code>schema.yaml</code> (Owler's core plus a domain pack, table maps included) and, when a source needs code, <code>mappers.py</code>. The engine has no domain knowledge.</p></div>
     <div class="card"><strong>Test assets</strong><p>The golden dataset, which measures the other three (see below).</p></div>
   </div>
@@ -112,12 +112,15 @@
 <section id="architecture">
   <p class="eyebrow">Architecture</p>
   <h2>Two extraction paths, one gate, one store</h2>
-  <p>Ingest first stores each source by its SHA-256 hash and splits it into chunks. Rule-based mappers (S0) read structured records: issues, pull requests, commits. Table maps (also S0) turn rows from CSV, JSON or a database into facts with no Python. Parsers read the Mermaid flowcharts, folder trees and changelogs inside documents. The extractor (S1), a coding agent or an LLM, reads the prose of documents only, such as ADRs, and sees only the predicates its source lists. Both emit candidates, and every candidate takes the same write path. Refused candidates go to the proposals queue. Accepting one there re-runs every check, so review is not a back door into the store.</p>
+  <p>Ingest first stores each source by its SHA-256 hash and splits it into chunks. A source is a file, an object in an S3 or MinIO bucket, the rows of a database query, or a file of a repository at a pinned commit; a PDF, Office file, email or recording is first rendered to text by a pinned converter. Rule-based mappers (S0) read structured records: issues, pull requests, commits. Table maps (also S0) turn rows from CSV, JSON or a database into facts with no Python. Parsers read the Mermaid flowcharts, folder trees and changelogs inside documents. The extractor (S1), a coding agent or an LLM, reads the prose of documents only, such as ADRs, and sees only the predicates its source lists. Both emit candidates, and every candidate takes the same write path. Refused candidates go to the proposals queue. Accepting one there re-runs every check, so review is not a back door into the store.</p>
   <figure><div class="frame" data-zoom><!--SVG:architecture--></div>
     <figcaption>The main row is the only way into the fact store. The cyan boxes are the gate and the validated store. The dashed grey boxes are model roles: they propose or score and never write. The categorizer scores all S1 facts of a chunk in one batched call before the checks; the support check compares that score with the floor last.</figcaption></figure>
   <table>
     <tr><th>Part</th><th>Job</th><th>File</th></tr>
     <tr><td>Source store</td><td>Raw bytes by SHA-256, split into chunks with locators. <code>owler verify</code> rereads it.</td><td><code>sources.py</code></td></tr>
+    <tr><td>Converters</td><td>A text rendition of a PDF, spreadsheet, Word, PowerPoint, HTML, email, subtitle, image or recording file; chunks carry a page, <code>sheet!row</code>, slide or time range.</td><td><code>media.py</code></td></tr>
+    <tr><td>Routing</td><td><code>owler ingest DIR</code> without <code>--kind</code>: a source kind per file from <code>route:</code> globs, then the file type; the rest listed as skipped.</td><td><code>engine.py</code></td></tr>
+    <tr><td>Buckets</td><td>Read objects from AWS S3, MinIO or any S3-compatible store through DuckDB <code>httpfs</code>; copy their bytes into the source store.</td><td><code>blobs.py</code></td></tr>
     <tr><td>S0 mappers</td><td>Read structured records, emit candidates. No model.</td><td><code>&lt;domain&gt;/mappers.py</code></td></tr>
     <tr><td>Table maps</td><td>A <code>map:</code> turns each row of a <code>csv</code>, <code>json</code> or <code>sql</code> source into facts; the quote is the row's <code>"column": value</code> pair.</td><td><code>tables.py</code></td></tr>
     <tr><td>Connections</td><td>Read a database read-only (SQLite, DuckDB; Postgres and MySQL via DuckDB) and store the rows as a sorted JSONL snapshot.</td><td><code>connections.py</code></td></tr>
@@ -129,15 +132,17 @@
     <tr><td>Pre-checks</td><td>Schema check, then the filter chain (modality, self loop, quote, co-listed names, definition shape). One reason each.</td><td><code>engine.py</code>, <code>pipeline.py</code></td></tr>
     <tr><td>Entity matching</td><td>Find the entity for a name: key, alias, then embedding. Near matches become merge proposals.</td><td><code>align.py</code>, <code>embed.py</code></td></tr>
     <tr><td>Gate (S2)</td><td>Domain, range, enum and SHACL on the 1-hop delta, including cardinality on both ends; an extracted value against an authored one is refused.</td><td><code>s2.py</code>, <code>schema.py</code></td></tr>
-    <tr><td>Categorizer</td><td>Optional. P(yes) that a quote states an S1 fact (support check); triage labels for S0 records. <code>owler categorizer setup</code> starts a local one.</td><td><code>categorizer.py</code>, <code>categorizer_setup.py</code></td></tr>
+    <tr><td>Categorizer</td><td>Optional. P(yes) that a quote states an S1 fact (support check); triage labels for S0 records; open merge pairs. <code>owler categorizer setup</code> starts a local one on macOS, Linux or Windows, or binds a remote server.</td><td><code>categorizer.py</code>, <code>categorizer_setup.py</code></td></tr>
     <tr><td>Thresholds</td><td>One resolver for every threshold, with where its value came from.</td><td><code>thresholds.py</code></td></tr>
     <tr><td>Fact store</td><td>One DuckDB file: entities, assertions, evidence, proposals, runs, LLM cache. Versioned format with migrations; Parquet export with a manifest.</td><td><code>db.py</code>, <code>store.py</code></td></tr>
     <tr><td>Schema</td><td>A domain's <code>schema.yaml</code> extends Owler's core (<code>Component</code>, <code>Concept</code>, <code>partOf</code>, <code>dependsOn</code>, <code>informs</code>) and optional packs; its own definitions win, a redefined pack verb keeps the pack's reading too.</td><td><code>schema.py</code>, <code>schemas/*.yaml</code></td></tr>
     <tr><td>Review</td><td>List, accept, correct or reject proposals; rename entities. Accepting or correcting re-runs the commit path.</td><td><code>review.py</code>, <code>review_cli.py</code></td></tr>
+    <tr><td>Consolidate</td><td>The clean-up step: spelling variants, one name split across classes, merge proposals decided by name rules and then by the categorizer only when sure; an agent for people, opt-in per class.</td><td><code>consolidate.py</code>, <code>sameness.py</code>, <code>identity.py</code></td></tr>
     <tr><td>Report</td><td>After ingest: accepted facts with quotes, refusals by reason, hints, and possible schema additions from discovery.</td><td><code>report.py</code></td></tr>
     <tr><td>Query tools</td><td>CLI with <code>--json</code>, MCP server (read-only by default), SPARQL over an on-demand RDF projection with PROV-O and Dublin Core terms, competency questions, full-graph SHACL check, contradictions, paths, locate, drift, context packs and audience views.</td><td><code>cli.py</code>, <code>mcp_server.py</code>, <code>query.py</code></td></tr>
     <tr><td>Dashboard</td><td>One self-contained read-only HTML page: graph, every quote re-verified, schema, refusals, checks. Refreshed after each write.</td><td><code>dashboard.py</code></td></tr>
-    <tr><td>Roles</td><td><code>models.yaml</code> binds extractor, discoverer, embedder and categorizer to engines. Readers never load domain code or models.</td><td><code>roles.py</code>, <code>config.py</code>, <code>store.py</code></td></tr>
+    <tr><td>Roles</td><td><code>models.yaml</code> binds extractor, discoverer, embedder, categorizer and transcriber to engines; an ontology may carry its own. Readers never load domain code or models.</td><td><code>roles.py</code>, <code>config.py</code>, <code>store.py</code></td></tr>
+    <tr><td>Workspace</td><td>Each ontology is a folder under <code>~/.owler/</code>; list, import, lock; one MCP server for all of them.</td><td><code>workspace.py</code>, <code>paths.py</code></td></tr>
   </table>
   <details><summary>Names in the diagrams and in the text</summary>
     <table>
@@ -156,15 +161,17 @@
   </details>
   <h3>Pluggable roles</h3>
   <p>Each model-backed part is a <strong>role</strong>. <code>models.yaml</code> binds a role to an engine, so a new engine needs no code change when it meets the contract. The engine knows roles, not model names.</p>
+  <div class="note"><strong>The models are your decision.</strong> Owler fixes what each role must return and checks every answer the same way, whatever produced it. Cost, privacy, hardware and where your documents may go differ per project, so the choice stays with you. The models below are the ones we measured: one choice, not a requirement. The golden metrics hold only for them.</div>
   <table>
-    <tr><th>Role</th><th>Contract</th><th>Default in the shipped profiles</th></tr>
+    <tr><th>Role</th><th>Contract</th><th>What we tested</th></tr>
     <tr><td><code>s1_extractor</code></td><td>A chat endpoint that follows a JSON schema, or an <code>agent</code> engine whose answers pass the same schema</td><td>Claude Haiku through <code>claude -p</code>; local Nemotron, Qwen and Spark stay as options</td></tr>
     <tr><td><code>s1_discoverer</code></td><td>Same contract; used only by <code>ingest --discover</code>, whose output only reaches review</td><td>Claude Haiku (falls back to <code>s1_extractor</code>)</td></tr>
     <tr><td><code>embedder</code></td><td>OpenAI-compatible embeddings endpoint, or <code>hash</code></td><td>embeddinggemma-2 on the tested machine; <code>hash</code> in <code>claude-agent</code></td></tr>
-    <tr><td><code>categorizer</code></td><td>Yes/no and choice answers with a probability per option</td><td>Optional: Decision-2.0-Sol-2B 4-bit MLX behind an HTTP runner, or none</td></tr>
+    <tr><td><code>categorizer</code></td><td>Yes/no and choice answers with a probability per option</td><td>Optional: Decision-2.0-Sol-2B (4-bit MLX on Apple Silicon, PyTorch elsewhere) behind an HTTP server, or none</td></tr>
+    <tr><td><code>transcriber</code></td><td>Speech to text with timestamps, temperature 0</td><td>Whisper; only <code>format: audio</code> needs it</td></tr>
     <tr><td>Store</td><td>One file, ACID writes, vector columns</td><td>DuckDB with Parquet export</td></tr>
   </table>
-  <p>Three profiles ship with Owler: <code>claude-agent</code> (no server), <code>openai-compatible</code> (a template) and <code>m4-omlx</code> (the tested machine). <code>owler profile install NAME</code> copies one to <code>~/.config/owler/models.yaml</code>. A model key is sent only to loopback hosts unless a flag allows more.</p>
+  <p>Three profiles ship with Owler: <code>claude-agent</code> (no server), <code>openai-compatible</code> (a template) and <code>m4-omlx</code> (the tested machine). <code>owler profile install NAME</code> copies one to <code>~/.config/owler/models.yaml</code>, or with <code>-w NAME ... --store</code> into one ontology. A model key is sent only to loopback hosts unless a flag allows more.</p>
 </section>
 
 <section id="agent">
@@ -211,18 +218,37 @@
   </ul>
 </section>
 
+<section id="files">
+  <p class="eyebrow">Files &amp; buckets</p>
+  <h2>PDFs, spreadsheets, decks, email and recordings: rendered once, on record</h2>
+  <p>Most project knowledge is not in markdown. A file that is not text is converted to text once, by a pinned converter, and that rendition goes through the unchanged pipeline. Quotes, <code>verify</code>, the gate and <code>drift</code> work on it as on markdown (decision 111).</p>
+  <figure><div class="frame" data-zoom><!--SVG:renditions--></div>
+    <figcaption>Routing gives each file a source kind; what no kind claims is listed as skipped, never guessed. The original bytes and the converter's name, version and options are kept, so evidence names where the quote is and drift re-renders only a changed file.</figcaption></figure>
+  <div class="grid">
+    <div class="card cy"><strong>Parsers first</strong><p>Word, PowerPoint, HTML, email and subtitles with the standard library; PDF text and Excel with <code>owler[docs]</code>. Charts in Office files become tables of their data.</p></div>
+    <div class="card"><strong>A model only without text</strong><p>Tesseract for scanned pages and images; ffmpeg and Whisper at temperature 0 for recordings. No vision model looks at a picture.</p></div>
+    <div class="card"><strong>Evidence with a location</strong><p><code>page 3</code>, <code>Owners!row 12, column team</code>, <code>slide 4</code>, <code>00:01:02.000-00:01:09.500</code>.</p></div>
+    <div class="card"><strong>Email without a model</strong><p>The <code>email</code> pack reads sender, recipients, reply chain, date and subject from the headers; the body goes to S1.</p></div>
+  </div>
+  <p>The material does not have to be on the machine that builds the ontology. An <code>s3</code> connection points at AWS S3, MinIO or any S3-compatible store, and <code>owler ingest s3://bucket/prefix/</code> reads from it (decision 112). Keys come from environment variables or the AWS credential chain. Each object is copied into the store, so its evidence re-verifies offline, and <code>drift</code> compares it with the bucket. Owler only reads; the store stays local.</p>
+<pre><code>owler ingest inbox/                                   # no --kind: route: globs, then the file type
+owler ingest s3://notes/docs/ --kind notes --glob '**/*.md' --discover
+owler doctor                                          # converters: which formats this machine can read</code></pre>
+  <div class="note"><strong>Limits.</strong> Tables inside PDFs come out as plain text; there are no bounding boxes; email attachments are not sources of their own. Buckets are tested against MinIO, not AWS S3 itself.</div>
+</section>
+
 <section id="operating">
   <p class="eyebrow">Operating models &amp; upkeep</p>
   <h2>Processes, roles and rules; curated, pinned and checked against today</h2>
-  <p>A comparison with a hand-authored ontology (2026-11-16) showed what prose never names as kinds: processes, roles, rules and the order of steps. The roadmap's second pass (decisions 83 to 103) closes that gap and keeps the store true over time.</p>
+  <p>A comparison with a hand-authored ontology (2026-11-16) showed what prose never names as kinds: processes, roles, rules and the order of steps. The roadmap's second pass (decisions 83 to 103, then 106 and 109) closes that gap and keeps the store true over time.</p>
   <ul>
-    <li><strong>Packs.</strong> <code>extends: [core, operations]</code> adds <code>Process</code>, <code>Step</code>, <code>Role</code>, <code>Rule</code>, <code>Capability</code>, <code>System</code> and their verbs. Other packs: <code>glossary</code>, <code>locations</code>, <code>semantic_layer</code>. <code>Thing</code> as a domain or range means any class; a redefined pack verb keeps both readings (84, 100, 101).</li>
+    <li><strong>Packs.</strong> <code>extends: [core, operations]</code> adds <code>Process</code>, <code>Step</code>, <code>Role</code>, <code>Rule</code>, <code>Capability</code>, <code>System</code> and their verbs. Other packs: <code>glossary</code>, <code>locations</code>, <code>semantic_layer</code>, <code>changelog</code>, <code>email</code>. <code>Thing</code> as a domain or range means any class; a redefined pack verb keeps both readings (84, 100, 101).</li>
     <li><strong>Verb metadata.</strong> <code>inverse</code>, <code>cardinality</code> on both ends and <code>reason</code>. The gate compiles cardinality to SHACL, so a second claimant is refused (83).</li>
     <li><strong>Parsers.</strong> <code>steps: true</code> reads numbered procedures into ordered steps; <code>glossary: true</code> reads terms and aliases with language and code flags; <code>ossie: true</code> reads an Apache Ossie model (84, 90, 95).</li>
     <li><strong>Extraction context.</strong> <code>s1:</code> may hold several passes, one prompt each; <code>sections: true</code> shows the headings above a chunk (97, 102).</li>
     <li><strong>Curated beats extracted.</strong> <code>authored: true</code> sources win on one-value predicates; the replaced fact goes to review (91).</li>
     <li><strong>Code as evidence.</strong> <code>owler ingest-git</code> pins a commit; facts cite <code>path:lines @ commit</code> (89).</li>
-    <li><strong>Upkeep.</strong> <code>owler consolidate</code> merges S1-only entities one name split across classes (103). <code>owler drift</code> reads each source again from its origin and lists facts whose quote is gone (88). <code>owler locate</code> checks that a table or repository path still exists (92).</li>
+    <li><strong>Upkeep.</strong> <code>owler consolidate</code> is the clean-up step: spelling variants and names split across classes merge; merge proposals are decided by name rules, then by the categorizer only at P &ge; 0.95 or &le; 0.30, and an agent groups people for classes marked <code>merge: {agent: true}</code> (103, 106, 109). <code>owler drift</code> reads each source again from its origin and lists facts whose quote is gone (88). <code>owler locate</code> checks that a table or repository path still exists (92).</li>
     <li><strong>Views.</strong> <code>owler mcp --visibility customer</code> serves a separate copy with only visible rows (86). <code>owler pack --max-tokens N</code> writes the most central facts under a budget (87). <code>owler path A B</code> walks the graph with a quote per step (85).</li>
   </ul>
   <div class="note"><strong>Measured on the second real project</strong> (blind re-run, one run, one labeller): processes 5 of 7 (3 before), kinds 1.00, verbs 0.95 (0.85), fact precision 0.86 strict on 100 labelled facts. On the golden set, an agent answered 9 of 10 questions with the Owler tools and 5 of 10 without; 0.99 of its citations were verbatim, against 0.87 (decision 99).</div>
@@ -282,12 +308,12 @@
   <h2>How people and agents use it</h2>
   <ul>
     <li><strong>CLI.</strong> Every command has <code>--json</code>. Exit codes: 0 ok, 1 error, 2 check failed, 3 missing dependency.</li>
-    <li><strong>MCP.</strong> Generic tools over stdio (search, entity, evidence with optional source context, lineage, SPARQL, competency questions, proposals, schema, stats, report, contradictions, check-graph) plus <code>find_&lt;class&gt;</code> and <code>get_&lt;class&gt;</code> made from <code>schema.yaml</code>. Read-only by default; never loads domain code.</li>
+    <li><strong>MCP.</strong> Generic tools over stdio (search, entity, evidence with optional source context, lineage, path, SPARQL, locate, drift, competency questions, proposals, schema, stats, report, contradictions, check-graph) plus <code>find_&lt;class&gt;</code> and <code>get_&lt;class&gt;</code> made from <code>schema.yaml</code>. Read-only by default; never loads domain code. <code>owler mcp</code> with no store serves the whole workspace: each tool takes an <code>ontology</code> argument, and each call opens its store read-only, so the server does not block an ingest.</li>
     <li><strong>Report and checks.</strong> <code>owler report</code> (also <code>ingest --report</code> and MCP <code>owler_report</code>); <code>owler check-graph [--if-needed]</code> runs SHACL on the whole store; <code>owler verify</code> rereads every quote; <code>owler contradictions</code> lists denied facts, facts only a replaced document states, and one-value conflicts.</li>
     <li><strong>Dashboard.</strong> <code>owler dashboard --out page.html</code>: graph, quotes, schema, refusals and checks on one read-only page; <code>--dashboard PATH</code> keeps it current after writes.</li>
-    <li><strong>Setup.</strong> <code>owler profile list|install</code>, <code>owler connections init|list --check</code>, <code>owler categorizer status|setup|stop</code>, <code>owler doctor</code> (shows each threshold and its source).</li>
+    <li><strong>Setup.</strong> <code>owler profile list|install</code>, <code>owler connections init|list --check</code>, <code>owler categorizer status|setup|stop</code>, <code>owler workspace list|import</code>, <code>owler doctor</code> (shows each threshold and its source).</li>
     <li><strong>Versions.</strong> SemVer on the public contracts (CLI, MCP, domain files, profiles, store, snapshots, cache keys). The store format is versioned; <code>owler migrate</code> upgrades older stores.</li>
-    <li><strong>From any folder.</strong> The store and domain come from the project you are in; the model key and <code>models.yaml</code> from <code>~/.config/owler/</code>. Only <code>OWLER_*</code> keys are read from any <code>.env</code>.</li>
+    <li><strong>From any folder.</strong> Each ontology is a folder under <code>~/.owler/</code>, outside every project; <code>-w NAME</code> opens it anywhere and <code>owler workspace list</code> shows them all. The model key and <code>models.yaml</code> come from <code>~/.config/owler/</code> or from the ontology itself. Only <code>OWLER_*</code> keys are read from any <code>.env</code>.</li>
     <li><strong>Review.</strong> <code>owler review list|show|accept|correct|relabel|reject|reject-all</code>, and three MCP tools with <code>--allow-review</code>. <code>correct</code> fixes a refused candidate's class, predicate, name or quote; the corrected fact passes every check again and is stored with origin <code>review</code>.</li>
   </ul>
   <figure><div class="frame" data-zoom><!--SVG:review--></div>
@@ -373,7 +399,7 @@
   <p>Floors sit a little below the measured values. They guard against regressions; they are not quality claims.</p>
 
   <h3>What the current recording measured</h3>
-  <p>Recorded on 2026-11-17: Claude Haiku through the headless harness, the 4-bit Decision-2.0 categorizer, hashing embeddings. The offline replay repeats it exactly.</p>
+  <p>Recorded on 2026-12-20 (decisions 96, 97 and 113), with one choice of models: Claude Haiku through the headless harness, the 4-bit Decision-2.0 categorizer, hashing embeddings. The offline replay repeats it exactly.</p>
   <div class="grid">
     <div class="card cy"><span class="big">1.00 <small>S1 precision</small></span></div>
     <div class="card cy"><span class="big">0.958 <small>S1 recall (over 71)</small></span></div>
@@ -382,7 +408,7 @@
     <div class="card"><span class="big">28 / 30 <small>competency questions</small></span></div>
     <div class="card"><span class="big">1.0 <small>provenance, table rows included</small></span></div>
   </div>
-  <p>Categorizer AUC 0.969 (64 vs 2): it refused the one wrong proposal. <code>rejectsAlternative</code> runs in a pass of its own (7 of 8). Extractor history on the same gold: Nemotron-3.5-Bolt-E4B 0.949 / 0.889; Haiku via subagents 1.00 / 0.825; Haiku via the harness 1.00 / 0.937 in one live run. Close on the golden set, far apart on real prose. One run each.</p>
+  <p>Categorizer AUC 0.944 (71 vs 1): it refused the one wrong candidate. <code>rejectsAlternative</code> runs in a pass of its own (8 of 8). Section context and clearer predicate descriptions lifted recall from 0.901 to 0.958 (decision 113); still missed: three implicit <code>affects</code> facts. Extractor history on the same gold: Nemotron-3.5-Bolt-E4B 0.949 / 0.889; Haiku via subagents 1.00 / 0.825; Haiku via the harness 1.00 / 0.937 in one live run. Close on the golden set, far apart on real prose. One run each.</p>
   <h3>The replay cache</h3>
   <p><code>s1_cache.jsonl</code> stores every extractor and categorizer answer, keyed by a hash of model, prompt, schema and input. <code>demo --offline</code>, <code>smoke</code> and the tests read it, so they repeat the live run exactly. A new model or prompt needs a new recording: <code>owler smoke --record</code> asks the agent harness for what is missing. The prompt lists only the classes in scope, so a class filled from tables does not move the keys.</p>
   <h3>Known limits of the gold</h3>
@@ -396,8 +422,8 @@
 
 <section id="tests">
   <p class="eyebrow">Tests</p>
-  <h2>123 tests, about 23 seconds offline</h2>
-  <p>The golden store is built once per run; a test that writes takes a copy. Parsers and filters are tested as functions; end-to-end assertions go on the golden store. A pre-commit hook and a minimal Linux CI run the same suite.</p>
+  <h2>218 tests, offline, under a minute</h2>
+  <p>The golden store is built once per run; a test that writes takes a copy. Parsers and filters are tested as functions; end-to-end assertions go on the golden store. A pre-commit hook and a Linux CI (each push to <code>main</code> and each pull request) run the same suite.</p>
   <ul>
     <li>The pipeline meets the floors in <code>gold.yaml</code>. Ten bad candidates are all refused.</li>
     <li>CLI JSON and exit codes hold. A Parquet snapshot restores a store that verifies. A tampered source is detected. Older stores and snapshots migrate.</li>
@@ -405,7 +431,9 @@
     <li>Review: accept, correct, relabel, refuse a hard rule, merge, bulk reject. The dashboard is read-only and every fact links to a verified quote.</li>
     <li>Agent mode and the harness (with a fake CLI); discovery notes; ingest idempotence and resume.</li>
     <li>Tables: rows become facts with verbatim quotes; empty columns are skipped; wrong maps are refused; SQLite is read-only; snapshots are canonical; new rows make a new source.</li>
-    <li>Profiles load; <code>profile install</code> refuses to overwrite; <code>categorizer setup</code> never runs model code without <code>--trust-remote-code</code>.</li>
+    <li>Profiles load; <code>profile install</code> refuses to overwrite; <code>categorizer setup</code> never runs model code without <code>--trust-remote-code</code>; an ontology's own profile wins over the user's.</li>
+    <li>Rendered files built inside the tests (a hand-written PDF, minimal Office packages, email and mbox, SRT and WebVTT) render twice to the same text; a fake bucket covers listing, ingest and drift; a live MinIO test runs when <code>OWLER_TEST_S3_ENDPOINT</code> is set.</li>
+    <li>Workspace: names, import, locks, one MCP server over many ontologies.</li>
     <li>One opt-in live test: <code>OWLER_E2E_LIVE=1 uv run pytest -m live</code>.</li>
   </ul>
 </section>
@@ -419,12 +447,17 @@ owler demo --offline                     # ~/.owler/demo from files and the team
 owler profile install claude-agent       # Haiku via claude -p; documents go to Anthropic
 owler doctor
 
-# new material, in a scratch store
-owler init --domain ~/domains/mine       # schema.yaml with extends: [core]
-owler ingest docs --kind doc --discover --report discover.md
-owler ingest docs --kind doc --glob '*.md' --report report.md
-owler review correct &lt;id&gt; --predicate partOf --note "containment"
-owler check-graph --if-needed
+# new material, in its own ontology (~/.owler/mine)
+owler -w mine init --domain ~/domains/mine        # schema.yaml with extends: [core]
+owler -w mine ingest docs --kind doc --discover --report discover.md
+owler -w mine ingest docs --kind doc --glob '*.md' --report report.md
+owler -w mine review correct &lt;id&gt; --predicate partOf --note "containment"
+owler -w mine consolidate --apply
+owler workspace list
+
+# PDFs, Office files, email, recordings, buckets
+owler ingest inbox/
+owler ingest s3://notes/docs/ --kind notes --glob '**/*.md'
 
 # tables and databases
 owler connections init && owler connections list --check
@@ -432,10 +465,11 @@ owler ingest-db team_db
 
 # look at it
 owler entity ADR-7 ; owler entity team/data
+owler path ADR-10 @erin                  # a chain of facts, a quote per step
 owler search "which storage did we choose"
 owler dashboard --out /tmp/owler.html --open
-owler categorizer setup --trust-remote-code    # optional, Apple Silicon</code></pre>
-  <p>To use the MCP server in Claude Code, read <code>docs/mcp-testing.md</code>. Stop the server before you rebuild the store: DuckDB allows one writer.</p>
+owler categorizer setup --trust-remote-code    # optional: MLX on Apple Silicon, PyTorch elsewhere</code></pre>
+  <p>To use the MCP server in Claude Code, read <a href="https://github.com/cbonilla20/owler/blob/main/docs/mcp-testing.md"><code>docs/mcp-testing.md</code></a>. Stop the server before you rebuild the store: DuckDB allows one writer.</p>
 </section>
 
 <section id="decisions">
@@ -449,22 +483,27 @@ owler categorizer setup --trust-remote-code    # optional, Apple Silicon</code><
     <tr><td>Store</td><td>DuckDB + Parquet</td><td>SQLite + sqlite-vec, Postgres + pgvector</td></tr>
     <tr><td>Non-facts</td><td>A <code>modality</code> label per fact</td><td>Support check only</td></tr>
     <tr><td>Extractor</td><td>A coding agent (Haiku via <code>claude -p</code>) behind the same JSON schema; local models stay as engines</td><td>Local model only; subagents launched by hand</td></tr>
-    <tr><td>Categorizer</td><td>Optional; set up on demand</td><td>Always required</td></tr>
+    <tr><td>Categorizer</td><td>Optional; any System One-compatible classifier, chosen by the user; set up on demand</td><td>Always required; one fixed model</td></tr>
+    <tr><td>Which models</td><td>The user's choice per role; Owler fixes the contract and the checks</td><td>A bundled model Owler depends on</td></tr>
     <tr><td>Tables and databases</td><td>Declarative <code>map:</code>, read-only connections, a row snapshot as evidence</td><td>A Python mapper per table; live reads</td></tr>
     <tr><td>Versions</td><td>SemVer on contracts, versioned store, migrations</td><td>Ad-hoc schema changes</td></tr>
     <tr><td>Tests</td><td>End-to-end only</td><td>Many unit tests</td></tr>
     <tr><td>Categories</td><td>Owler core + small domain packs; each source lists its predicates</td><td>One large schema per domain, all predicates in every prompt</td></tr>
     <tr><td>Diagrams in docs</td><td>Parsed (S0)</td><td>Read by the extractor</td></tr>
     <tr><td>Finding new categories</td><td>Discovery run with a larger model; output only reaches review</td><td>Let the extractor or the schema grow on its own</td></tr>
+    <tr><td>Files that are not text</td><td>A pinned converter renders them once; parsers first, a model only where there is no text</td><td>A vision model on every page</td></tr>
+    <tr><td>Remote material</td><td>Read S3 or MinIO through an <code>s3</code> connection; copy each object into the store</td><td>A store on S3; reads at query time</td></tr>
+    <tr><td>Where ontologies live</td><td>One workspace, <code>~/.owler/&lt;name&gt;/</code></td><td>A <code>.owler/</code> folder in each project</td></tr>
+    <tr><td>Merges</td><td>Name rules, then the categorizer only when sure, then an agent for people; each merge a proposal</td><td>Embedding similarity alone</td></tr>
   </table>
-  <details><summary>O1. "A regex and a few rules would do. Why a model?"</summary><p>For tables they do: S0, now with table maps, reaches recall 1.0 on 367 facts. Prose differs. <code>supersedes</code> appears in three styles and <code>dependsOn</code> in many words, also in Spanish. The extractor recovers 0.90 of 71 prose facts with no false one. <em>Valid if</em> a rule set reaches the same recall on held-out ADRs.</p></details>
+  <details><summary>O1. "A regex and a few rules would do. Why a model?"</summary><p>For tables they do: S0, now with table maps, reaches recall 1.0 on 367 facts. Prose differs. <code>supersedes</code> appears in three styles and <code>dependsOn</code> in many words, also in Spanish. The extractor recovers 0.958 of 71 prose facts with no false one. <em>Valid if</em> a rule set reaches the same recall on held-out ADRs.</p></details>
   <details><summary>O2. "The gold is made by the people who build the engine."</summary><p>True: one annotator, no agreement score. The negatives and the oracle run test that the gold passes the gate and that leaks show up. They do not replace a second annotator. <em>Valid if</em> a second person labels a sample and agreement is low.</p></details>
-  <details><summary>O3. "0.96 precision on 54 issues and 20 ADRs says nothing."</summary><p>Correct for performance on other repositories. The real claim is narrower: the gate keeps wrong facts out and each fact can be audited.</p></details>
+  <details><summary>O3. "A precision of 1.00 on 20 ADRs and 54 issues says nothing."</summary><p>Correct for performance on other repositories. The real claim is narrower: the gate keeps wrong facts out and each fact can be audited.</p></details>
   <details><summary>O4. "The classifier is not calibrated, so the 0.5 floor is arbitrary."</summary><p>Yes. It is a ranking cut chosen from measured scores: true facts near 0.9, hallucinations 0.04 to 0.09 with the title in context. A few true facts score 0.52 to 0.6, so the cut loses some recall.</p></details>
   <details><summary>O5. "One writer cannot scale."</summary><p>Not today. The design keeps the option (time-sortable ids, namespaces, idempotent ingest, Parquet, OpenAI-compatible endpoints), but nothing for multiple writers exists.</p></details>
   <details><summary>O6. "Why not let the model extend the schema?"</summary><p>The schema is the contract that SHACL, the questions and the tools depend on. Auto-evolution lets one bad chunk change what every other fact means.</p></details>
   <h3>Open items</h3>
-  <ul><li>Real prose: precision 0.97 on the first trial, 0.86 strict on the blind re-run of the second; headings taken as entities and class slips are the main errors.</li><li>Implicit supersession ("instead of the nightly job from ADR-19") is still missed.</li><li>Postgres and MySQL connections are built but untested against a server; <code>map draft --from-db</code> reads SQLite and DuckDB catalogs only; free-text columns do not reach S1 yet.</li><li>A re-ingested source keeps its older facts until reviewed.</li><li>Search is brute force; DuckDB <code>vss</code> and <code>fts</code> are next for large stores.</li><li>Mapper code runs without a sandbox.</li></ul>
+  <ul><li>Real prose: precision 0.97 on the first trial, 0.86 strict on the blind re-run of the second; headings taken as entities and class slips are the main errors.</li><li>Three implicit <code>affects</code> facts of the golden set are still missed (ADR-13 → Gate, ADR-8 → MCP server, ADR-23 → Mapper registry).</li><li>Rendered files: no tables inside PDFs, no bounding boxes, no pictures, no email attachments as sources. AWS S3 itself is untested.</li><li>Postgres and MySQL connections are built but untested against a server; <code>map draft --from-db</code> reads SQLite and DuckDB catalogs only; free-text columns do not reach S1 yet.</li><li>A re-ingested source keeps its older facts until reviewed.</li><li>Search is brute force; DuckDB <code>vss</code> and <code>fts</code> are next for large stores.</li><li>Mapper code runs without a sandbox.</li></ul>
 </section>
 
 <section id="concepts">
@@ -494,6 +533,10 @@ owler categorizer setup --trust-remote-code    # optional, Apple Silicon</code><
     <tr><td><strong>Readers never run domain code</strong></td><td><code>Store</code> opens the database for reading; only the write <code>Engine</code> loads <code>mappers.py</code> and models.</td><td>65</td><td><code>store.py</code></td></tr>
     <tr><td><strong>Versioned contracts</strong></td><td>SemVer on CLI, MCP, domain files, profiles, store format and snapshots; ordered migrations; a changelog Owler can ingest.</td><td>67, 68</td><td><code>db.py</code>, <code>docs/versioning.md</code></td></tr>
     <tr><td><strong>Optional checks, explicit</strong></td><td>Without a categorizer, support and triage are skipped and reported as not measurable, never as passed.</td><td>78, 82</td><td><code>evaluate.py</code>, <code>doctor.py</code></td></tr>
+    <tr><td><strong>Render once, on record</strong></td><td>A file that is not text becomes a text rendition by a pinned converter; every later rule runs on that text; the original and the converter are kept.</td><td>111</td><td><code>media.py</code></td></tr>
+    <tr><td><strong>Copy, then verify offline</strong></td><td>An object read from a bucket is copied into the store, so its evidence re-verifies without the bucket.</td><td>112</td><td><code>blobs.py</code></td></tr>
+    <tr><td><strong>Ontologies outside projects</strong></td><td>Each ontology is a folder in one workspace, with its own domain and optional models profile.</td><td>108, 110</td><td><code>workspace.py</code></td></tr>
+    <tr><td><strong>Rules before the classifier</strong></td><td>Merges are decided by name rules first; the categorizer only decides open pairs, and only when sure.</td><td>106</td><td><code>sameness.py</code></td></tr>
     <tr><td><strong>Gold with negatives</strong></td><td>The gold set lists facts that must exist and look-alikes that must not. An oracle run proves the gold itself passes the gate.</td><td>gold</td><td><code>examples/software-gold50</code></td></tr>
   </table>
 </section>
@@ -533,7 +576,9 @@ owler categorizer setup --trust-remote-code    # optional, Apple Silicon</code><
   <p class="eyebrow">Glossary</p>
   <h2>Terms</h2>
   <table>
-    <tr><td><strong>Source</strong></td><td>A raw input (a file or the rows of a database read), stored by its SHA-256 hash.</td></tr>
+    <tr><td><strong>Source</strong></td><td>A raw input (a file, a bucket object, or the rows of a database read), stored by its SHA-256 hash.</td></tr>
+    <tr><td><strong>Rendition</strong></td><td>The text a pinned converter makes from a file that is not text; the store quotes it and keeps the original.</td></tr>
+    <tr><td><strong>Workspace</strong></td><td><code>~/.owler/</code>: one folder per ontology, outside every project.</td></tr>
     <tr><td><strong>Chunk</strong></td><td>A part of a source: one record, one commit, one markdown section.</td></tr>
     <tr><td><strong>Candidate</strong></td><td>A proposed fact (subject, predicate, object, quote). Not yet true.</td></tr>
     <tr><td><strong>Assertion</strong></td><td>A candidate that passed every check, with time columns and evidence.</td></tr>
@@ -542,7 +587,7 @@ owler categorizer setup --trust-remote-code    # optional, Apple Silicon</code><
     <tr><td><strong>Categorizer</strong></td><td>Decision-2.0-Sol-2B 4-bit: an optional classifier that gives probabilities. It scores; it never writes.</td></tr>
     <tr><td><strong>Agent engine / harness</strong></td><td>An extractor with no server: a coding agent answers the prompts. The harness calls it headlessly, per batch.</td></tr>
     <tr><td><strong>Table map</strong></td><td>The <code>map:</code> of a tabular source: rows to facts with no Python.</td></tr>
-    <tr><td><strong>Connections profile</strong></td><td><code>connections.yaml</code>: where the databases are; credentials from environment variables.</td></tr>
+    <tr><td><strong>Connections profile</strong></td><td><code>connections.yaml</code>: where the databases and buckets are; credentials from environment variables.</td></tr>
     <tr><td><strong>Snapshot</strong></td><td>The rows one database read returned, stored as canonical JSONL; evidence points at it.</td></tr>
     <tr><td><strong>Gate (S2)</strong></td><td>Structural check plus SHACL on the new candidate and its 1-hop neighbours.</td></tr>
     <tr><td><strong>Proposal</strong></td><td>A refused or uncertain item kept for review: quarantined fact, merge or schema suggestion.</td></tr>
@@ -560,7 +605,7 @@ owler categorizer setup --trust-remote-code    # optional, Apple Silicon</code><
   </table>
 </section>
 </main>
-<footer>Owler technical explainer. Built from docs/explainer/. Rebuild: python3 docs/explainer/diagrams/make_diagrams.py &amp;&amp; python3 docs/explainer/build_page.py</footer>
+<footer>Owler 0.7.0 technical explainer · MIT licence · <a href="https://github.com/cbonilla20/owler">github.com/cbonilla20/owler</a>. Built from docs/explainer/. Rebuild: python3 docs/explainer/diagrams/make_diagrams.py &amp;&amp; python3 docs/explainer/build_page.py</footer>
 
 <dialog id="zoom"><div class="in" id="zoomin"></div></dialog>
 <script>
