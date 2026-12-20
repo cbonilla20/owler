@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Owler: ontology engine and harness, technical explainer</title>
+<meta name="description" content="How Owler turns a project's documents, tables and code into a knowledge graph where every fact quotes its source.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Owler">
+<meta property="og:title" content="Owler: technical explainer">
+<meta property="og:description" content="How Owler turns a project's documents, tables and code into a knowledge graph where every fact quotes its source.">
+<meta property="og:url" content="https://cbonilla20.github.io/owler/explainer/owler.html">
+<meta property="og:image" content="https://raw.githubusercontent.com/cbonilla20/owler/main/assets/brand/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Owler: an owl head drawn as a knowledge graph, next to the name and tagline">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" href="data:image/png;base64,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">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fira+Code:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
