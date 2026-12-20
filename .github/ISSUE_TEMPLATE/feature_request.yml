@@ -1,0 +1,23 @@
+name: Feature request
+description: A source, check, query or workflow Owler should support
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, on what kind of material, and where Owler falls short today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: |
+        Optional. Owler's rules still hold for any idea: every fact quotes its source, models propose and the engine
+        decides, nothing refused is lost. Say how yours fits them.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you tried instead
+      description: Optional. Workarounds, other tools, a `mappers.py` or a `map:` block.

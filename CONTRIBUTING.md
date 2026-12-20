@@ -2,6 +2,7 @@
 
 Thanks for your interest. Owler is maintained by one person, so small, focused pull requests with a clear reason are
 the easiest to review. For anything larger than a fix, open an issue first and describe the problem.
+Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Set up
 
@@ -20,7 +21,8 @@ uv run pytest -q                           # offline end-to-end tests on example
 uv run owler --json smoke                  # exit 2 if a metric falls below its floor in gold.yaml
 ```
 
-CI runs the same lint and tests on Linux for each pull request.
+CI runs the same lint and tests on Linux for each pull request. The pull request template lists the rest of the
+checks below.
 
 ## Conventions
 
@@ -37,5 +39,6 @@ CI runs the same lint and tests on Linux for each pull request.
 
 ## Reporting a bug
 
-Include `owler --version`, `owler --json doctor` (remove anything private), the command you ran and its output.
-Security problems: see `SECURITY.md`.
+Use the **Bug report** form under Issues → New issue. It asks for `owler --version`, `owler --json doctor` (remove
+anything private), the command you ran and its output. Ideas go in the **Feature request** form. Security problems:
+see `SECURITY.md`, never a public issue.
