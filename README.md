@@ -193,6 +193,8 @@ A file that is not text is converted to text first, by a pinned converter, and t
 quotes; the original is kept too, and the converter's name and version are recorded (decision 111). Parsers come first;
 a model only reads what has no text inside it.
 
+![Rendered sources: a file or bucket object is routed to a source kind, a pinned converter renders it as text whose chunks carry a page, sheet and row, slide or time range, and the unchanged pipeline reads it; the original bytes and the converter are kept on record](docs/explainer/diagrams/renditions.svg)
+
 | `format:` | Files | Converter | Evidence location |
 |---|---|---|---|
 | `pdf` | `.pdf` | text layer (pypdfium2, `owler[docs]`); `ocr: true` reads pages without one with Tesseract | `page 3` |
@@ -222,6 +224,7 @@ owler doctor                          # `converters`: which formats this machine
 
 For audio, add a `transcriber` role to the models profile (`kind: whisper`, `model: mlx-community/whisper-large-v3-turbo`,
 `language: en`), install `owler[asr]` and ffmpeg. `drift` re-renders a file only when its bytes changed.
+
 ### Files in a bucket: MinIO, S3
 
 The material does not have to be on the machine that builds the ontology. An `s3` connection in the same profile
@@ -359,12 +362,15 @@ One annotator, one run per recording. Floors in `gold.yaml` are regression guard
 - Hash embedder is a test fallback only; real runs should use an embeddings engine.
 - DuckDB is single-writer: while `owler mcp` is running, ingestion is refused with a clear message (stop the server first).
 - Entity/text search is brute force (cosine over all entity embeddings, keyword match over chunks): fine for thousands of rows, not millions. DuckDB `vss` (HNSW) and `fts` (BM25) are the upgrade path; both are extensions that download once.
-- No audio/image ingestion, no distributed mode, no reasoning beyond SHACL/SPARQL.
+- Rendered files: tables inside PDFs come out as plain text, there are no bounding boxes, a picture or chart without
+  data is not read (no vision model), and email attachments are not sources of their own (decision 111).
+- Buckets are tested against MinIO, not AWS S3 itself; the store itself stays local (decision 112).
+- No distributed mode, no reasoning beyond SHACL/SPARQL.
 
 ## Choosing models (the models profile)
 
 Tasks ask for a role; the profile says which engine serves it. Roles: `s1_extractor`, `s1_discoverer`, `embedder`,
-`categorizer`. To try another generator change one line under `roles` (for example `s1_extractor: qwen`), or set
+`categorizer`, `transcriber` (Whisper, for `format: audio`). To try another generator change one line under `roles` (for example `s1_extractor: qwen`), or set
 `OWLER_LLM_MODEL=<name>` for one run. Per engine: `api_key_env` (which variable holds its key) and, on categorizers,
 `thresholds` (`support_min`, `triage_min`: they depend on the model, decision 51). Chat engines can pass
 `chat_template_kwargs` (e.g. `{enable_thinking: true}`, which with oMLX also needs `json_mode: free`; decision 54). `owler doctor` prints what each role
@@ -391,7 +397,8 @@ uv run owler ingest DOCS --kind doc --glob '**/*.md'    # every S1 answer is a c
 
 Claude Code runs the middle step with the skill `.claude/skills/owler-agent-extract`. Without answers, `ingest`
 stops with `AgentAnswerMissing`. Your documents go to the agent's provider. Measured so far (small samples): first
-real-data trial precision 0.97 (29/30) against Nemotron's 0.28; golden set precision 1.00, recall 0.81.
+real-data trial precision 0.97 (29/30) against Nemotron's 0.28; golden set precision 1.00, recall 0.958 (see
+"Measured on software-gold50").
 
 ## Reviewing proposals
 

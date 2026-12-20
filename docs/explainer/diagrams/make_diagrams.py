@@ -103,7 +103,7 @@ def elbow_h_v_h(x1, y1, x2, y2, mid):
 # ------------------------------------------------------------------------------------------------ 1. architecture
 def architecture():
     s = Svg("architecture", 1040, 600, "Owler architecture",
-            "Sources (files, tables, databases) are stored by hash and chunked. S0 rules, table maps and parsers read structured input; the S1 extractor (a coding agent or an LLM) reads prose only. "
+            "Sources (files, rendered PDFs, Office files, email and recordings, tables, databases, objects in S3 or MinIO buckets) are stored by hash; pinned converters turn non-text files into text, which is chunked. S0 rules, table maps and parsers read structured input; the S1 extractor (a coding agent or an LLM) reads prose only. "
             "Parsers read procedures, glossaries and Ossie models; curated (authored) sources win over extraction. "
             "Every candidate passes pre-checks, entity matching, the S2 gate and, for S1 facts, the support check before it reaches the fact store. "
             "Upkeep (consolidate, drift, check-graph, verify) keeps the store true; reads include paths, context packs and audience views. "
@@ -113,8 +113,8 @@ def architecture():
     s.node(484, 40, 532, 64, "Proposals queue", ["refused candidates with their reason, schema gaps from discovery,", "schema and merge proposals"], "warn")
     s.arrow("M484,72 H456")
     # ingest
-    s.node(24, 168, 112, 104, "Sources", ["issues, git log,", "docs, ADRs, code", "at a commit; CSV,", "YAML, SQL dbs"], "ext")
-    s.node(160, 184, 128, 72, "Source store", ["raw bytes by SHA-256,", "split into chunks"], "store")
+    s.node(24, 168, 112, 104, "Sources", ["docs, code, PDFs,", "Office, email, audio;", "CSV, SQL dbs;", "S3/MinIO buckets"], "ext")
+    s.node(160, 184, 128, 72, "Source store", ["originals by SHA-256;", "converters render text;", "split into chunks"], "store")
     s.node(312, 112, 144, 72, "Rules, maps, parsers", ["rows (map:), authored;", "diagrams, steps,", "glossary, Ossie"], "step", "S0")
     s.node(312, 256, 144, 72, "Extractor", ["prose only; agent or LLM;", "passes per source,", "section path as context"], "step", "S1")
     s.arrow("M136,220 H160")
@@ -155,9 +155,9 @@ def architecture():
     s.arrow("M424,376 V328", dash=True)
     s.arrow("M668,376 V256", dash=True)
     s.arrow("M820,376 V300 Q820,292 828,292 H872 Q880,292 880,284 V256", dash=True)
-    s.text(24, 488, "Roles are bound in models.yaml (databases: connections.yaml); they propose or score, never write.", 9, MUTED, 400, "start", False, True)
-    s.text(24, 501, "The categorizer is optional and also triages S0 records.", 9, MUTED, 400, "start", False, True)
-    s.text(24, 514, "Schema = Owler core + packs (operations, glossary, locations, semantic_layer) + the domain's own.", 9, MUTED, 400, "start", False, True)
+    s.text(24, 488, "Roles are bound in models.yaml (databases and buckets: connections.yaml); they propose or score, never write.", 9, MUTED, 400, "start", False, True)
+    s.text(24, 501, "The categorizer is optional and also triages S0 records. The transcriber role (Whisper) turns recordings into text.", 9, MUTED, 400, "start", False, True)
+    s.text(24, 514, "Schema = Owler core + packs (operations, glossary, locations, semantic_layer, changelog, email) + the domain's own.", 9, MUTED, 400, "start", False, True)
     s.legend(568, [("ext", "input"), ("store", "raw sources"), ("step", "processing step"), ("focal", "gate and validated store"),
                    ("opt", "model role"), ("warn", "refused, kept for review")])
     s.save()
@@ -437,8 +437,49 @@ def tables():
     s.save()
 
 
+# ------------------------------------------------------------------------------------------------ 9. rendered sources
+def renditions():
+    s = Svg("renditions", 1040, 430, "Rendered sources: PDFs, Office files, email, images and recordings",
+            "A local file or an object in an S3 or MinIO bucket is given a source kind by the schema's route globs, "
+            "else by its file type; a file no kind claims is listed as skipped. A pinned converter turns it into a "
+            "UTF-8 rendition: parsers first, OCR or Whisper only where there is no text. The rendition is chunked "
+            "with a location (page, sheet and row, slide, time range) and goes through the unchanged pipeline. The "
+            "original bytes are kept by hash and the converter is recorded, so evidence re-verifies and drift "
+            "re-renders only a file whose bytes changed.")
+    s.text(24, 32, "A NON-TEXT FILE BECOMES TEXT ONCE, BY A CONVERTER ON RECORD; EVERY LATER RULE IS UNCHANGED (DECISIONS 111, 112)", 8, MUTED, 500, "start", True)
+    y, h = 64, 80
+    s.node(24, y, 140, h, "File or object", ["a local path, or", "s3://bucket/key"], "ext")
+    s.node(192, y, 140, h, "Route", ["route: globs, then", "the first bytes,", "then the extension"], "step")
+    s.node(360, y, 156, h, "Converter", ["parsers first; OCR or", "Whisper only where", "there is no text"], "focal", "PINNED")
+    s.node(544, y, 172, h, "Rendition", ["UTF-8 text; each chunk", "carries its location"], "store")
+    s.node(744, y, 140, h, "Same pipeline", ["S0 maps, S1, checks,", "gate, evidence"], "step")
+    s.node(912, y, 104, h, "Fact store", ["quotes from", "the rendition"], "focal")
+    for a, b in ((164, 192), (332, 360), (516, 544), (716, 744), (884, 912)):
+        s.arrow(f"M{a},{y + h // 2} H{b}", "accent" if a == 884 else "default")
+    y2 = 192
+    s.node(24, y2, 140, 80, "Original bytes", ["content-addressed;", "drift compares these", "before re-rendering"], "store")
+    s.node(192, y2, 140, 80, "Skipped", ["no kind matches, or", "two kinds share it:", "listed, never guessed"], "warn")
+    s.node(360, y2, 156, 80, "On record", ["original_sha256,", "converter name,", "version, options"], "opt")
+    s.arrow(f"M94,{y + h} V{y2}", dash=True)
+    s.arrow(f"M262,{y + h} V{y2}", "warn", dash=True)
+    s.arrow(f"M438,{y + h} V{y2}", dash=True)
+    s.zone(544, y2, 472, 112, "EVIDENCE LOCATION BY FORMAT")
+    rows = (("pdf, image", "page 3"), ("xlsx", "Owners!row 12, column team"), ("pptx", "slide 4"),
+            ("subtitles, audio", "00:01:02.000-00:01:09.500"), ("docx, html, email", "the section, as markdown headings"))
+    for i, (fmt, loc) in enumerate(rows):
+        s.text(564, y2 + 36 + i * 16, fmt, 10, MUTED, 500, "start", True)
+        s.text(720, y2 + 36 + i * 16, escape(loc), 10, INK, 600, "start", True)
+    s.zone(24, 328, 992, 84, "CONVERTERS")
+    s.text(44, 356, "Tier 0, parsed, no model:", 10, INK, 700)
+    s.text(200, 356, "docx, pptx, html, email, subtitles (standard library); pdf text layer and xlsx (owler[docs]).", 10, INK, 400)
+    s.text(44, 374, "Tier 1, fixed model:", 10, INK, 700)
+    s.text(200, 374, "Tesseract OCR for pages without text and for images; ffmpeg + the transcriber role (Whisper, temperature 0).", 10, INK, 400)
+    s.text(44, 396, "Charts in Word and PowerPoint become tables of their data. No vision model looks at a picture.", 9, MUTED, 400, "start", False, True)
+    s.save()
+
+
 if __name__ == "__main__":
-    for f in (architecture, lifecycle, gold_anatomy, verification, review, onboarding, agent_harness, tables):
+    for f in (architecture, lifecycle, gold_anatomy, verification, review, onboarding, agent_harness, tables, renditions):
         f()
     print("ok")
 
