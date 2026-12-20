@@ -26,7 +26,6 @@ htmlcov/
 /export-parquet/
 /export.nq
 *.nq
-/bench/out/
 
 # Model weights / caches never belong in the repo
 *.safetensors
@@ -52,7 +51,8 @@ Pasted image *
 # Local models profile (machine-specific; templates live in profiles/)
 /models.yaml
 
-# Local only: editor state and internal review/archive notes (kept on disk, not shared)
+# Local only: editor state, internal review/archive notes and benchmarks against other tools (kept on disk, not shared)
+/bench/
 .obsidian/
 docs/reviews/
 docs/archive/

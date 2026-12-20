@@ -1,5 +1,5 @@
-"""Regression scenarios for the 2026-11-08 review fixes (docs/reviews/2026-11-08-code-review.md #2, #8, and the
-CLI/mapper findings). Offline: recorded S1 answers, hashing embeddings, no categorizer."""
+"""Regression scenarios for the 2026-11-08 review fixes (findings #2 and #8 of the 2026-11-08 code review,
+and the CLI/mapper findings). Offline: recorded S1 answers, hashing embeddings, no categorizer."""
 
 import json
 from pathlib import Path

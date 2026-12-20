@@ -1,5 +1,7 @@
 # CI: lint + offline tests on Linux for each push to main and each pull request.
 # Docs-only changes and superseded runs are skipped.
+# Actions run on Node 24 and are pinned to full commit SHAs (a tag can be moved, a SHA cannot); the version is in the
+# comment, and Dependabot (.github/dependabot.yml) proposes updates.
 name: ci
 
 on:
@@ -10,6 +12,9 @@ on:
     paths-ignore: ["**/*.md", "docs/**", "assets/**", ".claude/**"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -19,8 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
       - run: uv sync --locked

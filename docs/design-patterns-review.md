@@ -1,6 +1,6 @@
-# Review of `archive/design-patterns-ideas.md` (2026-11-08)
+# Review of the design-patterns ideas (2026-11-08)
 
-Each idea was checked against the decisions already taken, the current code and what I measured. "Adopted" means it is in the code and tested.
+Each idea was checked against the decisions already taken, the current code and what I measured. "Adopted" means it is in the code and tested. The note that listed the ideas is not in the repository; each row names its idea.
 
 | Idea | Verdict | Why |
 |---|---|---|
