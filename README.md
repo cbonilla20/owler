@@ -2,6 +2,10 @@
 
 # Owler
 
+[![CI](https://github.com/cbonilla20/owler/actions/workflows/ci.yml/badge.svg)](https://github.com/cbonilla20/owler/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)
+
 **Turn a project's documents, tables and code into a knowledge graph where every fact quotes its source.**
 
 Owler pairs a coding agent with a deterministic engine. Models read your material and *propose* facts; the engine
@@ -42,8 +46,9 @@ goes to the **Proposals queue**.
 | 5. Use | **Query tools**, **Upkeep** | CLI, MCP server, SPARQL, paths between entities, context packs for agents, an HTML dashboard, audience-filtered views. Upkeep jobs keep the store true as sources change: `consolidate`, `drift`, `check-graph`, `verify`. |
 | Refused | **Proposals queue** → **Review** | A refused candidate keeps its reason (`low_support`, `schema_gap`, ...). Accepting it re-runs the checks. Merge and schema proposals wait here too. |
 
-The dashed boxes are **model roles**. A models profile binds each role to an engine (a local server, an API, or a
-coding agent); roles never write to the store.
+The dashed boxes are **model roles**. Owler does not choose your models: it defines what each role must do, and a
+models profile binds it to the engine you pick (a local server, an API, or a coding agent). Roles never write to the
+store, so a weaker or different model costs recall, never correctness of what is stored.
 
 ## The four layers
 
@@ -92,8 +97,9 @@ owler -w demo path ADR-10 @erin                       # decision -> component ->
 owler -w demo dashboard --out /tmp/owler.html --open  # one read-only page: graph, quotes, schema, checks
 ```
 
-**3. Pick a model for your own documents.** Extracting from new prose needs a model for the S1 extractor role,
-chosen in a **models profile** (decision 52):
+**3. Choose your models.** Extracting from new prose needs a model for the S1 extractor role. Which one is your
+decision: cost, privacy and where your documents may go differ per project. A **models profile** records the choice
+(decision 52); three ship as starting points:
 
 | Profile (`owler profile install NAME`) | You also need | Notes |
 |---|---|---|
@@ -389,6 +395,12 @@ The same table lists the per-source and per-class options:
 
 ### Profiles and roles
 
+**The models are your decision.** Owler fixes the contract of each role (a JSON-schema answer, an embeddings vector, a
+yes/no probability, a timed transcript) and checks every answer the same way, whatever produced it. You choose the
+engines for your cost, privacy and hardware; the gate, the quote checks and the evidence rules do not change. The
+models named in this README (Claude Haiku, Decision-2.0, Whisper) are the ones we measured, not
+requirements, and every number in [Measured results](#measured-on-software-gold50) holds only for them.
+
 Tasks ask for a **role**; the profile says which engine serves it:
 
 | Role | Used for | Without it |
@@ -434,9 +446,11 @@ real-data trial precision 0.97 (29/30) against Nemotron's 0.28; golden set preci
 
 ### The optional categorizer
 
-A second, small model (Decision-2.0, a System One classifier) can check each extracted fact against its text and
-triage issues. Without it, facts are still checked by quote, modality and the gate; `eval` lists its metrics as not
-measurable. `owler categorizer setup` picks a deployment for the machine it runs on (decisions 82, 104):
+A second, small model can check each extracted fact against its text, triage issues and decide open merge pairs.
+Whether you run one, and which, is your choice. Without it, facts are still checked by quote, modality and the gate;
+`eval` lists its metrics as not measurable. Any classifier behind a System One-compatible HTTP endpoint can fill the
+role (engine kind `http_systemone`), with thresholds you set per model. The one we tested is Decision-2.0-Sol-2B, and
+`owler categorizer setup` deploys it for the machine it runs on (decisions 82, 104):
 
 | Machine | Backend | Model | Accelerator |
 |---|---|---|---|
@@ -476,8 +490,9 @@ A domain is a directory:
 
 ## Measured on software-gold50
 
-Recorded 2026-11-16, re-recorded after decisions 96, 97 and 113. S1 by Haiku through the headless harness
-(decision 78), the 4-bit Decision-2.0 categorizer, hashing embeddings. The offline replay (`s1_cache.jsonl`)
+Recorded 2026-11-16, re-recorded after decisions 96, 97 and 113, with one choice of models: S1 by Haiku through the
+headless harness (decision 78), the 4-bit Decision-2.0 categorizer, hashing embeddings. Other models give other numbers;
+`owler demo` with your profile, then `owler -w demo eval`, measures yours on the same gold. The offline replay (`s1_cache.jsonl`)
 reproduces the same numbers.
 
 | Metric | Value | Note |

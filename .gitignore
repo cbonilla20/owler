@@ -57,5 +57,6 @@ Pasted image *
 docs/reviews/
 docs/archive/
 
-# The how-to video (HyperFrames project and render) stays local
+# The how-to video (HyperFrames project and render) and talk slides stay local
 docs/explainer/video/
+docs/talks/

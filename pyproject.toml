@@ -1,9 +1,25 @@
 [project]
 name = "owler"
 dynamic = ["version"]          # from src/owler/__init__.py (docs/versioning.md)
-description = "Local-first evidence-grounded ontology engine (S0/S1/S2) with MCP and CLI access"
+description = "Turn a project's documents, tables and code into a knowledge graph where every fact quotes its source; CLI and MCP"
 readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "cbonilla20" }]
+keywords = ["knowledge-graph", "ontology", "mcp", "llm", "information-extraction", "provenance", "shacl", "duckdb", "rdf"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+    "Topic :: Text Processing :: General",
+]
 dependencies = [
     "duckdb>=2.0.0",
     "httpx>=0.28.1",
@@ -41,6 +57,12 @@ dev = [
 [project.scripts]
 owler = "owler.cli:app"
 
+[project.urls]
+Homepage = "https://github.com/cbonilla20/owler"
+Repository = "https://github.com/cbonilla20/owler"
+Issues = "https://github.com/cbonilla20/owler/issues"
+Changelog = "https://github.com/cbonilla20/owler/blob/main/CHANGELOG.md"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -58,7 +80,8 @@ exclude = ["__pycache__"]
 "examples/software-gold50" = "owler/bundled/examples/software-gold50"
 
 [tool.hatch.build.targets.sdist]
-exclude = [".obsidian", ".owler", ".claude", "docs/reviews", "docs/archive", "**/__pycache__"]
+exclude = [".obsidian", ".owler", ".claude", ".github", "docs/reviews", "docs/archive", "docs/talks", "docs/explainer/video",
+           "bench", "dist", "**/__pycache__"]
 
 [tool.ruff]
 line-length = 120

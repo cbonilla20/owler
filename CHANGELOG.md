@@ -10,6 +10,12 @@ those commits still says 0.1.0.
 
 ## [Unreleased]
 
+### Changed
+- Documentation for a public audience: the README walks the architecture step by step, the explainer covers 0.7.0 (rendered files, buckets, workspace, consolidate), and both say the models are the user's choice: Owler fixes each role's contract, the named models are the ones measured. New `CONTRIBUTING.md` and `SECURITY.md`; package metadata (licence, URLs, classifiers) (decision 114).
+
+### Fixed
+- `examples/software-gold50/check_gold.py` crashed in the S0-only and oracle runs since decision 102; it runs again (oracle: 30 of 30 questions) (decision 114).
+
 ## [0.7.0] - 2026-12-20
 
 ### Added

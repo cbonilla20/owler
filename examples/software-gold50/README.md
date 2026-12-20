@@ -2,7 +2,7 @@
 
 The default domain for demo, smoke, tests and evaluation. It grew out of an original, smaller fixture set of the
 same fictional project (`examples/software/`: 8 S1 gold facts, 19 CQs, 5 vs 8 categorizer samples), too small to
-trust (see `docs/archive/open-decisions-first-draft.md`, D-4 and D-10). That set was removed on 2026-11-13 (review
+trust (an early internal draft, items D-4 and D-10). That set was removed on 2026-11-13 (review
 2026-11-13, T5; it is in git history): its issues #1-#26, commits and ADRs live on here unchanged.
 
 ## What is in it
@@ -16,7 +16,7 @@ trust (see `docs/archive/open-decisions-first-draft.md`, D-4 and D-10). That set
 | `gold.yaml` | gold facts in the format `evaluate.py` reads (`s0`, `s1`, `triage`, `thresholds`) |
 | `s1_evidence.yaml` | the verbatim quote, source ADR and an explicit/implicit flag for every S1 gold fact |
 | `negatives.yaml` | statements that look like facts but must NOT be accepted (format is described in the file header) |
-| `cqs.yaml` | 25 competency questions (format read by `query.run_cqs`) |
+| `cqs.yaml` | 30 competency questions (format read by `query.run_cqs`) |
 | `check_gold.py` | offline consistency checks, and an audit of a store built live from this domain |
 
 `s1_cache.jsonl` holds recorded model answers and `recorded-with.yaml` the profile they were recorded with. They make

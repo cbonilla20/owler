@@ -36,4 +36,5 @@ Not contracts: module and function names in `src/owler/`, the dashboard's HTML l
    (Added / Changed / Fixed / Removed), with the decision number.
 2. To release: rename `[Unreleased]` to `[x.y.z] - YYYY-MM-DD`, add a new empty `[Unreleased]`, set `__version__`,
    run `uv run pytest -q` and `uv run owler --json smoke`, commit, then tag: `git tag -a vx.y.z -m "Owler x.y.z"`.
-3. Tags are local until the owner pushes them (`git push origin vx.y.z`).
+3. Tags are local until the maintainer pushes them (`git push origin vx.y.z`); the README's install line pins the
+   latest pushed tag.

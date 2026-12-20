@@ -1,7 +1,7 @@
 # owler
 
 ## Purpose
-An ontology engine and harness that pairs a coding agent with a deterministic engine to turn raw project artifacts into an evidence-grounded knowledge graph—without semantic drift. The agent drafts the schema and mappers; the engine ingests, validates, and stores the facts. Developers and AI agents query the graph via CLI or MCP, with every answer anchored to a verifiable, verbatim quote.
+Turn a project's documents, tables and code into a knowledge graph where every fact quotes its source. A coding agent drafts the schema and mappers and models propose facts; a deterministic engine ingests, validates and stores them. Developers and AI agents query the graph via CLI or MCP, with every answer anchored to a verifiable, verbatim quote.
 
 ## Architecture
 Two extraction stages feed one gate and one store:
@@ -12,11 +12,11 @@ Two extraction stages feed one gate and one store:
 5. **Store** - one DuckDB file (store format 3) plus content-addressed sources; Parquet snapshots; an `rdflib` view for SPARQL. Upkeep: `review`, `consolidate` (same-name entities across classes), `drift` (sources changed since ingest), `check-graph`, `verify`
 6. **Reads** - CLI (`--json`) and read-only MCP with the same answers: search, entity (filters, depth), `path`, lineage, SPARQL, `locate`, context `pack`; `owler mcp --visibility/--profile` serves an **audience view** (a separate in-memory DuckDB holding only visible rows)
 
-The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single source of truth; SHACL is compiled from it), `mappers.py` when a source needs code, optional `cqs.yaml`, `questions.yaml`, `gold.yaml`, `shapes_extra.ttl`. A schema `extends:` Owler's packs in `src/owler/schemas/`: `core` (always), `operations`, `glossary`, `locations`, `semantic_layer`, `changelog`; the domain's own definitions win, a redefined pack verb keeps the pack's domain and range too, and `Thing` as a domain or range means any class. Predicates may carry `inverse`, `cardinality`, `reason`, `visibility` and `profiles`. **`examples/software-gold50/` is the reference domain for demo, smoke, tests and evaluation** (54 issues, 20 ADRs, 63 S1 / 324 S0 gold facts, negatives, 25 CQs). Tests share one golden store built from it (`tests/conftest.py`). Domain precedence: `--domain` > domain saved by `owler init` > `OWLER_DOMAIN` > `examples/software-gold50`.
+The engine is domain-agnostic. A domain is a directory: `schema.yaml` (single source of truth; SHACL is compiled from it), `mappers.py` when a source needs code, optional `cqs.yaml`, `questions.yaml`, `gold.yaml`, `shapes_extra.ttl`. A schema `extends:` Owler's packs in `src/owler/schemas/`: `core` (always), `operations`, `glossary`, `locations`, `semantic_layer`, `changelog`, `email`; the domain's own definitions win, a redefined pack verb keeps the pack's domain and range too, and `Thing` as a domain or range means any class. Predicates may carry `inverse`, `cardinality`, `reason`, `visibility` and `profiles`. **`examples/software-gold50/` is the reference domain for demo, smoke, tests and evaluation** (54 issues, 20 ADRs, a team database, 71 S1 / 367 S0 gold facts, negatives, 30 CQs). Tests share one golden store built from it (`tests/conftest.py`). Domain precedence: `--domain` > domain saved by `owler init` > `OWLER_DOMAIN` > `examples/software-gold50`.
 
 ## Tech Stack
 - **Python 3.12 + uv** - core, behind small typed interfaces
-- **Model servers: configuration, not code** (decision 52). Any OpenAI-compatible server for S1 and embeddings, any System One server for the categorizer. This machine's profile: `profiles/m4-omlx.yaml` (oMLX on :8999, MLX categorizer on :8000)
+- **Model servers: configuration, not code** (decision 52). Any OpenAI-compatible server for S1 and embeddings, any System One server for the categorizer. The tested machine's profile: `profiles/m4-omlx.yaml` (oMLX on :8999, MLX categorizer on :8000)
 - **DuckDB + Parquet** - system of record and portable snapshots
 - **rdflib + pySHACL** - SPARQL view and delta validation
 - **torch / mlx** - optional extras (`owler[torch]`, `owler[mlx]`) for an in-process categorizer only

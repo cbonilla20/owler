@@ -11,7 +11,7 @@ What to build next, in order, and the scenarios Owler must serve. Written 2026-1
   versioning, changelog, test footprint) is open: steps 14-19.
 - Machine setup is configuration (decision 52): servers, models and paths live in a models profile (`profiles/`);
   the categorizer is an HTTP endpoint by default; torch/mlx are optional extras.
-- Two real-data trials (untracked under `.owler/realdata/`). The first produced most of the open items. The second
+- Two real-data trials on private projects (not in the repository). The first produced most of the open items. The second
   was a blind test: an agent drafted the schema from discovery only, and the result was scored against a modelling
   guide the team had written and the pipeline never saw (an answer key fixed before the run). Blind: precision 0.46
   on 100 labelled facts; 3 of the 6 expected kinds of thing and 0.55 of the expected relations had a match; 0.62 of
@@ -35,7 +35,7 @@ Status: `todo`, `doing`, `done` (with the decision number), `parked`.
 | # | Step | Why | Done when | Status |
 |---|---|---|---|---|
 | 1 | Categorizer in half precision -> **4-bit MLX conversion** (`moritalous/Decision-2.0-Sol-2B-MLX-4bit`, user's choice) | Unblocks Qwen as the S1 extractor | Memory 13.3 -> 6.5 GB peak, AUC 0.892 -> 0.888, identical across runs; S1 recall 0.873 -> 0.810 and triage coverage 0.667 -> 0.611 (all floors pass) | done (decision 51) |
-| 2 | Frozen labelled real-data set (40-100 facts from the first trial's design docs, diagrams parsed) | Extractor changes are judged on new samples today (+-15 points of noise) | Set stored untracked under `.owler/realdata/`, a script scores precision on it | done (decision 72): `.owler/realdata/score_frozen.py` scores any store against both trials' labels (396 + 194 facts) |
+| 2 | Frozen labelled real-data set (40-100 facts from the first trial's design docs, diagrams parsed) | Extractor changes are judged on new samples today (+-15 points of noise) | Set stored outside the repository, a script scores precision on it | done (decision 72): `.owler/realdata/score_frozen.py` scores any store against both trials' labels (396 + 194 facts) |
 | 3 | Qwen3.6-35B as S1 extractor: **parked, known better** | Golden set precision 0.981 vs 0.944, real prose 0.75 vs 0.53; but it brings memory handling (phasing, unloading: decision 53), which is ops, not the ontology | Revisit when memory is not the constraint; meanwhile look for the same gains with Nemotron-sized models (thinking, prompts, filters, thresholds) | parked |
 | 4 | Real-prose error fixes: sections/tables taken as components, reversed direction, `informs` on non-concepts | Most common errors in the labelled samples | Measured on the set from step 2; include thinking on (decision 54: 4 vs 14 wrong candidates on the golden set) | doing: decision 64 (drawn box diagrams no longer parsed as folder trees), decision 71 (definition shape). Left, from the second trial's labels: a box listing the data a component reads or serves taken as `partOf`, pipeline arrows read backwards, a denial ("non-staff users see nothing") stored as access |
 | 5 | Co-listed names: negatives in `negatives.yaml` + filter that refuses a relation whose quote only enumerates both names | "tools: a, b, c" became pairwise `dependsOn` with P(yes) 0.5-0.9 | AUC measures the case; the filter refuses it | done (decision 58): `CoListedFilter` in the S1 pipeline |
@@ -111,5 +111,5 @@ Focus first on S1, S3 and S5: they are the reason Owler exists and where its cur
 ## Follow-up rules
 
 - Judge extractor and prompt changes only on the frozen set from step 2 and on the golden set, never on new samples.
-- Real-data runs stay under `.owler/realdata/`, never in `examples/` or commits.
+- Real-data runs stay in their own ontology under `~/.owler/<name>/`, never in `examples/` or commits.
 - Update the status columns here when a step moves; add the decision number when it closes.
