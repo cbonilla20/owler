@@ -95,7 +95,7 @@
   </div>
   <div class="grid">
     <div class="card"><span class="big">9.6k <small>lines of Python 3.12, 48 modules</small></span></div>
-    <div class="card"><span class="big">103 <small>logged design decisions (v0.6.0 + unreleased)</small></span></div>
+    <div class="card"><span class="big">113 <small>logged design decisions (v0.7.0)</small></span></div>
     <div class="card"><span class="big">23 s <small>offline suite, 123 tests</small></span></div>
     <div class="card"><span class="big">1 <small>DuckDB file + Parquet export</small></span></div>
   </div>
@@ -413,9 +413,9 @@
 <section id="run">
   <p class="eyebrow">Run it</p>
   <h2>Commands</h2>
-<pre><code>uv tool install git+ssh://git@github.com/cbonilla20/owler.git@v0.6.0   # or the wheel
+<pre><code>uv tool install git+https://github.com/cbonilla20/owler.git@v0.7.0
 owler smoke                              # offline: bundled golden domain, all checks
-owler demo --offline                     # ./.owler/demo from files and the team database
+owler demo --offline                     # ~/.owler/demo from files and the team database
 owler profile install claude-agent       # Haiku via claude -p; documents go to Anthropic
 owler doctor
 

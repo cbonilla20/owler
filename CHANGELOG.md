@@ -10,6 +10,8 @@ those commits still says 0.1.0.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-20
+
 ### Added
 - Rendered sources: `format: pdf | xlsx | docx | pptx | html | email | subtitles | image | audio`. Each file is converted to text by a pinned converter and ingested like markdown or CSV, so quotes, `verify` and the gate work unchanged; the original is kept and the converter recorded. Evidence shows `location` (page, `sheet!row, column`, slide, time range); charts in Word and PowerPoint files are read as tables of their data; `ocr:` reads scanned PDF pages with Tesseract; audio and video go through a new `transcriber` role (Whisper). New `email` schema pack with header facts. `owler ingest DIR` without `--kind` routes files by the schema's `route:` globs, then by file type, and lists what it skipped. New extras `owler[docs]` (PDF, Excel) and `owler[asr]`; `owler doctor` checks the converters (decision 111).
 - Ingest and discover files that live in a bucket: `owler ingest s3://BUCKET/PREFIX/ --kind K [--glob '**/*.md'] [--discover]` reads AWS S3, MinIO or any S3-compatible store (without `--kind`, objects are routed and rendered like local files) through a new `s3` connection kind in `connections.yaml` (endpoint, keys from environment variables or the AWS credential chain, the buckets it serves). The ontology stays local; each object is copied into the store, so evidence re-verifies offline, and `owler drift` compares it with the bucket. `locatedInObjectStore` values written `s3://bucket/prefix` are now checked by `owler locate` (decision 112).

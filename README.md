@@ -77,7 +77,7 @@ the offline tests on Linux.
 **1. Install and try it offline** (no model, no server):
 
 ```bash
-uv tool install git+https://github.com/cbonilla20/owler.git   # add @TAG to pin a release
+uv tool install git+https://github.com/cbonilla20/owler.git@v0.7.0   # or without @v0.7.0 for main
 owler --version
 owler smoke                  # the bundled golden domain with recorded model answers; runs every check
 owler demo --offline         # builds ~/.owler/demo from the same example and shows what it knows
@@ -326,7 +326,7 @@ sources:
 ```
 
 ```bash
-uv tool install 'owler[docs] @ git+https://github.com/cbonilla20/owler.git'   # PDF and Excel; the rest need nothing extra
+uv tool install 'owler[docs] @ git+https://github.com/cbonilla20/owler.git@v0.7.0'   # PDF and Excel; the rest need nothing extra
 owler ingest inbox/                   # no --kind: route: globs, then the file type; unplaced files are listed as skipped
 owler doctor                          # `converters`: which formats this machine can read
 ```

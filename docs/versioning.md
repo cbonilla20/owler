@@ -15,7 +15,7 @@ without an edit on their side.
 | MCP | tool names, parameters, result keys; read-only unless `--allow-review` | `tests/test_e2e.py`, `tests/test_review_e2e.py`, `docs/mcp-testing.md` |
 | Domain files a user writes | `schema.yaml` (with `extends`, `sources`, `merge`, `support_min`, ...), `mappers.py` signatures, `cqs.yaml`, `gold.yaml`, `shapes_extra.ttl` | `schema.py` validation, `tests/` |
 | Models profile | `models.yaml` (`version`, `engines`, `roles`, engine kinds and their fields) | `roles.py` (strict: unknown fields are errors) |
-| Store format | DuckDB tables, `meta.store_format` (now 2), migrations | `db.py` (`STORE_FORMAT`, `MIGRATIONS`), `tests/test_store_format.py` |
+| Store format | DuckDB tables, `meta.store_format` (now 3), migrations | `db.py` (`STORE_FORMAT`, `MIGRATIONS`), `tests/test_store_format.py` |
 | Parquet snapshot | one file per table, `blobs.parquet`, `manifest.json` | `tests/test_store_format.py` |
 | Recorded answers | `s1_cache.jsonl` keys (model, prompt, schema, input, template kwargs), `recorded-with.yaml` | `llm.py`, `categorizer.py`; a key change makes old recordings miss |
 
