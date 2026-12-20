@@ -9,7 +9,7 @@
 | `adjudication.md` | rationale | Why the ontology design looks the way it does (council judgement). Sections 1, 2, 4-6 still hold |
 | `mcp-testing.md` | current | How to register the MCP server in Claude Code and what to expect |
 | `design-patterns-review.md` | current | Verdicts on the design-pattern ideas; adopted ones are decisions 22-24 |
-| `explainer/` | current | Technical explainer: page (`owler.html`), STE text, decisions and objections, diagram sources. Rebuild: `python3 docs/explainer/diagrams/make_diagrams.py && python3 docs/explainer/build_page.py` |
+| `explainer/` | current | Technical explainer: page (`owler.html`, published at https://cbonilla20.github.io/owler/explainer/owler.html by GitHub Pages from this folder), STE text, decisions and objections, diagram sources. Rebuild: `python3 docs/explainer/diagrams/make_diagrams.py && python3 docs/explainer/build_page.py` |
 | `versioning.md` | current | SemVer policy, the public contracts it covers, release steps. The changelog is `../CHANGELOG.md` |
 | `references.md` | current | Standards, papers and systems tied to decisions, each checked on 2026-11-08 (status per row) |
 Older review notes and superseded drafts are not in the repository; a few historical entries in `decisions.md` still

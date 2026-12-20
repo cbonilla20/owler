@@ -59,7 +59,7 @@ store, so a weaker or different model costs recall, never correctness of what is
 | **Harness** | the CLI, the MCP server, the review loop, `doctor`, models and connections profiles, the workspace | every day |
 | **Test assets** | `examples/software-gold50`: a fictional software project (20 ADRs, 54 issues, 27 commits, a team database) with hand-labelled answers | you change Owler or a profile and want to know what moved (`owler smoke`) |
 
-A full technical explainer, with every diagram, is [`docs/explainer/owler.html`](docs/explainer/owler.html).
+A full technical explainer, with every diagram, is [online](https://cbonilla20.github.io/owler/explainer/owler.html) (source in [`docs/explainer/`](docs/explainer/)).
 Numbers like *(decision 78)* point to [`docs/decisions.md`](docs/decisions.md), which records why each choice was made.
 
 ## Contents
@@ -553,7 +553,7 @@ Exit codes: 0 ok, 1 error, 2 check failed (`cq`, `verify`, `eval`, `smoke`, `che
 
 | Document | What it covers |
 |---|---|
-| [`docs/explainer/owler.html`](docs/explainer/owler.html) | the technical explainer: an interactive page with every diagram |
+| [Technical explainer](https://cbonilla20.github.io/owler/explainer/owler.html) | an interactive page with every diagram (source in [`docs/explainer/`](docs/explainer/)) |
 | [`docs/decisions.md`](docs/decisions.md) | every design decision, numbered, with its reason |
 | [`docs/roadmap.md`](docs/roadmap.md) | next steps and scenarios |
 | [`docs/open-questions.md`](docs/open-questions.md) | open items |

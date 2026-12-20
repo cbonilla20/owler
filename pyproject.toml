@@ -61,6 +61,7 @@ owler = "owler.cli:app"
 Homepage = "https://github.com/cbonilla20/owler"
 Repository = "https://github.com/cbonilla20/owler"
 Issues = "https://github.com/cbonilla20/owler/issues"
+Documentation = "https://cbonilla20.github.io/owler/explainer/owler.html"
 Changelog = "https://github.com/cbonilla20/owler/blob/main/CHANGELOG.md"
 
 [build-system]

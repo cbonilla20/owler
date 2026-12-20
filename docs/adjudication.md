@@ -1,8 +1,8 @@
 # Owler: council adjudication
 
-> **Status: design rationale, partly superseded.** Sections 1, 2, 4, 5 and 6 still describe the design. Section 3 (plan) was replaced by what was built (see `decisions.md`); section 7's open questions were answered or moved to `open-questions.md`. Raw sources: `archive/initial-council-research/`.
+> **Status: design rationale, partly superseded.** Sections 1, 2, 4, 5 and 6 still describe the design. Section 3 (plan) was replaced by what was built (see `decisions.md`); section 7's open questions were answered or moved to `open-questions.md`.
 
-Sources: `archive/initial-council-research/`.
+Sources: answers from five chat models (Gemini, GPT, Qwen, DeepSeek, Grok) to the same research prompts; the raw answers are not in the repository.
 Scope rule: this file records **decisions about the ontology design**. Architecture and tech-stack choices are in `decisions.md`; unresolved ones in `open-questions.md`. Papers worth chasing, tied to decisions, are in `references.md`.
 
 Labels. Core prompt (frontier features, S1/S2, primitives): **A** Gemini, **B** GPT, **C** Qwen, **D** DeepSeek, **E** Grok. Cost follow-up: **F** Gemini, **G** Grok, **H** GPT. The four papers/repos/metrics answers were used only as a metrics source and are not scored.

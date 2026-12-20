@@ -1,6 +1,6 @@
 # Owler: what is still open
 
-Only unresolved items about Owler itself. Anything decided lives in `decisions.md`. Last reviewed 2026-11-13: items closed by decisions 55-60 were removed (merge threshold for code-like names: 55; changelog entries: 56; arrow meaning: 57; co-listed names: 58; scheduling `check-graph`: 59); review findings are tracked in `reviews/`. Questions about one machine or model build (which extractor, memory, thresholds for a model build) are in `environment/open-questions.md`. Last reviewed 2026-11-12.
+Only unresolved items about Owler itself. Anything decided lives in `decisions.md`. Last reviewed 2026-11-13: items closed by decisions 55-60 were removed (merge threshold for code-like names: 55; changelog entries: 56; arrow meaning: 57; co-listed names: 58; scheduling `check-graph`: 59); review notes are kept outside the repository; their open findings became roadmap steps. Questions about one machine or model build (which extractor, memory, thresholds for a model build) are in `environment/open-questions.md`. Last reviewed 2026-11-12.
 
 | Item | State | Next step |
 |---|---|---|
