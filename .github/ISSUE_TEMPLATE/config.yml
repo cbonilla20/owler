@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/cbonilla20/owler/security/advisories/new
+    about: Report it privately, not in a public issue.
+  - name: How Owler works
+    url: https://github.com/cbonilla20/owler#readme
+    about: Quick start, sources, models and known limitations. Questions can be a blank issue.
